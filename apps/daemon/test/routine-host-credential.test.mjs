@@ -1,64 +1,16 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
+import { AgentVault, OsKeychain } from "@browserkit/credentials";
+import { fakeKeychain } from "../../../browser/packages/credentials/test/fake-keychain.mjs";
 import { RoutineScheduler } from "../dist/routine-scheduler.js";
 
 // A routine check may sign in; its recorded outcome (the value or error the run keeps) must not
 // contain the password.
 
 const PASSWORD = "routine-host-credential-secret";
-
-async function fakeBitwarden(t) {
-  const dir = await mkdtemp(join(tmpdir(), "graft-check-bw-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const outputs = join(dir, "outputs.json");
-  await writeFile(
-    outputs,
-    JSON.stringify({
-      "list items": [
-        {
-          id: "login-1",
-          name: "Shop",
-          login: {
-            username: "me@example.com",
-            password: PASSWORD,
-            uris: [{ uri: "https://shop.example/" }],
-          },
-        },
-      ],
-    }),
-  );
-  const script = join(dir, "bw.mjs");
-  await writeFile(
-    script,
-    `import { readFileSync } from "node:fs";
-const outputs = JSON.parse(readFileSync(${JSON.stringify(outputs)}, "utf8"));
-const args = process.argv.slice(2).join(" ");
-const hit = Object.keys(outputs).find((key) => args.startsWith(key));
-if (!hit) process.exit(1);
-process.stdout.write(JSON.stringify(outputs[hit]));
-`,
-  );
-  if (process.platform === "win32")
-    await writeFile(join(dir, "bw.cmd"), `@node "${script}" %*\r\n`);
-  else {
-    await writeFile(join(dir, "bw"), `#!/bin/sh\nexec node "${script}" "$@"\n`);
-    await chmod(join(dir, "bw"), 0o755);
-  }
-  return dir;
-}
-
-async function withPath(dir, work) {
-  const saved = process.env.PATH;
-  process.env.PATH = dir + delimiter + saved;
-  try {
-    return await work();
-  } finally {
-    process.env.PATH = saved;
-  }
-}
 
 test("a routine check's recorded outcome never carries the credential", async (t) => {
   const home = await mkdtemp(join(tmpdir(), "graft-check-home-"));
@@ -69,11 +21,12 @@ test("a routine check's recorded outcome never carries the credential", async (t
     if (previous === undefined) delete process.env.BROWSERKIT_HOME;
     else process.env.BROWSERKIT_HOME = previous;
   });
-  await writeFile(
-    join(home, "password-manager.json"),
-    JSON.stringify({ provider: "bitwarden", bitwardenSession: "test-session" }),
-  );
-  const bw = await fakeBitwarden(t);
+  await fakeKeychain(t);
+  await new AgentVault(home, new OsKeychain({ directory: home })).grant({
+    host: "https://shop.example/",
+    username: "me@example.com",
+    password: PASSWORD,
+  });
   let credential;
   const scheduler = new RoutineScheduler(
     {},
@@ -97,7 +50,7 @@ test("a routine check's recorded outcome never carries the credential", async (t
     sites: [],
   };
 
-  const result = await withPath(bw, () => scheduler["runCheck"](routine, "check-1"));
+  const result = await scheduler["runCheck"](routine, "check-1");
 
   assert.equal(credential.logins[0]?.password, PASSWORD, "the engine got the real login");
   assert.deepEqual(result, { met: true, value: true });

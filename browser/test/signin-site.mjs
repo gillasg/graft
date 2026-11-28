@@ -1,10 +1,8 @@
 // Sign-in pages built the ways real sites build them: the form in an open shadow root, in a
 // same-origin iframe, in a frame of another origin on the same site, in a frame of another site,
-// and a form whose button does nothing. A fake `bw` holds the login. Every submitted login is
+// and a form whose button does nothing. Agent Accounts holds the login. Every submitted login is
 // recorded, so a test can prove nothing reached a site it must not reach.
-import { chmod, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { fakeAgentVault } from "./fake-agent-vault.mjs";
 
 export const SIGNIN = { username: "me@example.com", password: "shadow-Secret-42!" };
 
@@ -66,32 +64,8 @@ export function signinRoutes(seen) {
 }
 
 /** A `bw` that answers like an unlocked vault holding the login for each of these hosts. */
-export async function fakeVaultFor(hosts) {
-  const dir = await mkdtemp(join(tmpdir(), "fake-bw-"));
-  const items = hosts.map((host, index) => ({
-    id: `item-${index}`,
-    name: `Site ${host}`,
-    login: { ...SIGNIN, uris: [{ uri: `http://${host}/signin` }] },
-  }));
-  const script = join(dir, "bw.mjs");
-  await writeFile(
-    script,
-    `const args = process.argv.slice(2);
-if (args[0] === "status") process.stdout.write(JSON.stringify({ status: "unlocked" }));
-else if (args[0] === "list") {
-  const items = ${JSON.stringify(items)};
-  const url = args[args.indexOf("--url") + 1] || "";
-  let host = ""; try { host = new URL(url).hostname; } catch {}
-  process.stdout.write(JSON.stringify(args.includes("--url") ? items.filter((item) => { const saved = new URL(item.login.uris[0].uri).hostname; return saved === host || saved.endsWith("." + host) || host.endsWith("." + saved); }) : items));
-}
-else process.exit(1);
-`,
-  );
-  if (process.platform === "win32")
-    await writeFile(join(dir, "bw.cmd"), `@node "${script}" %*\r\n`);
-  else {
-    await writeFile(join(dir, "bw"), `#!/bin/sh\nexec node "${script}" "$@"\n`);
-    await chmod(join(dir, "bw"), 0o755);
-  }
-  return dir;
+export async function fakeVaultFor(home, hosts) {
+  const vault = await fakeAgentVault(home);
+  await vault.reset(hosts.map((host) => ({ ...SIGNIN, host: host.replace(/^www\./, "") })));
+  return vault;
 }

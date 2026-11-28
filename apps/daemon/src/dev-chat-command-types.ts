@@ -36,6 +36,7 @@ export type ReadCommandRequest = Extract<
       | "chat.stop"
       | "settings.blocked-sites"
       | "settings.form-profile"
+      | "settings.sign-in"
       | "settings.outside-context";
   }
 >;

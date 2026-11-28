@@ -38,6 +38,7 @@ import {
   ChatModelRequestSchema,
   ChatThinkingRequestSchema,
 } from "./chat-session-requests.js";
+import { SignInSettingsRequestSchema } from "./sign-in-settings.js";
 import {
   ManagementActionRequestSchema,
   ManagementGetRequestSchema,
@@ -304,6 +305,7 @@ export const ChatCommandRequestSchema = z.discriminatedUnion("operation", [
   ChatStopRequestSchema,
   BlockedSitesSettingsRequestSchema,
   FormProfileSettingsRequestSchema,
+  SignInSettingsRequestSchema,
   OutsideContextSettingsRequestSchema,
 ]);
 

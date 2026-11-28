@@ -1,100 +1,114 @@
-import {
-  activeProvider,
-  configFor,
-  configPath,
-  providerFor,
-  readConfig,
-  saveConfig,
-  type BrowserCredentials,
-  type CredentialConfig,
-  type ProviderName,
-} from "@browserkit/credentials";
+import { AgentVault, OsKeychain, type VaultEntry } from "@browserkit/credentials";
 import { bridgeDataDirectory } from "@browserkit/tools/site-to-api";
-import { spawn } from "node:child_process";
+import { flag, has, type Args } from "browserkit/dist/args.js";
+import type { Command } from "browserkit/dist/usage.js";
+import { readSecret } from "./secret-input.js";
 
-// `graft signin setup bitwarden|proton` picks the password manager Graft signs in with;
-// `graft signin status` says which one answers. The agent then calls bu.signIn() on a sign-in
-// page: the password goes from the password manager into the page, never through the agent.
-// `--browser <name>` (a name from `graft browsers`) gives one Chrome profile its own choice, such
-// as an eval profile on a test vault while every other profile keeps the main one.
+// `graft signin`: Agent Accounts Graft signs in with. It holds only the accounts the
+// agent made (sign-ups) and the ones the user granted it, in the OS keychain, keyed by Chrome
+// profile, exact host and username. A personal password manager is never connected. The agent
+// calls bu.signIn() on a sign-in page; the password goes from the keychain into the page.
 
-export const signinUsage = `  signin setup <provider> [--browser name]   bitwarden or proton: the password manager Graft signs in with
-                                             (--browser: only for that Chrome profile, see graft browsers)
-  signin status [--browser name]             show which password manager answers`;
+export const signinUsage = `Usage: graft signin status [--json]
+       graft signin list [--browser name] [--json]
+       graft signin grant <host> <username> [--browser name] [--totp]
+       graft signin remove <host> <username> [--browser name]
 
-export async function signinCommand(args: string[], browser?: string): Promise<number> {
-  const [action = "status", name] = args;
-  if (action === "status") return status(browser);
-  if (action === "setup" && (name === "bitwarden" || name === "proton"))
-    return setup(name, browser);
-  process.stdout.write(signinUsage + "\n");
-  return 1;
+  status   whether the OS keychain answers (macOS Keychain, Windows DPAPI, Linux Secret Service)
+  list     the accounts Graft may use: site, username, Agent-created or User-granted
+  grant    give Graft one of your accounts: the password (and with --totp the two-factor setup
+           key) is typed at a hidden prompt or piped on stdin, and sealed in the keychain
+  remove   revoke an account: its password and two-factor key leave the keychain
+
+--browser <name> (a name from graft browsers) keeps the account to that Chrome profile.`;
+
+const keychain = () => new OsKeychain({ directory: bridgeDataDirectory() });
+const vault = () => new AgentVault(bridgeDataDirectory(), keychain());
+
+export function describeEntry(entry: VaultEntry): string {
+  const source = entry.source === "agent" ? "Agent-created" : "User-granted";
+  const totp = entry.hasTotp ? " · 2FA" : "";
+  return `${entry.host} · ${entry.username} · ${source}${totp}${entry.profile === "default" ? "" : ` (${entry.profile})`}`;
 }
 
-async function status(browser?: string): Promise<number> {
-  const provider = await activeProvider(bridgeDataDirectory(), browser);
-  const flag = browser ? ` --browser ${browser}` : "";
-  if (!provider) {
+async function status(args: Args): Promise<number> {
+  const state = await keychain().status();
+  const count = (await vault().list()).length;
+  if (has(args, "json")) process.stdout.write(JSON.stringify({ ...state, accounts: count }) + "\n");
+  else if (state.available)
     process.stdout.write(
-      `No password manager answers${browser ? ` for ${browser}` : ""}. Run \`graft signin setup bitwarden${flag}\` or \`graft signin setup proton${flag}\`.\n`,
+      `Agent Accounts: ${state.backend}, ${count} account${count === 1 ? "" : "s"}\n`,
     );
-    return 1;
-  }
-  const state = await provider.status().catch((error: unknown) => String(error));
-  process.stdout.write(`${browser ? `${browser}: ` : ""}${provider.name}: ${state}\n`);
-  return state === "unlocked" ? 0 : 1;
+  else
+    process.stdout.write(
+      `Agent Accounts: KEYCHAIN_UNAVAILABLE (${state.detail ?? state.backend}). Graft hands sign-ins to you instead.\n`,
+    );
+  return state.available ? 0 : 1;
 }
 
-async function setup(name: ProviderName, browser?: string): Promise<number> {
-  const directory = bridgeDataDirectory();
-  const config = await readConfig(directory);
-  const choice: BrowserCredentials = { ...configFor(config, browser), provider: name };
-  if (name === "bitwarden") {
-    process.stdout.write("Unlocking Bitwarden (`bw unlock --raw`); enter your master password.\n");
-    const session = await unlockBitwarden();
-    if (!session) {
-      process.stderr.write("Bitwarden did not unlock. Run `bw login` first if needed.\n");
-      return 1;
-    }
-    choice.bitwardenSession = session;
-  } else delete choice.bitwardenSession;
-  const state = await providerFor(name, choice)
-    .status()
-    .catch((error: unknown) => String(error));
-  if (state !== "unlocked") {
-    process.stderr.write(`${name} is not ready: ${state}\n`);
-    return 1;
-  }
-  await saveConfig(directory, withChoice(config, choice, browser));
-  const where = browser ? ` in the ${browser} profile` : "";
-  process.stdout.write(
-    `Graft now signs in with ${name}${where}. Saved to ${configPath(directory)}\n`,
-  );
+async function list(args: Args): Promise<number> {
+  const browser = flag(args, "browser");
+  const entries = await vault().list(browser);
+  if (has(args, "json")) process.stdout.write(JSON.stringify(entries, null, 2) + "\n");
+  else if (!entries.length)
+    process.stdout.write(
+      "No accounts yet. Sign-ups Graft makes, and accounts you grant, show here.\n",
+    );
+  else process.stdout.write(entries.map(describeEntry).join("\n") + "\n");
   return 0;
 }
 
-/** The config with one browser's choice (or the top-level one) replaced. */
-export function withChoice(
-  config: CredentialConfig,
-  choice: BrowserCredentials,
-  browser?: string,
-): CredentialConfig {
-  if (browser) return { ...config, browsers: { ...config.browsers, [browser]: choice } };
-  const { browsers } = config;
-  return { ...choice, ...(browsers ? { browsers } : {}) };
+async function grant(args: Args): Promise<number> {
+  const [, host, username] = args.positional;
+  if (!host || !username)
+    throw new Error("Usage: graft signin grant <host> <username> [--browser name] [--totp]");
+  const password = await readSecret(`Password for ${username} on ${host}: `);
+  const totp = has(args, "totp")
+    ? await readSecret("Two-factor setup key or otpauth:// link: ")
+    : "";
+  const browser = flag(args, "browser");
+  const entry = await vault().grant({
+    host,
+    username,
+    password,
+    ...(totp ? { totp } : {}),
+    ...(browser ? { profile: browser } : {}),
+  });
+  process.stdout.write(`Granted: ${describeEntry(entry)}. Sealed in the OS keychain.\n`);
+  return 0;
 }
 
-function unlockBitwarden(): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    // One command string with no argument array: on Windows `bw` is a .cmd shim that needs a
-    // shell, and Node warns when a shell is given separate arguments.
-    const child = spawn("bw unlock --raw", [], {
-      stdio: ["inherit", "pipe", "inherit"],
-      shell: true,
-    });
-    let text = "";
-    child.stdout.on("data", (chunk: Buffer) => (text += chunk.toString()));
-    child.on("error", () => resolve(undefined));
-    child.on("close", (code) => resolve(code === 0 && text.trim() ? text.trim() : undefined));
+async function remove(args: Args): Promise<number> {
+  const [, host, username] = args.positional;
+  if (!host || !username)
+    throw new Error("Usage: graft signin remove <host> <username> [--browser name]");
+  const browser = flag(args, "browser");
+  const removed = await vault().remove({
+    host,
+    username,
+    ...(browser ? { profile: browser } : {}),
   });
+  process.stdout.write(
+    removed ? `Removed ${username} on ${host}.\n` : `No account ${username} on ${host}.\n`,
+  );
+  return removed ? 0 : 1;
 }
+
+export async function signinCommand(args: Args): Promise<number> {
+  const action = args.positional[0] ?? "status";
+  const actions: Record<string, (args: Args) => Promise<number>> = { status, list, grant, remove };
+  const run = actions[action];
+  if (!run) {
+    process.stdout.write(signinUsage + "\n");
+    return 1;
+  }
+  return run(args);
+}
+
+export const signinCommandSpec: Command = {
+  name: "signin",
+  group: "Sign in",
+  summary: "Agent Accounts Graft signs in with (OS keychain)",
+  help: signinUsage,
+  run: signinCommand,
+};

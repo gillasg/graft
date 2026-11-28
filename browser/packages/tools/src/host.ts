@@ -1,7 +1,12 @@
 import { join } from "node:path";
 import { abilityHostFor, learnAbout, readLearned, learnedHint } from "@browserkit/site-mapper";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { handleCredentialRequest, isCredentialRequest } from "@browserkit/credentials";
+import {
+  handleCredentialRequest,
+  handleInboxRequest,
+  isCredentialRequest,
+  isInboxRequest,
+} from "@browserkit/credentials";
 import { handleProfileRequest, isProfileRequest } from "./profile.js";
 export { readProfile, removeProfileField, saveProfileValues } from "./profile.js";
 import { handleTableRequest, isTableRequest } from "./tables.js";
@@ -41,7 +46,7 @@ import {
   type AbilityVia,
 } from "@browserkit/site-mapper";
 
-// One answer for what a browser cell asks the machine: a login from the password manager, the
+// One answer for what a browser cell asks the machine: a login from Agent Accounts, the
 // sites this run must stay off, and a mapped site's API. Every host (the bridge, Graft's chats,
 // routine checks and outside MCP sessions) goes through this handler and adds only its own
 // storage (workspace files, saved reads, site skills) through `extra`.
@@ -158,6 +163,8 @@ export function createHostHandler(
   return (request, context) => {
     if (isCredentialRequest(request))
       return handleCredentialRequest(request, home, undefined, context.browser);
+    // The Agent Inbox: its permission tier is checked inside, whoever asks.
+    if (isInboxRequest(request)) return handleInboxRequest(request, home);
     if (isProfileRequest(request)) return handleProfileRequest(request, home);
     if (isTableRequest(request)) return handleTableRequest(request, home);
     if (isLocateRequest(request)) return answerLocate(request, options.model);

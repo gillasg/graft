@@ -1,99 +1,76 @@
-import {
-  activeProvider,
-  configPath,
-  providerFor,
-  readConfig,
-  saveConfig,
-  type ProviderName,
-} from "@browserkit/credentials";
-import { spawn } from "node:child_process";
+import { AgentVault, OsKeychain } from "@browserkit/credentials";
 import { has, type Args } from "../args.js";
 import { out } from "../output.js";
 import { dataDirectory } from "../paths.js";
 import type { Command } from "../usage.js";
 
-// `browserkit signin setup bitwarden|proton` picks the password manager agents sign in with;
-// `browserkit signin status` says which one answers. Agents then call bu.signIn() on a sign-in
-// page: the password goes from the password manager into the page, never through the agent.
+// `browserkit signin status|list|remove`: Agent Accounts agents sign in with. It
+// holds only the accounts the agent made and the ones the user granted it, in the OS keychain;
+// a personal password manager is never connected. bu.signIn() then fills a sign-in form from it,
+// and the agent never sees the password.
 
 async function status(args: Args): Promise<number> {
-  const provider = await activeProvider(dataDirectory());
-  if (!provider) {
+  const keychain = new OsKeychain({ directory: dataDirectory() });
+  const state = await keychain.status();
+  const count = (await new AgentVault(dataDirectory(), keychain).list()).length;
+  if (has(args, "json")) out(JSON.stringify({ ...state, accounts: count }));
+  else
     out(
-      "No password manager answers. Run `browserkit signin setup bitwarden` or `signin setup proton`.",
+      state.available
+        ? `Agent Accounts: ${state.backend}, ${count} account${count === 1 ? "" : "s"}`
+        : `Agent Accounts: KEYCHAIN_UNAVAILABLE (${state.detail ?? state.backend}). Sign-ins are handed to you.`,
     );
-    return 1;
-  }
-  const state = await provider.status().catch((error: unknown) => String(error));
-  if (has(args, "json")) out(JSON.stringify({ provider: provider.name, status: state }));
-  else out(`${provider.name}: ${state}`);
-  return state === "unlocked" ? 0 : 1;
+  return state.available ? 0 : 1;
 }
 
-async function setupProvider(name: ProviderName): Promise<number> {
-  const directory = dataDirectory();
-  const config = await readConfig(directory);
-  if (name === "bitwarden") {
-    out("Unlocking Bitwarden (`bw unlock --raw`); enter your master password.");
-    const session = await unlockBitwarden();
-    if (!session) {
-      process.stderr.write("Bitwarden did not unlock. Run `bw login` first if needed.\n");
-      return 1;
-    }
-    config.bitwardenSession = session;
-  } else delete config.bitwardenSession;
-  config.provider = name;
-  const state = await providerFor(name, config)
-    .status()
-    .catch((error: unknown) => String(error));
-  if (state !== "unlocked") {
-    process.stderr.write(`${name} is not ready: ${state}\n`);
-    return 1;
-  }
-  await saveConfig(directory, config);
-  out(`Agents now sign in with ${name}. Saved to ${configPath(directory)}`);
+async function list(args: Args): Promise<number> {
+  const vault = new AgentVault(dataDirectory(), new OsKeychain({ directory: dataDirectory() }));
+  const entries = await vault.list();
+  if (has(args, "json")) out(JSON.stringify(entries));
+  else if (!entries.length)
+    out("No accounts yet. Sign-ups the agent makes, and accounts you grant, show here.");
+  else
+    for (const entry of entries)
+      out(
+        `${entry.host}  ${entry.username}  ${entry.source === "agent" ? "Agent-created" : "User-granted"}  (${entry.profile})`,
+      );
   return 0;
 }
 
-function unlockBitwarden(): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    // One command string with no argument array: on Windows `bw` is a .cmd shim that needs a
-    // shell, and Node warns when a shell is given separate arguments.
-    const child = spawn("bw unlock --raw", [], {
-      stdio: ["inherit", "pipe", "inherit"],
-      shell: true,
-    });
-    let text = "";
-    child.stdout.on("data", (chunk: Buffer) => (text += chunk.toString()));
-    child.on("error", () => resolve(undefined));
-    child.on("close", (code) => resolve(code === 0 && text.trim() ? text.trim() : undefined));
-  });
+async function remove(args: Args): Promise<number> {
+  const [, host, username] = args.positional;
+  if (!host || !username)
+    throw new Error("Usage: browserkit signin remove <host> <username> [--browser name]");
+  const browser = typeof args.flags.browser === "string" ? args.flags.browser : undefined;
+  const vault = new AgentVault(dataDirectory(), new OsKeychain({ directory: dataDirectory() }));
+  const removed = await vault.remove({ host, username, ...(browser ? { profile: browser } : {}) });
+  out(removed ? `Removed ${username} on ${host}.` : `No account ${username} on ${host}.`);
+  return removed ? 0 : 1;
 }
 
 async function signin(args: Args): Promise<number> {
-  const [action = "status", name] = args.positional;
+  const [action = "status"] = args.positional;
   if (action === "status") return status(args);
-  if (action === "setup" && (name === "bitwarden" || name === "proton")) return setupProvider(name);
-  if (action !== "setup") throw new Error(`Unknown signin action "${action}": setup or status`);
-  throw new Error("Usage: browserkit signin setup bitwarden|proton");
+  if (action === "list") return list(args);
+  if (action === "remove") return remove(args);
+  throw new Error(`Unknown signin action "${action}": status, list or remove`);
 }
 
 export const signinCommand: Command = {
   name: "signin",
   group: "Sign in",
-  summary: "choose the password manager agents sign in with, or check it",
-  help: `Usage: browserkit signin setup <bitwarden|proton>
-       browserkit signin status [--json]
+  summary: "Agent Accounts agents sign in with (OS keychain)",
+  help: `Usage: browserkit signin status [--json]
+       browserkit signin list [--json]
+       browserkit signin remove <host> <username> [--browser name]
 
-  setup bitwarden   unlock Bitwarden with \`bw\` and save a session key only you can read
-  setup proton      use Proton Pass through its \`pass-cli\` (it keeps its own session)
-  status            say which password manager answers, and whether it is unlocked
+  status   whether the OS keychain answers, and how many accounts the agent may use
+  list     the accounts: site, username, Agent-created or User-granted, Chrome profile
+  remove   revoke one account (its password and TOTP secret leave the keychain)
 
-bu.signIn() in browser code then fills a site's sign-in form from that password manager. The
-agent never sees the password or the one-time code, and there is no approval step.
-
-Saving a new login hands the item to the configured password manager CLI. Bitwarden receives a
-base64 item and Proton Pass receives \`--password\` as an argument; that argument is visible to
-processes of the same user. No password is written to browserkit logs or files.`,
+Agent Accounts holds only accounts the agent made and accounts you granted it, in
+the OS keychain (macOS Keychain, Windows DPAPI, Linux Secret Service). Your own password manager
+is never connected. bu.signIn() fills a site's sign-in form from it; the agent never sees the
+password or the one-time code. Grant accounts in Graft's Manage → Sign-in.`,
   run: signin,
 };

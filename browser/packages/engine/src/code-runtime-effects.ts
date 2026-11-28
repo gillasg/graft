@@ -9,6 +9,8 @@ import { jobCall, cancelJobs } from "./code-runtime-job-control.js";
 import { toOffscreen } from "./code-offscreen-host.js";
 import { notePreviewActivity } from "./native-browser-preview.js";
 import { fillCodeOnPage, signInToPage } from "./native-browser-signin.js";
+import { newPasswordOnPage, openVerifyLinkOnPage } from "./native-browser-signin-extras.js";
+import { inboxCall, isInboxCall } from "./native-browser-inbox.js";
 import { fillProfileOnPage } from "./native-browser-profile.js";
 import { parsePageCall, preparePageCall, runPageCall } from "./native-browser-page-call.js";
 import { vaultFor } from "./native-browser-seal.js";
@@ -103,7 +105,7 @@ function secretEffects(host: EffectHost): Effect<Cell>[] {
           fields?: unknown;
         };
         const result = value.fillCode
-          ? await fillCodeOnPage(tabId, request)
+          ? await fillCodeOnPage(tabId, request, (ask) => host.callCore(cell, ask))
           : await fillProfileOnPage(tabId, request, (ask) => host.callCore(cell, ask));
         const filled = isObject(result)
           ? result.filled === true || (Array.isArray(result.filled) && result.filled.length > 0)
@@ -117,6 +119,38 @@ function secretEffects(host: EffectHost): Effect<Cell>[] {
         }
         return result;
       },
+    },
+    ...signUpEffects(host),
+  ];
+}
+
+/** Sign-up helpers and the Agent Inbox: secrets stay in the engine, a send waits for the user. */
+function signUpEffects(host: EffectHost): Effect<Cell>[] {
+  return [
+    {
+      name: "secret.newPassword",
+      match: has("newPassword"),
+      tab: inner("newPassword"),
+      run: async (_, __, tabId = 0) => newPasswordOnPage(tabId),
+    },
+    {
+      name: "secret.verifyLink",
+      match: has("verifyLink"),
+      tab: inner("verifyLink"),
+      run: async (cell, value, tabId = 0) =>
+        openVerifyLinkOnPage(tabId, value.verifyLink as { waitMs?: unknown }, (ask) =>
+          host.callCore(cell, ask),
+        ),
+    },
+    {
+      name: "secret.inbox",
+      match: isInboxCall,
+      run: (cell, value) =>
+        inboxCall(
+          value as { inbox: Record<string, unknown> },
+          (ask) => host.callCore(cell, ask),
+          (request) => host.handoff(cell, request),
+        ),
     },
   ];
 }

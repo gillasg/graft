@@ -9,9 +9,8 @@ import {
   vaultCandidate,
 } from "../packages/engine/dist/native-browser-vault.js";
 
-test("a profile on a password manager turns Chrome's save offer off; none leaves the user's own", () => {
-  assert.equal(chromeSavingFor("bitwarden"), "off");
-  assert.equal(chromeSavingFor("proton"), "off");
+test("with Agent Accounts Chrome's save offer goes off; none leaves the user's own", () => {
+  assert.equal(chromeSavingFor("Agent Accounts"), "off");
   assert.equal(chromeSavingFor(null), "user");
   assert.equal(chromeSavingFor(undefined), "user");
 });
@@ -32,7 +31,7 @@ test("matching asks the manager once, then sets Chrome's password saving", async
   const asks = [];
   const ask = async (request) => {
     asks.push(request);
-    return { provider: "bitwarden" };
+    return { provider: "Agent Accounts" };
   };
   await matchChromeSaving(ask, "https://x.com/i/flow/signup");
   await matchChromeSaving(ask, "https://x.com/i/flow/signup");

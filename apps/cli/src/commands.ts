@@ -21,7 +21,8 @@ import { inspect, runTasks, type RunOptions } from "./run.js";
 import { nextDay, searchGraft } from "./search.js";
 import type { ChatResult } from "./results.js";
 import { settingsCommand } from "./settings.js";
-import { signinCommand } from "./signin.js";
+import { signinCommandSpec } from "./signin.js";
+import { inboxCommandSpec } from "./inbox-cmd.js";
 import { setupCommands } from "./setup.js";
 import { loginCommands } from "./model-login-cmd.js";
 import { doctorCommand } from "./doctor.js";
@@ -649,10 +650,6 @@ async function inspectChat(
   return 0;
 }
 
-function signin(args: Args): Promise<number> {
-  return signinCommand(args.positional, flag(args, "browser"));
-}
-
 async function cdp(host: DaemonHost, args: Args): Promise<number> {
   const client = await host.connect();
   const action = has(args, "status") ? "status" : has(args, "stop") ? "stop" : "start";
@@ -687,18 +684,8 @@ export function graftCommands(host: DaemonHost): Command[] {
     ...blockedCommands(host),
   ])
     overrides.set(command.name, command);
-  overrides.set("signin", {
-    name: "signin",
-    group: "Sign in",
-    summary: "choose the password manager Graft signs in with, or check it",
-    help: `Usage: graft signin setup <bitwarden|proton>
-       graft signin status
-
-  setup bitwarden   unlock Bitwarden with \`bw\` and save a session key only you can read
-  setup proton      use Proton Pass through its \`pass-cli\` (it keeps its own session)
-  status            say which password manager answers, and whether it is unlocked`,
-    run: signin,
-  });
+  overrides.set("signin", signinCommandSpec);
+  overrides.set("inbox", inboxCommandSpec);
   for (const command of mcpCommands(BROWSERKIT_COMMANDS.find((item) => item.name === "map")))
     overrides.set(command.name, command);
   overrides.set("cdp", {

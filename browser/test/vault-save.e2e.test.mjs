@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import WebSocket from "ws";
@@ -99,15 +99,11 @@ test(
       (!existsSync(chromePath) || !existsSync(extension) || !existsSync(cli)),
   },
   async (t) => {
-    const vault = await fakeVault();
     const home = await mkdtemp(join(tmpdir(), "vault-home-"));
-    await writeFile(
-      join(home, "password-manager.json"),
-      JSON.stringify({ provider: "bitwarden", bitwardenSession: "test" }),
-    );
+    const vault = await fakeVault(home);
     const env = {
       ...process.env,
-      PATH: vault.dir + delimiter + process.env.PATH,
+      ...vault.env,
       BROWSER_USE_EXTENSION_HOME: home,
       SITE_TO_API_HOME: join(home, "site-to-api"),
     };

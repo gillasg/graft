@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { migrateGraftSettings } from "../dist/settings-migration.js";
 
-test("Graft's old settings merge into browserkit's home and stay in place", async (t) => {
+test("Graft's old blocked list merges into browserkit's home; old password-manager files go", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "graft-settings-migration-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const data = join(root, "graft");
@@ -13,7 +13,7 @@ test("Graft's old settings merge into browserkit's home and stay in place", asyn
   await mkdir(data, { recursive: true });
   await writeFile(
     join(data, "password-manager.json"),
-    JSON.stringify({ provider: "bitwarden", bitwardenSession: "old-session" }),
+    JSON.stringify({ provider: "old-manager", session: "old-session" }),
   );
   await writeFile(
     join(data, "site-rules.json"),
@@ -28,14 +28,12 @@ test("Graft's old settings merge into browserkit's home and stay in place", asyn
 
   await migrateGraftSettings(data);
 
-  assert.deepEqual(JSON.parse(await readFile(join(home, "password-manager.json"), "utf8")), {
-    provider: "bitwarden",
-    bitwardenSession: "old-session",
-  });
+  // The old external password-manager setup held a session key: it is removed everywhere.
+  await assert.rejects(readFile(join(home, "password-manager.json"), "utf8"));
+  await assert.rejects(readFile(join(data, "password-manager.json"), "utf8"));
   assert.deepEqual(JSON.parse(await readFile(join(home, "site-rules.json"), "utf8")), {
     blocked: ["bank.example", "mail.example"],
   });
-  // The old copies are left for the user; nothing reads them again.
-  assert.ok(await readFile(join(data, "password-manager.json"), "utf8"));
+  // The old blocked list is left for the user; nothing reads it again.
   assert.ok(await readFile(join(data, "site-rules.json"), "utf8"));
 });

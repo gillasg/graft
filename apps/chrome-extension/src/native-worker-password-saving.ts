@@ -1,8 +1,7 @@
-// The daemon says, when this profile connects, whether a password manager (Bitwarden, Proton
-// Pass) keeps the logins Graft makes here. If one does, Chrome's own "Save password?" offer is
-// switched off, as those managers' extensions do, so it never pops up over a sign-up; saved Chrome
-// logins still fill. With none, the user's own Chrome setting comes back: Chrome's prompt is then
-// the only way to keep a login, and Graft asks the user to click Save.
+// The daemon says, when this profile connects, whether Chrome's own "Save password?" offer should
+// be off for it (managed) or follow the user's own setting. Agent Accounts keeps only
+// the agent's logins, so on connect the user's setting comes back; the engine turns the offer off
+// just before submitting a password the agent made, so it never pops up over a sign-up.
 
 export function handlePasswordSavingMessage(candidate: unknown): boolean {
   const message = candidate as { kind?: unknown; managed?: unknown } | null;

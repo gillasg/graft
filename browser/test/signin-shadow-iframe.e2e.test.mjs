@@ -7,9 +7,9 @@ import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import WebSocket from "ws";
 import { SIGNIN, fakeVaultFor, signinRoutes } from "./signin-site.mjs";
@@ -55,15 +55,11 @@ test(
     });
     await new Promise((done) => site.listen(0, "127.0.0.1", done));
     const port = site.address().port;
-    const vault = await fakeVaultFor(["127.0.0.1", "www.app.localhost"]);
     const home = await mkdtemp(join(tmpdir(), "signin-home-"));
-    await writeFile(
-      join(home, "password-manager.json"),
-      JSON.stringify({ provider: "bitwarden", bitwardenSession: "test" }),
-    );
+    const vault = await fakeVaultFor(home, ["127.0.0.1", "www.app.localhost"]);
     const env = {
       ...process.env,
-      PATH: vault + delimiter + process.env.PATH,
+      ...vault.env,
       BROWSER_USE_EXTENSION_HOME: home,
       SITE_TO_API_HOME: join(home, "site-to-api"),
     };

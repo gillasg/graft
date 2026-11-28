@@ -13,6 +13,8 @@ import { finishSignIn, markVaultFill, prepareSignIn } from "./native-browser-pas
 import { messagesSnapshot, waitForInboxCode } from "./native-browser-inbox-code.js";
 import { chromeFill, inFront } from "./native-browser-signin-chrome.js";
 import { chooserShown, passAccountChooser } from "./native-browser-signin-chooser.js";
+import { agentInboxCode } from "./native-browser-signin-extras.js";
+import { showAgentCaption } from "./native-browser-cursor.js";
 import {
   forgetFormFrame,
   markSubmit,
@@ -20,10 +22,11 @@ import {
   type SubmitMark,
 } from "./native-browser-signin-find.js";
 
-// bu.signIn(): sign in to the page the agent is on with a login from the user's password
-// manager. The machine looks the login up by the tab's real address; the engine types it into
-// the page; the agent's code only ever gets the outcome below, never the password or the code.
-// With no external login for the site, Chrome's own saved password fills it instead.
+// bu.signIn(): sign in to the page the agent is on with a login from Agent Accounts
+// (accounts the agent made or the user granted it, kept in the OS keychain). The machine looks
+// the login up by the tab's real address and Chrome profile; the engine types it into the page;
+// the agent's code only ever gets the outcome below, never the password or the code. With no
+// agent login for the site, Chrome's own saved password fills it instead.
 // There is no approval step: calling bu.signIn() is the user's instruction to sign in.
 
 export interface SignInResult {
@@ -33,9 +36,8 @@ export interface SignInResult {
   account?: string;
   /** Why it stopped short: the agent decides what to do next (often bu.handoff). */
   reason?:
-    | "NO_PASSWORD_MANAGER"
-    | "PASSWORD_MANAGER_LOCKED"
-    | "PASSWORD_MANAGER_FAILED"
+    /** The OS keychain cannot be reached (a headless box): hand the sign-in to the user. */
+    | "KEYCHAIN_UNAVAILABLE"
     | "NO_SAVED_LOGIN"
     | "CHOOSE_ACCOUNT"
     | "NO_SIGN_IN_FORM"
@@ -73,7 +75,7 @@ interface LoginAnswer {
 type Ask = (request: unknown) => Promise<unknown>;
 type Inbox = { since: number; before: Set<string> };
 interface Attempt {
-  /** The external manager's login; none means Chrome's own saved password fills each screen. */
+  /** Agent Accounts's login; none means Chrome's own saved password fills each screen. */
   login?: Login;
   ask: Ask;
   url: string;
@@ -127,8 +129,8 @@ async function signInOnce(
   return result;
 }
 
-/** No external login for the site: Chrome's own saved passwords get a turn. */
-const CHROME_FALLBACK = new Set<SignInResult["reason"]>(["NO_PASSWORD_MANAGER", "NO_SAVED_LOGIN"]);
+/** No agent login for the site: Chrome's own saved passwords get a turn. */
+const CHROME_FALLBACK = new Set<SignInResult["reason"]>(["KEYCHAIN_UNAVAILABLE", "NO_SAVED_LOGIN"]);
 
 async function signInWithChrome(
   tabId: number,
@@ -142,7 +144,7 @@ async function signInWithChrome(
   markVaultFill(tabId);
   const result = await inFront(tabId, () => fill(tabId, attempt, base));
   if (result.reason === "NO_SAVED_LOGIN")
-    // Neither manager knows the site: answer as the external manager did.
+    // Neither store knows the site: answer as Agent Accounts did.
     return {
       ...missed,
       detail: [missed.detail, "Chrome has no saved password for this site either"]
@@ -162,7 +164,7 @@ function pickLogin(
     return {
       signedIn: false,
       site,
-      reason: answer?.error ?? "NO_PASSWORD_MANAGER",
+      reason: answer?.error ?? "NO_SAVED_LOGIN",
       ...(answer?.detail ? { detail: answer.detail } : {}),
     };
   const [first, ...rest] = answer.logins;
@@ -272,7 +274,7 @@ async function chromeStep(
 }
 
 /** The saved authenticator code, else one the site just sent to the user's email or phone. */
-async function oneTimeCode(attempt: Attempt): Promise<string | undefined> {
+async function oneTimeCode(tabId: number, attempt: Attempt): Promise<string | undefined> {
   const { login, ask, url, inbox } = attempt;
   if (login?.hasTotp && login.id) {
     const reply = (await ask({ credential: "totp", url, id: login.id })) as {
@@ -281,7 +283,41 @@ async function oneTimeCode(attempt: Attempt): Promise<string | undefined> {
     if (reply?.code) return reply.code;
   }
   const site = siteOf(url);
-  return site ? (await waitForInboxCode(site, inbox))?.code : undefined;
+  if (!site) return undefined;
+  showAgentCaption({ tabId }, `Waiting for code from ${brandName(site)}`);
+  const found = await firstFound([
+    agentInboxCode(ask, url, inbox.since, 90_000),
+    waitForInboxCode(site, inbox).then((value) => value?.code),
+  ]);
+  return found;
+}
+
+/** The first source that finds something; undefined once every source has given up. */
+export function firstFound<T>(sources: Promise<T | undefined>[]): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    let left = sources.length;
+    const missed = () => {
+      left -= 1;
+      if (left <= 0) resolve(undefined);
+    };
+    if (!left) resolve(undefined);
+    for (const source of sources)
+      void source.then((value) => (value ? resolve(value) : missed()), missed);
+  });
+}
+
+/** "GitHub" for github.com: the name the cursor's pill uses while it waits for a code. */
+export function brandName(site: string): string {
+  const parts = site.split(".");
+  const name =
+    (parts.length > 2 && (parts.at(-2) ?? "").length <= 3 ? parts.at(-3) : parts.at(-2)) ?? site;
+  const known: Record<string, string> = {
+    github: "GitHub",
+    gitlab: "GitLab",
+    linkedin: "LinkedIn",
+    paypal: "PayPal",
+  };
+  return known[name] ?? name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 export async function typeCode(tabId: number, code: string, boxes: number): Promise<void> {
@@ -296,7 +332,7 @@ async function enterCode(
   attempt: Attempt,
   boxes: number,
 ): Promise<SignInResult["reason"] | undefined> {
-  const code = await oneTimeCode(attempt);
+  const code = await oneTimeCode(tabId, attempt);
   if (!code) return "NEEDS_CODE";
   await typeCode(tabId, code, boxes);
   return undefined;
@@ -352,17 +388,26 @@ function siteOf(url: string): string | undefined {
 
 /**
  * bu.fillCode(): types a code the site just sent by email or text into the page's code field and
- * submits it. Agent code learns only whether it worked and where the code came from.
+ * submits it. Agent code learns only whether it worked and where the code came from: the Agent
+ * Inbox first (OTP & verification permission), else the user's Gmail or Google Messages.
  */
 export async function fillCodeOnPage(
   tabId: number,
   options: { waitMs?: unknown },
+  ask: Ask,
 ): Promise<{ filled: boolean; from?: string; reason?: "NO_CODE_FIELD" | "NO_CODE" }> {
   const fields = await scanFields(tabId);
   const site = fields ? siteOf(fields.url) : undefined;
   if (!fields?.code || !site) return { filled: false, reason: "NO_CODE_FIELD" };
   const waitMs = Number(options.waitMs) || 90_000;
-  const found = await waitForInboxCode(site, { since: Date.now() - 180_000, waitMs });
+  const since = Date.now() - 180_000;
+  showAgentCaption({ tabId }, `Waiting for code from ${brandName(site)}`);
+  const found = await firstFound<{ code: string; from: string }>([
+    agentInboxCode(ask, fields.url, since, waitMs).then((code) =>
+      code ? { code, from: "inbox" } : undefined,
+    ),
+    waitForInboxCode(site, { since, waitMs }),
+  ]);
   if (!found) return { filled: false, reason: "NO_CODE" };
   await typeCode(tabId, found.code, fields.codeBoxes ?? 0);
   return { filled: true, from: found.from };

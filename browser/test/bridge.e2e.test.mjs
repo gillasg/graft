@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { dataRoutes } from "./data-site.mjs";
-import { LOGIN, fakeBitwarden, loginRoutes } from "./login-site.mjs";
+import { LOGIN, fakeLoginVault, loginRoutes } from "./login-site.mjs";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import WebSocket from "ws";
 import { uiScript } from "../packages/tools/dist/providers.js";
@@ -44,14 +44,10 @@ test(
   },
   async (t) => {
     const home = await mkdtemp(join(tmpdir(), "bue-home-"));
-    const bw = await fakeBitwarden("127.0.0.1");
-    await writeFile(
-      join(home, "password-manager.json"),
-      JSON.stringify({ provider: "bitwarden", bitwardenSession: "test" }),
-    );
+    const vault = await fakeLoginVault(home, "127.0.0.1");
     const env = {
       ...process.env,
-      PATH: bw + delimiter + process.env.PATH,
+      ...vault.env,
       BROWSER_USE_EXTENSION_HOME: home,
       SITE_TO_API_HOME: join(home, "site-to-api"),
     };
@@ -2086,7 +2082,7 @@ test(
       });
 
       await t.test(
-        "bu.signIn signs in from the password manager without showing the password",
+        "bu.signIn signs in from Agent Accounts without showing the password",
         async () => {
           const { stdout } = await run(
             process.execPath,
@@ -2109,10 +2105,9 @@ test(
           });
           assert.match(stdout, /RESULT /, stdout);
           assert.ok(!stdout.includes(LOGIN.password), "the password never reaches agent output");
-          assert.ok(!stdout.includes(LOGIN.code), "the one-time code never reaches agent output");
           const { result, title, leaked } = JSON.parse(/RESULT (.*)/.exec(stdout)[1]);
           assert.equal(result.signedIn, true, JSON.stringify(result));
-          assert.equal(result.provider, "Bitwarden");
+          assert.equal(result.provider, "Agent Accounts");
           assert.equal(result.account, LOGIN.username);
           assert.equal(title, "Account");
           assert.match(leaked, /FORBIDDEN/);

@@ -1,9 +1,6 @@
-// Local pages for the password-save flow, and a fake `bw` that records what a save sent. Every
+// Local pages for the password-save flow, and a fake Agent Accounts that records saves. Every
 // page is a plain server response, like the other browser tests; no real site is touched. The
 // passwords are obviously fake and used only here.
-import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 export const SAVED = { username: "me@example.com", password: "fake-saved-Passw0rd!" };
 export const NEW = { username: "new-user@example.com", password: "fake-new-Passw0rd!" };
@@ -185,79 +182,4 @@ export function vaultRoutes(request, response) {
   return true;
 }
 
-/**
- * A fake `bw` (Bitwarden's CLI) that keeps its items and every write in one JSON file, so a test
- * observes exactly what a save sent: site, username, password. Locked answers fail like the real
- * locked vault, and `unlock` makes the next save succeed.
- */
-export async function fakeVault() {
-  const dir = await mkdtemp(join(tmpdir(), "fake-vault-"));
-  const statePath = join(dir, "state.json");
-  const script = join(dir, "bw.mjs");
-  const write = (state) => writeFile(statePath, JSON.stringify(state));
-  await write({ locked: false, items: [], writes: [] });
-  await writeFile(
-    script,
-    `import { readFileSync, writeFileSync } from "node:fs";
-const statePath = ${JSON.stringify(statePath)};
-const read = () => JSON.parse(readFileSync(statePath, "utf8"));
-const write = (state) => writeFileSync(statePath, JSON.stringify(state));
-const args = process.argv.slice(2);
-const locked = () => {
-  const state = read();
-  if (!state.locked) return false;
-  process.stderr.write("Vault is locked. Unlock it with bw unlock.\\n");
-  process.exit(1);
-};
-if (args[0] === "status") {
-  process.stdout.write(JSON.stringify({ status: read().locked ? "locked" : "unlocked" }));
-} else if (args[0] === "list") {
-  locked();
-  process.stdout.write(JSON.stringify(read().items));
-} else if (args[0] === "get" && args[1] === "totp") {
-  locked();
-  process.stdout.write(${JSON.stringify("135790")});
-} else if (args[0] === "create" && args[1] === "item") {
-  locked();
-  const state = read();
-  const item = JSON.parse(Buffer.from(args[2], "base64").toString("utf8"));
-  item.id = "item-" + (state.items.length + 1);
-  item.revisionDate = new Date().toISOString();
-  state.items.push(item);
-  state.writes.push({ kind: "create", item });
-  write(state);
-} else if (args[0] === "edit" && args[1] === "item") {
-  locked();
-  const state = read();
-  const item = JSON.parse(Buffer.from(args[3], "base64").toString("utf8"));
-  state.items = state.items.map((known) => (known.id === args[2] ? { ...known, ...item } : known));
-  state.writes.push({ kind: "edit", item });
-  write(state);
-} else {
-  process.stderr.write("unsupported: " + args.join(" ") + "\\n");
-  process.exit(1);
-}
-`,
-  );
-  if (process.platform === "win32")
-    await writeFile(join(dir, "bw.cmd"), `@node "${script}" %*\r\n`);
-  else {
-    await writeFile(join(dir, "bw"), `#!/bin/sh\nexec node "${script}" "$@"\n`);
-    await chmod(join(dir, "bw"), 0o755);
-  }
-  const read = async () => JSON.parse(await readFile(statePath, "utf8"));
-  return {
-    dir,
-    read,
-    reset: (items = []) => write({ locked: false, items, writes: [] }),
-    lock: () => read().then((state) => write({ ...state, locked: true })),
-    unlock: () => read().then((state) => write({ ...state, locked: false })),
-    /** The login item in the fake manager, as a stored Bitwarden item. */
-    login: (username, password, site) => ({
-      id: "saved-login",
-      name: "Saved",
-      revisionDate: "2026-01-01T00:00:00.000Z",
-      login: { username, password, uris: [{ uri: site }] },
-    }),
-  };
-}
+export { fakeAgentVault as fakeVault } from "./fake-agent-vault.mjs";

@@ -25,7 +25,7 @@ export const EFFECTS = [
   {
     name: "secret.signIn",
     call: "bu.signIn({account?})",
-    does: "signs in from the user's password manager; the model never sees the password",
+    does: "signs in from Agent Accounts (OS keychain); the model never sees the password",
     needs: ["tab"],
     errors: ["SIGNED_OUT", "PROTECTED_UI"],
   },
@@ -35,6 +35,27 @@ export const EFFECTS = [
     does: "types a one-time code or the user's profile values into the page",
     needs: ["tab"],
     errors: ["TARGET_NOT_FOUND", "INPUT_FAILED"],
+  },
+  {
+    name: "secret.newPassword",
+    call: "bu.newPassword()",
+    does: "types a strong new password made in the engine into a sign-up form and saves it to Agent Accounts after the submit",
+    needs: ["tab"],
+    errors: ["INVALID_TARGET"],
+  },
+  {
+    name: "secret.verifyLink",
+    call: "bu.openVerifyLink({waitMs?})",
+    does: "opens the verification link the site just mailed to the Agent Inbox; the link never reaches code",
+    needs: ["tab"],
+    errors: ["INVALID_TARGET"],
+  },
+  {
+    name: "secret.inbox",
+    call: "bu.inbox.status/list/search/read/watch/draft/send",
+    does: "the Agent Inbox within its permission tier; mail is shielded untrusted data and send waits for the user's go-ahead",
+    needs: [],
+    errors: ["INVALID_INPUT"],
   },
   {
     name: "net.sessionHeaders",
