@@ -63,18 +63,24 @@ async function applyChange(
   await handlers[change.action]();
 }
 
+function serverEndpoint(
+  host: string | undefined,
+  port: number | undefined,
+): { host: string; port?: number } | undefined {
+  if (!host) return undefined;
+  return port ? { host, port } : { host };
+}
+
 function connectInput(change: SignInSettingsPayload): Parameters<AgentInbox["connect"]>[0] {
+  const imap = serverEndpoint(change.imapHost, change.imapPort);
+  const smtp = serverEndpoint(change.smtpHost, change.smtpPort);
   return {
     address: change.address ?? "",
     password: change.password ?? "",
     preset: change.preset ?? "custom",
     ...(change.username?.trim() ? { username: change.username } : {}),
-    ...(change.imapHost
-      ? { imap: { host: change.imapHost, ...(change.imapPort ? { port: change.imapPort } : {}) } }
-      : {}),
-    ...(change.smtpHost
-      ? { smtp: { host: change.smtpHost, ...(change.smtpPort ? { port: change.smtpPort } : {}) } }
-      : {}),
+    ...(imap ? { imap } : {}),
+    ...(smtp ? { smtp } : {}),
     ...(change.tier ? { tier: change.tier } : {}),
     ...(change.allow ? { allow: change.allow } : {}),
     ...(change.block ? { block: change.block } : {}),

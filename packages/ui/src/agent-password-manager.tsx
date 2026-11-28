@@ -61,6 +61,50 @@ export function AgentPasswordManager(props: {
 
 const EMPTY = { host: "", username: "", password: "", totp: "", profile: "" };
 
+function GrantForm(props: {
+  draft: typeof EMPTY;
+  ready: boolean;
+  set(key: keyof typeof EMPTY): (value: string) => void;
+  onCancel(): void;
+  onSubmit(event: FormEvent): void;
+}): ReactElement {
+  const { draft, ready, set, onCancel, onSubmit } = props;
+  return (
+    <li className="settings-row sign-in-form">
+      <form onSubmit={onSubmit} aria-label="Grant account">
+        <Field label="Site" placeholder="github.com" value={draft.host} onChange={set("host")} />
+        <Field
+          label="Username"
+          placeholder="you@example.com"
+          value={draft.username}
+          onChange={set("username")}
+        />
+        <Field label="Password" type="password" value={draft.password} onChange={set("password")} />
+        <Field
+          label="Two-factor setup key (optional)"
+          placeholder="Setup key or otpauth:// link"
+          value={draft.totp}
+          onChange={set("totp")}
+        />
+        <Field
+          label="Chrome profile (optional)"
+          placeholder="default"
+          value={draft.profile}
+          onChange={set("profile")}
+        />
+        <div className="sign-in-form-actions">
+          <button type="button" className="graft-button" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="submit" className="graft-button" data-tone="primary" disabled={!ready}>
+            Save to keychain
+          </button>
+        </div>
+      </form>
+    </li>
+  );
+}
+
 /** `+ Grant account`: one inline form; the password and two-factor key go straight to the keychain. */
 function GrantRow({ onGrant }: { onGrant(change: SignInChange): void }): ReactElement {
   const [open, setOpen] = useState(false);
@@ -91,38 +135,13 @@ function GrantRow({ onGrant }: { onGrant(change: SignInChange): void }): ReactEl
       />
     );
   return (
-    <li className="settings-row sign-in-form">
-      <form onSubmit={submit} aria-label="Grant account">
-        <Field label="Site" placeholder="github.com" value={draft.host} onChange={set("host")} />
-        <Field
-          label="Username"
-          placeholder="you@example.com"
-          value={draft.username}
-          onChange={set("username")}
-        />
-        <Field label="Password" type="password" value={draft.password} onChange={set("password")} />
-        <Field
-          label="Two-factor setup key (optional)"
-          placeholder="Setup key or otpauth:// link"
-          value={draft.totp}
-          onChange={set("totp")}
-        />
-        <Field
-          label="Chrome profile (optional)"
-          placeholder="default"
-          value={draft.profile}
-          onChange={set("profile")}
-        />
-        <div className="sign-in-form-actions">
-          <button type="button" className="graft-button" onClick={() => setOpen(false)}>
-            Cancel
-          </button>
-          <button type="submit" className="graft-button" data-tone="primary" disabled={!ready}>
-            Save to keychain
-          </button>
-        </div>
-      </form>
-    </li>
+    <GrantForm
+      draft={draft}
+      ready={ready}
+      set={set}
+      onCancel={() => setOpen(false)}
+      onSubmit={submit}
+    />
   );
 }
 

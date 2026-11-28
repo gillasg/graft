@@ -54,3 +54,14 @@ export async function inboxTool(args: Json, directory = bridgeDataDirectory()): 
     directory,
   );
 }
+
+export async function runToolSafely(
+  run: () => Promise<unknown>,
+  wrap: (message: string) => { content: { type: string; text: string }[] },
+): Promise<unknown> {
+  try {
+    return await run();
+  } catch (error) {
+    return { ...wrap(error instanceof Error ? error.message : String(error)), isError: true };
+  }
+}

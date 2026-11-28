@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { AgentVault, OsKeychain } from "@browserkit/credentials";
-import { fakeKeychain } from "../../../browser/packages/credentials/test/fake-keychain.mjs";
+import { fakeKeychain } from "@browserkit/credentials/testing";
 import { runExternalTool } from "../dist/external-tools.js";
 
 // An outside MCP session signs in the same way, and its tool result must not carry the password.

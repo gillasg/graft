@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { AgentVault, OsKeychain } from "@browserkit/credentials";
-import { fakeKeychain } from "../../../browser/packages/credentials/test/fake-keychain.mjs";
+import { fakeKeychain } from "@browserkit/credentials/testing";
 import { createBrowserCodeTool } from "../dist/browser-code-tool.js";
 
 // Agent Accounts's answer goes from the machine to the browser engine, which types it into

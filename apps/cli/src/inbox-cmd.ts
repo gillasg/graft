@@ -129,21 +129,30 @@ async function testOrDisconnect(args: Args): Promise<number> {
   return removed ? 0 : 1;
 }
 
-/** list, search, read, draft and send: the agent's own calls, inside the tier. */
-async function mail(args: Args): Promise<number> {
-  const [action = "list", value] = args.positional;
+function mailFields(
+  action: string,
+  value: string | undefined,
+  args: Args,
+  message: { to: string[]; subject: string; body: string },
+): Record<string, unknown> {
   const which = flag(args, "inbox");
-  const message = {
-    to: (flag(args, "to") ?? "").split(",").filter(Boolean),
-    subject: flag(args, "subject") ?? "",
-    body: flag(args, "body") ?? "",
-  };
-  const fields: Record<string, unknown> = {
+  return {
     ...(which ? { inbox: which } : {}),
     ...(action === "search" && value ? { query: value } : {}),
     ...(action === "read" ? { id: value ?? "" } : {}),
     ...(action === "draft" || action === "send" ? message : {}),
   };
+}
+
+/** list, search, read, draft and send: the agent's own calls, inside the tier. */
+async function mail(args: Args): Promise<number> {
+  const [action = "list", value] = args.positional;
+  const message = {
+    to: (flag(args, "to") ?? "").split(",").filter(Boolean),
+    subject: flag(args, "subject") ?? "",
+    body: flag(args, "body") ?? "",
+  };
+  const fields = mailFields(action, value, args, message);
   if (action === "send") fields.confirmed = await confirmSend(message);
   const answer = await handleInboxRequest(
     { inbox: { ...fields, action } } as Parameters<typeof handleInboxRequest>[0],

@@ -186,6 +186,67 @@ const EMPTY = {
   smtpHost: "",
 };
 
+function ConnectForm(props: {
+  draft: typeof EMPTY;
+  ready: boolean;
+  onDraft(draft: typeof EMPTY): void;
+  onCancel(): void;
+  onSubmit(event: FormEvent): void;
+}): ReactElement {
+  const { draft, ready, onDraft, onCancel, onSubmit } = props;
+  const custom = draft.preset === "custom";
+  return (
+    <>
+      <MenuRow
+        label="Provider"
+        value={draft.preset}
+        options={PRESETS}
+        onChange={(preset) => onDraft({ ...draft, preset })}
+      />
+      <li className="settings-row sign-in-form">
+        <form onSubmit={onSubmit} aria-label="Connect inbox">
+          <Field
+            label="Email address"
+            type="email"
+            value={draft.address}
+            onChange={(address) => onDraft({ ...draft, address })}
+          />
+          <Field
+            label="App Password"
+            type="password"
+            value={draft.password}
+            onChange={(password) => onDraft({ ...draft, password })}
+          />
+          {custom && (
+            <Field
+              label="IMAP server"
+              placeholder="imap.example.com"
+              value={draft.imapHost}
+              onChange={(imapHost) => onDraft({ ...draft, imapHost })}
+            />
+          )}
+          {custom && (
+            <Field
+              label="SMTP server"
+              placeholder="smtp.example.com"
+              value={draft.smtpHost}
+              onChange={(smtpHost) => onDraft({ ...draft, smtpHost })}
+            />
+          )}
+          <div className="sign-in-form-actions">
+            <button type="button" className="graft-button" onClick={onCancel}>
+              Cancel
+            </button>
+            <button type="submit" className="graft-button" data-tone="primary" disabled={!ready}>
+              Test & Save
+            </button>
+          </div>
+        </form>
+      </li>
+    </>
+  );
+}
+
 /** `+ Connect inbox`: a preset fills the servers; Test & Save checks the login before keeping it. */
 function ConnectRow({ onConnect }: { onConnect(change: SignInChange): void }): ReactElement {
   const [open, setOpen] = useState(false);
@@ -222,53 +283,12 @@ function ConnectRow({ onConnect }: { onConnect(change: SignInChange): void }): R
       />
     );
   return (
-    <>
-      <MenuRow
-        label="Provider"
-        value={draft.preset}
-        options={PRESETS}
-        onChange={(preset) => setDraft({ ...draft, preset })}
-      />
-      <li className="settings-row sign-in-form">
-        <form onSubmit={submit} aria-label="Connect inbox">
-          <Field
-            label="Email address"
-            type="email"
-            value={draft.address}
-            onChange={(address) => setDraft({ ...draft, address })}
-          />
-          <Field
-            label="App Password"
-            type="password"
-            value={draft.password}
-            onChange={(password) => setDraft({ ...draft, password })}
-          />
-          {custom && (
-            <Field
-              label="IMAP server"
-              placeholder="imap.example.com"
-              value={draft.imapHost}
-              onChange={(imapHost) => setDraft({ ...draft, imapHost })}
-            />
-          )}
-          {custom && (
-            <Field
-              label="SMTP server"
-              placeholder="smtp.example.com"
-              value={draft.smtpHost}
-              onChange={(smtpHost) => setDraft({ ...draft, smtpHost })}
-            />
-          )}
-          <div className="sign-in-form-actions">
-            <button type="button" className="graft-button" onClick={() => setOpen(false)}>
-              Cancel
-            </button>
-            <button type="submit" className="graft-button" data-tone="primary" disabled={!ready}>
-              Test & Save
-            </button>
-          </div>
-        </form>
-      </li>
-    </>
+    <ConnectForm
+      draft={draft}
+      ready={ready}
+      onDraft={setDraft}
+      onCancel={() => setOpen(false)}
+      onSubmit={submit}
+    />
   );
 }

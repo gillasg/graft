@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { AgentVault, OsKeychain } from "@browserkit/credentials";
-import { fakeKeychain } from "../../../browser/packages/credentials/test/fake-keychain.mjs";
+import { fakeKeychain } from "@browserkit/credentials/testing";
 import { RoutineScheduler } from "../dist/routine-scheduler.js";
 
 // A routine check may sign in; its recorded outcome (the value or error the run keeps) must not
