@@ -205,6 +205,13 @@ export const EFFECTS = [
     errors: ["INVALID_TARGET"],
   },
   {
+    name: "tab.front",
+    call: "page.bringToFront()",
+    does: "shows a tab: opens its folded agent group, makes it active and focuses its window",
+    needs: [],
+    errors: ["INVALID_TARGET", "TARGET_LOST"],
+  },
+  {
     name: "browser.settings",
     call: "browser.settings(changes?)",
     does: "reads or changes presentation settings (tab groups, cursor, glow, recording)",

@@ -2,6 +2,7 @@ import {
   ORB_DISMISS,
   ORB_OFF,
   ORB_RESTORE,
+  liveRunVisual,
   isOrbToContent,
   isOrbToggle,
   type OrbShown,
@@ -61,10 +62,7 @@ function start(): void {
   };
   const show = (message: OrbToggle) => {
     if (!overlay) {
-      followPageChat(message.tabId);
-      overlay = new OrbOverlay(message.tabId, message.nonce);
-      overlay.setRecording(recording);
-      skipHost(overlay.element);
+      overlay = mountOverlay(message, recording);
     }
     if (!message.open) return;
     // Read before the box opens over the page, so the box is never what the pointer is on.
@@ -115,6 +113,17 @@ function start(): void {
     }
     if (overlay && isOrbToContent(message)) toOverlay(overlay, message, close);
   });
+}
+
+/** The cursor's layer for this page. A page that loaded mid-run shows the run's pill at once. */
+function mountOverlay(message: OrbToggle, recording: boolean): OrbOverlay {
+  followPageChat(message.tabId);
+  const overlay = new OrbOverlay(message.tabId, message.nonce);
+  overlay.setRecording(recording);
+  skipHost(overlay.element);
+  const visual = liveRunVisual(message.visual);
+  if (visual) overlay.apply({ kind: "graft.orb.visual", state: visual.state, label: visual.label });
+  return overlay;
 }
 
 function toOverlay(

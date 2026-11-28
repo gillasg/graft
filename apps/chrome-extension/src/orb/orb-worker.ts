@@ -18,7 +18,9 @@ import {
   ORB_RESTORE,
   ORB_RUN_TABS,
   ORB_TO_PANEL,
+  liveRunVisual,
   nonceKey,
+  runVisualKey,
   type OrbToggle,
   type OrbVerify,
 } from "./orb-messages.js";
@@ -42,6 +44,9 @@ export function installOrb(): void {
   chrome.storage.session.onChanged.addListener((changes) => {
     if (Object.keys(changes).some((key) => isNeedsKey(key) || key.startsWith(UNREAD_PREFIX)))
       void updateBadge();
+  });
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    void chrome.storage.session.remove(runVisualKey(tabId)).catch(() => undefined);
   });
   void updateBadge();
 }
@@ -277,10 +282,25 @@ async function nonceFor(tabId: number): Promise<string> {
   return nonce;
 }
 
-/** A page that loaded (or woke) while the orb is on asks for it: a fresh nonce for that tab. */
+/**
+ * A page that loaded (or woke) while the orb is on asks for it: a fresh nonce for that tab, and
+ * the run going on there, so the cursor's pill is painted before orb.html has even loaded.
+ */
 async function restore(tabId: number | undefined): Promise<OrbToggle | null> {
   if (tabId === undefined || !(await isOn())) return null;
-  return { kind: "graft.orb.toggle", tabId, nonce: await nonceFor(tabId), open: false };
+  const key = runVisualKey(tabId);
+  const stored = (await chrome.storage.session.get(key).catch(() => ({}))) as Record<
+    string,
+    unknown
+  >;
+  const visual = liveRunVisual(stored[key]);
+  return {
+    kind: "graft.orb.toggle",
+    tabId,
+    nonce: await nonceFor(tabId),
+    open: false,
+    ...(visual ? { visual } : {}),
+  };
 }
 
 /**

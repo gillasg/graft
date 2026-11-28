@@ -1,7 +1,9 @@
 import { Fragment, type ReactElement, type ReactNode } from "react";
 
 // A short answer shows whole in the cursor box: up to 8 rendered lines (about 460 characters), or
-// a table of at most 4 rows by 3 columns with up to 2 lines of text. Longer answers keep the
+// a table of at most 4 rows by 5 columns with up to 2 lines of text. A table of 4 or 5 columns
+// widens the box (560px, never past the viewport), and every table scrolls sideways inside its
+// own strip rather than losing columns off the box's edge. Longer answers keep the
 // eight-line clamp and `⌘↵ Continue in panel`. Only bold, links, inline code and simple tables render;
 // an answer with headings, images or code blocks is not shown in place at all.
 
@@ -70,8 +72,23 @@ export function answerFits(text: string): boolean {
   const table = tables[0];
   if (!table) return plain(text).length <= MAX_CHARS && renderedLines(lines) <= MAX_LINES;
   const body = table.rows.length - 1;
-  const columns = Math.max(...table.rows.map((row) => row.length));
-  return body <= 4 && columns <= 3 && renderedLines(lines) <= 2;
+  return body <= 4 && tableColumns(table) <= MAX_COLUMNS && renderedLines(lines) <= 2;
+}
+
+const MAX_COLUMNS = 5;
+/** Past this many columns a table needs the wide box. */
+const NARROW_COLUMNS = 3;
+
+function tableColumns(table: AnswerBlock): number {
+  return Math.max(0, ...table.rows.map((row) => row.length));
+}
+
+/** Whether the answer has a table of more than 3 columns, which gets the wide box. */
+export function answerWide(text: string): boolean {
+  if (!text.trim()) return false;
+  return answerBlocks(text).some(
+    (block) => block.kind === "table" && tableColumns(block) > NARROW_COLUMNS,
+  );
 }
 
 const INLINE = /\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|`([^`]+)`/g;
@@ -101,27 +118,30 @@ const NUMERIC = /^[-+]?[^\d\s]{0,3}\s?[\d.,]+\s?%?[^\d\s]{0,3}$/;
 
 function AnswerTable({ rows }: { rows: string[][] }): ReactElement {
   const [head = [], ...body] = rows;
+  // Its own sideways scroll: a wide table never slices columns off the box's edge.
   return (
-    <table className="isl-table">
-      <thead>
-        <tr>
-          {head.map((cell, index) => (
-            <th key={index}>{inlineParts(cell)}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {body.map((row, rowIndex) => (
-          <tr key={rowIndex}>
-            {row.map((cell, index) => (
-              <td key={index} data-numeric={String(NUMERIC.test(cell))}>
-                {inlineParts(cell)}
-              </td>
+    <div className="isl-table-wrap" tabIndex={0} role="region" aria-label="Table">
+      <table className="isl-table">
+        <thead>
+          <tr>
+            {head.map((cell, index) => (
+              <th key={index}>{inlineParts(cell)}</th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {body.map((row, rowIndex) => (
+            <tr key={rowIndex}>
+              {row.map((cell, index) => (
+                <td key={index} data-numeric={String(NUMERIC.test(cell))}>
+                  {inlineParts(cell)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

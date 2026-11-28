@@ -109,8 +109,13 @@
     animation: none;
   }
 }
+/* The working line hugs its words: "Working · 3s — Thinking" with no dead space before esc. The
+   frame follows the box's own width (orb-page reportSize), up to the compose width. */
 .island[data-state="working"] {
-  padding: 4px 6px 4px 12px;
+  width: max-content;
+  min-width: 0;
+  max-width: 400px;
+  padding: 4px 12px 4px 12px;
 }
 .island[data-state="working"] .isl-input,
 .island[data-state="working"] .isl-context {

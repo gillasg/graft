@@ -73,6 +73,56 @@ export interface CursorUpdate {
   place?: boolean;
   /** The agent let go: a summoned cursor may glide home. */
   release?: boolean;
+  /**
+   * The tab the agent drives loaded a new document: show the cursor at `start` with its pill at
+   * once (taking over a summoned cursor), instead of waiting for the agent's next step.
+   */
+  resume?: boolean;
+}
+
+/** Where the agent's cursor last was in a tab it drives, and what its pill last said. */
+interface Driving {
+  x: number;
+  y: number;
+  caption?: string;
+  transient?: boolean;
+}
+const driving = new Map<number, Driving>();
+
+/** What a driven tab's cursor last showed (for tests and the resume paint). */
+export function drivingCursor(tabId: number): Driving | undefined {
+  return driving.get(tabId);
+}
+
+function noteDriving(tabId: number | undefined, update: Partial<Driving>): void {
+  if (tabId === undefined) return;
+  const prior = driving.get(tabId);
+  const x = update.x ?? prior?.x;
+  const y = update.y ?? prior?.y;
+  if (x === undefined || y === undefined) return;
+  const caption = update.caption ?? prior?.caption;
+  driving.set(tabId, {
+    x,
+    y,
+    ...(caption ? { caption } : {}),
+    ...((update.caption ? update.transient : prior?.transient) ? { transient: true } : {}),
+  });
+}
+
+/**
+ * The cursor and pill for a driven tab whose page just (re)loaded: at the agent's last point,
+ * saying what it last said. Undefined for a tab the agent has not pointed in yet.
+ */
+export function resumeUpdate(tabId: number): CursorUpdate | undefined {
+  const last = driving.get(tabId);
+  if (!last) return undefined;
+  return {
+    resume: true,
+    start: { x: last.x, y: last.y },
+    caption: last.caption ?? "Working",
+    soft: true,
+    ...(last.transient ? { transient: true } : {}),
+  };
 }
 
 export function showAgentCursor(
@@ -93,6 +143,11 @@ export function showAgentCursor(
     press,
   });
   if (tabId !== undefined) lastPositions.set(tabId, { x: Math.round(x), y: Math.round(y) });
+  noteDriving(tabId, {
+    x: Math.round(x),
+    y: Math.round(y),
+    ...(extra.caption ? { caption: extra.caption, transient: extra.transient === true } : {}),
+  });
 }
 const lastPositions = new Map<number, { x: number; y: number }>();
 // A cursor paint is fire-and-forget. Removing the cursor bumps its tab's epoch, so a paint that
@@ -104,12 +159,14 @@ function cursorEpoch(tabId: number): number {
 onEngineInstall(() => {
   chrome.tabs.onRemoved.addListener((tabId) => {
     lastPositions.delete(tabId);
+    driving.delete(tabId);
     epochs.delete(tabId);
   });
 });
 
 /** A caption without moving the cursor, e.g. while reading or navigating. */
 export function showAgentCaption(debuggee: chrome.debugger.Debuggee, caption: string): void {
+  noteDriving(debuggee.tabId, { caption, transient: false });
   updateAgentCursor(debuggee, { caption, soft: true });
 }
 
@@ -171,7 +228,9 @@ export async function showAgentGlow(tabId: number, dim = false): Promise<void> {
   if (!(await engineConfig.agentGlow().catch(() => true))) return;
   const glowColor = await engineConfig.agentGlowColor().catch(() => NEUTRAL_GLOW);
   if (epoch !== cursorEpoch(tabId)) return;
-  updateAgentCursor({ tabId }, { glow: true, glowDim: dim, glowOnly: true, glowColor });
+  // A driven tab that loaded a new page gets its cursor and pill back at once, not on the next step.
+  const resume = dim ? undefined : resumeUpdate(tabId);
+  updateAgentCursor({ tabId }, { glow: true, glowDim: dim, glowOnly: true, glowColor, ...resume });
 }
 
 export function dimAgentGlow(tabId: number, dim: boolean): void {
@@ -259,6 +318,8 @@ export async function removeAgentCursor(tabId: number): Promise<void> {
   // A recording that asked for no cursor drops it. Otherwise a summoned cursor glides home.
   const drop = recording.get(tabId)?.cursor === false;
   epochs.set(tabId, cursorEpoch(tabId) + 1);
+  // The agent let go of this tab: a later page load there shows no cursor of the run.
+  driving.delete(tabId);
   await Promise.resolve()
     .then(() =>
       chrome.scripting.executeScript({

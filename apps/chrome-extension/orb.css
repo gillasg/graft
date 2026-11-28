@@ -523,8 +523,7 @@ button.icon:hover,
   flex: none;
   display: inline-flex;
   gap: 8px;
-  margin-left: auto;
-  padding-left: 8px;
+  padding-left: 4px;
 }
 
 /* Teach: a bottom-centre pill. The page under it stays fully usable. */
@@ -614,17 +613,43 @@ button.icon:hover,
   background: var(--graft-island-wash);
   font: inherit;
 }
-.isl-table {
+/* A table scrolls sideways in its own strip, so a 4–5 column answer never loses its last columns
+   off the box's edge. Cells wrap long words instead of stretching the table. */
+.isl-table-wrap {
+  max-width: 100%;
   margin: 4px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+.isl-table-wrap:focus-visible {
+  outline: 1px solid var(--graft-island-line-strong);
+  outline-offset: 2px;
+}
+.isl-table {
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
   font-size: var(--graft-fs-sm);
   font-variant-numeric: tabular-nums;
 }
 .isl-table th,
 .isl-table td {
-  padding: 2px 8px;
+  max-width: 220px;
+  padding: 3px 8px;
   border-bottom: 1px solid var(--graft-island-line);
   text-align: left;
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.isl-table th:first-child,
+.isl-table td:first-child {
+  padding-left: 0;
+}
+.isl-table th:last-child,
+.isl-table td:last-child {
+  padding-right: 0;
 }
 .isl-table th {
   color: var(--muted);

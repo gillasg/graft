@@ -472,7 +472,8 @@ function __extendPage(target, base) {
     isVisible: (selector) => css(selector).isVisible(),
     hoverSelector: (selector) => css(selector).first().hover(),
     waitForSelector: (selector, options = {}) => base.locator(selector).first().waitFor({state: options.state, timeout: options.timeout ?? options.timeoutMs ?? 5000}),
-    bringToFront: async () => undefined,
+    // Shows this tab to the person: unfolds its tab group, activates it, focuses its window.
+    bringToFront: () => __call({tabs:'front', target}),
     selectOption: (selector, value) => css(selector).first().selectOption(value),
     // Playwright's frame locator: the engine reaches into frames itself, so this scopes nothing.
     frameLocator: (selector) => __frameLocator(target, selector),

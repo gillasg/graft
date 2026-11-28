@@ -39,7 +39,9 @@ test("the extension overlay is the one marked overlay, hidden from the accessibi
 test("the page painter never shows a second pill beside the extension overlay", async () => {
   const page = await read("../../../browser/packages/engine/src/cursor-page.ts");
   assert.match(page, /\.orb \.p\{display:none!important\}/);
-  assert.match(page, /querySelector\(ORB_SELECTOR\)/);
+  // The painter hides its pill only while the overlay says it owns it: never two, never none.
+  assert.match(page, /bus\.overlayOwnsPill === true/);
+  assert.match(page, /addEventListener\(OWNER_EVENT/);
   assert.match(page, /CAPTION_EVENT/);
   const overlay = await read("../src/orb/orb-overlay.ts");
   // The overlay pill stays up while the agent acts and takes the painter's caption.
@@ -53,16 +55,37 @@ test("the working overlay comes back after back/forward navigation", async () =>
   assert.match(content, /ORB_RESTORE/);
 });
 
-test("the working pill dodges a target within 48px and stays put when clear", async () => {
-  const { pillDodge } = await mark();
+test("the working pill rides beside the cursor tip, flipped and clamped inside the viewport", async () => {
+  const { pillBeside } = await mark();
   const view = { w: 1280, h: 800 };
-  const pill = { x: 40, y: 700, w: 200, h: 34 };
-  assert.equal(pillDodge(pill, { x: 600, y: 300 }, view), "");
-  assert.equal(pillDodge(pill, { x: 120, y: 690 }, view), "top-right");
-  assert.equal(pillDodge(pill, { x: 260, y: 650, w: 10, h: 10 }, view), "top-right");
-  const top = { x: 1000, y: 20, w: 200, h: 34 };
-  assert.equal(pillDodge(top, { x: 1100, y: 40, w: 160, h: 40 }, view), "bottom-left");
-  assert.equal(pillDodge(pill, { x: 300, y: 700 }, view, 10), "");
+  const size = { w: 200, h: 34 };
+  // Down and to the right of the tip, wherever the cursor is: one unit, never docked elsewhere.
+  assert.deepEqual(pillBeside({ x: 600, y: 300 }, size, view), { x: 618, y: 320 });
+  assert.deepEqual(pillBeside({ x: 40, y: 100 }, size, view), { x: 58, y: 120 });
+  // Near the right edge it flips to the left of the tip; near the bottom, above it.
+  assert.deepEqual(pillBeside({ x: 1200, y: 300 }, size, view), { x: 994, y: 320 });
+  assert.deepEqual(pillBeside({ x: 600, y: 790 }, size, view), { x: 618, y: 750 });
+  // In a corner it does both and stays fully on screen; the tip itself is never covered.
+  const corner = pillBeside({ x: 1275, y: 795 }, size, view);
+  assert.ok(corner.x >= 8 && corner.x + size.w <= view.w - 8);
+  assert.ok(corner.y >= 8 && corner.y + size.h <= view.h - 8);
+  assert.ok(corner.x + size.w <= 1275 && corner.y + size.h <= 795);
+  // A viewport narrower than the pill keeps it at the left edge rather than off screen.
+  assert.equal(pillBeside({ x: 100, y: 100 }, size, { w: 150, h: 800 }).x, 8);
+});
+
+test("the overlay pill follows the cursor while the agent drives, never waiting at home", async () => {
+  const overlay = await read("../src/orb/orb-overlay.ts");
+  const placePill = overlay.match(/private placePill[\s\S]*?\n\s{2}\}/)?.[0] ?? "";
+  assert.match(placePill, /pillBeside\(/);
+  assert.doesNotMatch(placePill, /this\.home\(\)|this\.acting/);
+  assert.doesNotMatch(overlay, /dockedPill|pillDodge/);
+  // It tells the painter whether it owns the pill, and hands it back when it goes.
+  assert.match(
+    overlay,
+    /setOverlayOwnsPill\(!this\.recording && this\.running && \(show \|\| this\.open\)\)/,
+  );
+  assert.match(overlay.slice(overlay.indexOf("destroy(): void")), /setOverlayOwnsPill\(false\)/);
 });
 
 test("only the pill's controls take clicks; the pill itself lets them through", async () => {
