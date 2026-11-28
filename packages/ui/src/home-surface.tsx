@@ -18,6 +18,7 @@ import { ModelAccounts } from "./model-accounts.js";
 import { BrowserAccounts } from "./browser-accounts.js";
 import { Segmented } from "./segmented.js";
 import { PasswordManagerSettings } from "./password-manager-settings.js";
+import type { SignInChange, SignInState } from "./sign-in-types.js";
 import { FormsSettings, type FormField } from "./forms-settings.js";
 import type { ModelAccountsProps } from "./model-accounts-types.js";
 import { AdvancedSettings } from "./advanced-settings.js";
@@ -95,6 +96,9 @@ export interface NewTabHomeProps {
   formProfileRefused?: string;
   onFormFieldSave?(field: string, value: string): void;
   onFormFieldRemove?(field: string): void;
+  /** Manage → Sign-in: Agent Accounts and Agent Inbox, loaded through the daemon. */
+  signIn?: SignInState | null;
+  onSignInChange?(change: SignInChange): void;
   privacy?: PrivacySettingsProps;
   /** Outside agents may see the user's open tabs (opt-in, stored by the daemon). */
   outsideContext?: boolean;
@@ -302,13 +306,14 @@ function DetailsPage({ props }: { props: NewTabHomeProps }): ReactElement {
   );
 }
 
-/** Sign-in: a password manager signs Graft in (the model never sees a password); you otherwise. */
+/** Sign-in: Agent Accounts and Agent Inbox (the model never sees a secret); you otherwise. */
 function SignInPage({ props }: { props: NewTabHomeProps }): ReactElement {
   return (
     <SectionPage title="Sign-in">
       <PasswordManagerSettings
-        signIn={props.managementSnapshot?.signIn ?? null}
+        state={props.signIn ?? null}
         loading={props.managementLoading}
+        onChange={(change) => props.onSignInChange?.(change)}
       />
     </SectionPage>
   );

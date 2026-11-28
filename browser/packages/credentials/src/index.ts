@@ -1,115 +1,170 @@
-import { activeProvider } from "./config.js";
-import { hostOf, loginsFor, newestPerAccount } from "./match.js";
-import { ToolMissing } from "./run.js";
+import { hostOf } from "./match.js";
+import { KeychainUnavailable, OsKeychain, type SecretStore } from "./keychain/index.js";
+import { AgentVault } from "./vault.js";
+import { AgentInbox } from "./inbox/service.js";
 
-export {
-  activeProvider,
-  configFor,
-  readConfig,
-  saveConfig,
-  configPath,
-  providerFor,
-} from "./config.js";
-export type { BrowserCredentials, CredentialConfig, Provider, ProviderName } from "./config.js";
-export { hostOf, loginsFor, sameSite, type Login, type SaveLogin } from "./match.js";
+export { hostOf, sameSite } from "./match.js";
+export * from "./keychain/index.js";
+export * from "./totp.js";
+export * from "./vault.js";
+export * from "./inbox/index.js";
 
-// What the browser engine asks the machine for when the agent signs in. The engine sends the
+// What the browser engine asks the machine for while it signs the agent in. The engine sends the
 // page's real address; the answer goes back to the engine, which types it into the page and
 // hands the agent only the outcome. Cells cannot send these requests themselves: the engine
 // refuses any `credential` request that comes from agent code.
+//
+// The only store is Agent Accounts in the OS keychain: accounts the agent made and
+// accounts the user granted it. The user's personal password manager is never connected.
+
+export const AGENT_PASSWORD_MANAGER = "Agent Accounts";
 
 export type CredentialRequest =
   | { credential: "login"; url: string; account?: string }
   | { credential: "totp"; url: string; id: string }
-  | { credential: "save"; url: string; username: string; password: string; name?: string }
-  /** Which manager this browser saves to (null: none, so Chrome's own prompt is the only way). */
-  | { credential: "manager"; url: string };
+  | {
+      credential: "save";
+      url: string;
+      username: string;
+      password: string;
+      name?: string;
+      /** Who typed it: only a login the agent made is kept; a person's own is never taken. */
+      source?: "agent" | "user";
+    }
+  /** Whether this profile keeps the agent's logins (null: none, so Chrome's prompt is the way). */
+  | { credential: "manager"; url: string }
+  /** A one-time code the site being signed into just mailed to the Agent Inbox. */
+  | { credential: "inbox-code"; url: string; since?: number; waitMs?: number }
+  /** A verification link on the site's own domain, mailed to the Agent Inbox just now. */
+  | { credential: "inbox-link"; url: string; since?: number; waitMs?: number };
+
+export type CredentialError = "KEYCHAIN_UNAVAILABLE" | "NO_SAVED_LOGIN";
 
 export interface LoginAnswer {
   provider: string | null;
-  error?: "NO_PASSWORD_MANAGER" | "PASSWORD_MANAGER_LOCKED" | "PASSWORD_MANAGER_FAILED";
+  error?: CredentialError;
   detail?: string;
   logins: { id: string; name: string; username: string; password: string; hasTotp: boolean }[];
 }
 
+const KINDS = new Set(["login", "totp", "save", "manager", "inbox-code", "inbox-link"]);
+
 export function isCredentialRequest(value: unknown): value is CredentialRequest {
   const request = value as { credential?: unknown; url?: unknown } | null;
-  return (
-    (request?.credential === "login" ||
-      request?.credential === "totp" ||
-      request?.credential === "save" ||
-      request?.credential === "manager") &&
-    typeof request.url === "string"
-  );
+  return KINDS.has(String(request?.credential)) && typeof request?.url === "string";
 }
+
+/** The keychain this machine uses, unless a caller (a test) brings its own. */
+export function secretStoreFor(directory: string, store?: SecretStore): SecretStore {
+  return store ?? new OsKeychain({ directory });
+}
+
+export type CredentialAnswer =
+  | LoginAnswer
+  | { code: string | null }
+  | { url: string | null }
+  | { saved: boolean; provider: string | null; error?: CredentialError }
+  | { provider: string | null };
 
 export async function handleCredentialRequest(
   request: CredentialRequest,
   directory: string,
-  providerOverride?: import("./config.js").Provider,
-  /** The named Chrome profile the sign-in runs in, which may have its own password manager. */
+  store?: SecretStore,
+  /** The named Chrome profile the sign-in runs in: each profile has its own accounts. */
   browser?: string,
-): Promise<
-  | LoginAnswer
-  | { code: string | null }
-  | { saved: boolean; provider: string | null; error?: LoginAnswer["error"] }
-  | { provider: string | null }
-> {
+): Promise<CredentialAnswer> {
   const host = hostOf(request.url);
   if (!host) throw new Error("INVALID_TARGET: sign-in needs an http(s) page");
-  const provider = providerOverride ?? (await activeProvider(directory, browser));
-  if (request.credential === "manager") return { provider: provider?.name ?? null };
-  if (request.credential === "totp") {
-    if (!provider) return { code: null };
-    const known = loginsFor(await provider.logins(host), host).some((l) => l.id === request.id);
-    return { code: known ? ((await provider.totp(request.id)) ?? null) : null };
-  }
-  if (!provider) return { provider: null, error: "NO_PASSWORD_MANAGER", logins: [] };
-  if (request.credential === "save") {
-    try {
-      await provider.saveLogin({
-        url: request.url,
-        ...(request.name ? { name: request.name } : {}),
-        username: request.username,
-        password: request.password,
-      });
-      return { saved: true, provider: provider.name };
-    } catch (error) {
-      // Why it failed goes back, so the user is told what to do (unlock it) instead of waiting
-      // on a Chrome prompt that is switched off while a manager is set up.
-      // Only the reason: a CLI error can quote its own command line, which carries the password.
-      const { error: reason } = failure(provider.name, error);
-      return { saved: false, provider: provider.name, ...(reason ? { error: reason } : {}) };
-    }
-  }
-  try {
-    const logins = newestPerAccount(loginsFor(await provider.logins(host), host, request.account));
-    return {
-      provider: provider.name,
-      logins: logins.map(({ id, name, username, password, hasTotp }) => ({
-        id,
-        name,
-        username,
-        password,
-        hasTotp,
-      })),
-    };
-  } catch (error) {
-    return failure(provider.name, error);
+  const secrets = secretStoreFor(directory, store);
+  const vault = new AgentVault(directory, secrets);
+  switch (request.credential) {
+    case "manager":
+      return { provider: (await secrets.status()).available ? AGENT_PASSWORD_MANAGER : null };
+    case "totp":
+      return {
+        code: (await vault.totp(browser, request.url, request.id).catch(() => undefined)) ?? null,
+      };
+    case "save":
+      return saveLogin(vault, secrets, request, browser);
+    case "inbox-code":
+    case "inbox-link":
+      return inboxAnswer(new AgentInbox(directory, secrets), request, host);
+    default:
+      return loginAnswer(vault, secrets, request, browser);
   }
 }
 
-function failure(provider: string, error: unknown): LoginAnswer {
-  const detail = error instanceof Error ? error.message : String(error);
-  const locked = /locked|unlock|not logged in|login required|unauthenticated|session/i.test(detail);
+async function loginAnswer(
+  vault: AgentVault,
+  secrets: SecretStore,
+  request: Extract<CredentialRequest, { credential: "login" }>,
+  browser: string | undefined,
+): Promise<LoginAnswer> {
+  try {
+    const logins = await vault.logins(browser, request.url, request.account);
+    // No keychain at all is its own answer: the user is told why, not just "no login".
+    const status = logins.length ? undefined : await secrets.status();
+    if (status && !status.available) throw new KeychainUnavailable(status.detail);
+    if (!logins.length)
+      return { provider: AGENT_PASSWORD_MANAGER, error: "NO_SAVED_LOGIN", logins: [] };
+    return { provider: AGENT_PASSWORD_MANAGER, logins };
+  } catch (error) {
+    return unavailable(error);
+  }
+}
+
+async function saveLogin(
+  vault: AgentVault,
+  secrets: SecretStore,
+  request: Extract<CredentialRequest, { credential: "save" }>,
+  browser: string | undefined,
+): Promise<{ saved: boolean; provider: string | null; error?: CredentialError }> {
+  // A password a person typed is theirs: it stays with Chrome, never in the agent's store.
+  if (request.source === "user") return { saved: false, provider: null };
+  try {
+    await vault.saveAgentLogin({
+      ...(browser ? { profile: browser } : {}),
+      url: request.url,
+      username: request.username,
+      password: request.password,
+    });
+    return { saved: true, provider: AGENT_PASSWORD_MANAGER };
+  } catch {
+    // Only the reason: never the error text, which could quote what was being saved. A keychain
+    // that answers but refused (locked) names itself, so the user is asked to unlock it and Done
+    // saves again; no keychain at all leaves Chrome's own prompt as the way to keep it.
+    const reachable = (await secrets.status().catch(() => undefined))?.available === true;
+    return {
+      saved: false,
+      provider: reachable ? AGENT_PASSWORD_MANAGER : null,
+      error: "KEYCHAIN_UNAVAILABLE",
+    };
+  }
+}
+
+async function inboxAnswer(
+  inbox: AgentInbox,
+  request: Extract<CredentialRequest, { credential: "inbox-code" | "inbox-link" }>,
+  host: string,
+): Promise<{ code: string | null } | { url: string | null }> {
+  if (!(await inbox.list()).length)
+    return request.credential === "inbox-code" ? { code: null } : { url: null };
+  const wait = {
+    host,
+    ...(request.since ? { since: request.since } : {}),
+    ...(request.waitMs !== undefined ? { waitMs: request.waitMs } : {}),
+  };
+  if (request.credential === "inbox-code")
+    return { code: (await inbox.waitCode(wait).catch(() => undefined))?.code ?? null };
+  return { url: (await inbox.waitLink(wait).catch(() => undefined))?.url ?? null };
+}
+
+function unavailable(error: unknown): LoginAnswer {
+  const detail =
+    error instanceof KeychainUnavailable ? error.message : "the OS keychain did not answer";
   return {
-    provider,
-    error:
-      error instanceof ToolMissing
-        ? "NO_PASSWORD_MANAGER"
-        : locked
-          ? "PASSWORD_MANAGER_LOCKED"
-          : "PASSWORD_MANAGER_FAILED",
+    provider: null,
+    error: "KEYCHAIN_UNAVAILABLE",
     detail: detail.slice(0, 200),
     logins: [],
   };

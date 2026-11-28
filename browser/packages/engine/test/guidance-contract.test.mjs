@@ -93,8 +93,8 @@ test("every error code named in the agent text is one the engine can raise", () 
   const errors = ["protocol/src", "engine/src", "credentials/src", "boosts/src/shared"]
     .map((dir) => join(browserRoot, "packages", dir))
     .flatMap((dir) =>
-      readdirSync(dir)
-        .filter((name) => name.endsWith(".ts") && name !== "code-api-help.ts")
+      readdirSync(dir, { recursive: true })
+        .filter((name) => name.endsWith(".ts") && !name.endsWith("code-api-help.ts"))
         .map((name) => read(join(dir, name))),
     )
     .join("\n");

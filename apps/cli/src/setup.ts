@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { access } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { activeProvider } from "@browserkit/credentials";
+import { OsKeychain } from "@browserkit/credentials";
 import { listSites, registryRoot, bridgeDataDirectory } from "@browserkit/tools/site-to-api";
 import { has, type Args } from "browserkit/dist/args.js";
 import type { Command } from "browserkit/dist/usage.js";
@@ -189,12 +189,15 @@ async function modelCheck(): Promise<Check> {
 }
 
 async function signInCheck(): Promise<Check> {
-  const provider = await activeProvider(bridgeDataDirectory()).catch(() => undefined);
-  const state = provider ? await provider.status().catch((error: unknown) => String(error)) : "";
+  const state = await new OsKeychain({ directory: bridgeDataDirectory() })
+    .status()
+    .catch(() => ({ available: false, backend: "None", detail: "did not answer" }));
   return {
-    status: state === "unlocked" ? "ok" : "warn",
-    label: "password manager",
-    message: provider ? `${provider.name}: ${state}` : "none; run `graft signin setup bitwarden`",
+    status: state.available ? "ok" : "warn",
+    label: "agent accounts",
+    message: state.available
+      ? `OS keychain: ${state.backend}`
+      : `keychain unavailable (${state.detail ?? state.backend}); Graft hands sign-ins to you`,
   };
 }
 

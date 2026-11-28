@@ -35,8 +35,6 @@ export function AdvancedSettings({
       >
         <ValueRow label="Run a skill" value={<code>graft abilities run</code>} />
         <ValueRow label="Change agent settings" value={<code>graft settings set</code>} />
-        <ValueRow label="Set up Bitwarden" value={<code>graft signin setup bitwarden</code>} />
-        <ValueRow label="Set up Proton Pass" value={<code>graft signin setup proton</code>} />
       </SettingsGroup>
     </div>
   );

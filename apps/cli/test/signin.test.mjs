@@ -1,19 +1,31 @@
 import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { withChoice } from "../dist/signin.js";
+import { describeEntry } from "../dist/signin.js";
+import { inboxTool, INBOX_TOOL } from "../dist/mcp-inbox.js";
 
-test("setting one browser's password manager keeps the main one and the other browsers", () => {
-  const config = { provider: "proton", browsers: { work: { provider: "proton" } } };
-  assert.deepEqual(withChoice(config, { provider: "bitwarden", bitwardenSession: "s" }, "eval"), {
-    provider: "proton",
-    browsers: {
-      work: { provider: "proton" },
-      eval: { provider: "bitwarden", bitwardenSession: "s" },
-    },
-  });
-  // The main choice replaces only the top level.
-  assert.deepEqual(withChoice(config, { provider: "bitwarden" }), {
-    provider: "bitwarden",
-    browsers: { work: { provider: "proton" } },
-  });
+test("an account reads as site · username · who made it", () => {
+  const entry = {
+    profile: "default",
+    host: "github.com",
+    username: "me",
+    source: "agent",
+    hasTotp: true,
+    updatedAt: "",
+  };
+  assert.equal(describeEntry(entry), "github.com · me · Agent-created · 2FA");
+  assert.equal(
+    describeEntry({ ...entry, source: "granted", hasTotp: false, profile: "work" }),
+    "github.com · me · User-granted (work)",
+  );
+});
+
+test("graft_inbox never sends and needs a connected inbox", async () => {
+  assert.ok(!INBOX_TOOL.inputSchema.properties.action.enum.includes("send"));
+  const directory = await mkdtemp(join(tmpdir(), "graft-inbox-tool-"));
+  await assert.rejects(inboxTool({ action: "send", to: ["a@b.co"] }, directory), /browser_code/);
+  assert.deepEqual(await inboxTool({ action: "status" }, directory), { inboxes: [] });
+  await assert.rejects(inboxTool({ action: "list" }, directory), /NO_INBOX/);
 });

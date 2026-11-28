@@ -15,7 +15,7 @@ graft call shop.example search '{"q":"iphone 16"}'
 graft heal shop.example --repair # probe every operation for drift, sign-out or a bot wall
 ```
 
-**2. Real Chrome, real sessions, clean handoff.** A native extension in your own Chrome profile. Input is real input events, paced and curved like a person's. Interstitial checks are waited out passively. When a check or a login really needs you, Graft takes a `widgetShot` of the widget and returns a structured `humanHandoff` instead of guessing. Passwords and one-time codes are filled from your password manager inside the browser; the model is only told that you are signed in.
+**2. Real Chrome, real sessions, clean handoff.** A native extension in your own Chrome profile. Input is real input events, paced and curved like a person's. Interstitial checks are waited out passively. When a check or a login really needs you, Graft takes a `widgetShot` of the widget and returns a structured `humanHandoff` instead of guessing. Passwords and one-time codes are filled from Agent Accounts (only accounts Graft made or you granted it, sealed in your OS keychain) inside the browser, and an optional Agent Inbox reads sign-in codes over local IMAP with permissions you choose; the model is only told that you are signed in.
 
 **3. Watchers and boosts.** "Tell me when it's back in stock" becomes a scheduled check that runs as plain code and wakes the model only when the condition is met. Boosts are lasting changes to a site ("hide Shorts", "add a price-per-kg column"), managed under Settings → Site customizations.
 

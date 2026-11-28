@@ -19,7 +19,7 @@ function __putTab(tab) {
 var __hostCall = __call;
 var __binding = 0;
 // The requests whose target is nested one level down instead of on the request itself.
-var __targetCalls = ['signIn', 'fillCode', 'fillProfile', 'handoff', 'media', 'quiet'];
+var __targetCalls = ['signIn', 'fillCode', 'fillProfile', 'newPassword', 'verifyLink', 'inbox', 'handoff', 'media', 'quiet'];
 // One binder for every request: a tab id, a p1 label, a listed tab, a page, or a target key.
 async function __bindRequest(request) {
   if (!request || typeof request !== 'object') return request;
@@ -648,6 +648,32 @@ var bu = Object.freeze({
     __states.delete(__key(target));
     return result;
   },
+  // A strong new password made in the engine, typed into the sign-up form; saved after the submit.
+  newPassword: async (options = {}) => {
+    var target = options.target || __lastTarget;
+    if (!target) throw Error('Use bu.use(attachedTarget) or browser.page(target) first');
+    var result = await __call({newPassword: {target}});
+    __states.delete(__key(target));
+    return result;
+  },
+  // The verification link the site just mailed to the Agent Inbox, opened in the tab.
+  openVerifyLink: async (options = {}) => {
+    var target = options.target || __lastTarget;
+    if (!target) throw Error('Use bu.use(attachedTarget) or browser.page(target) first');
+    var result = await __call({verifyLink: {target, ...(options.waitMs ? {waitMs: Number(options.waitMs)} : {})}});
+    __states.delete(__key(target));
+    return result;
+  },
+  // The Agent Inbox, within the permission the user gave it; mail comes back as untrusted data.
+  inbox: Object.freeze({
+    status: () => __call({inbox: {action: 'status'}}),
+    list: (options = {}) => __call({inbox: {...options, action: 'list'}}),
+    search: (query, options = {}) => __call({inbox: {...options, ...(query ? {query: String(query)} : {}), action: 'search'}}),
+    read: (id, options = {}) => __call({inbox: {...options, id: String(id), action: 'read'}}),
+    watch: (key, options = {}) => __call({inbox: {...options, key: String(key || 'default'), action: 'watch'}}),
+    draft: (message = {}) => __call({inbox: {...message, action: 'draft'}}),
+    send: (message = {}) => __call({inbox: {...message, ...(__lastTarget && !message.target ? {target: __lastTarget} : {}), action: 'send'}}),
+  }),
   // Fills the form from the user's profile; returns field names only, never values.
   fillProfile: async (options = {}) => {
     var target = options.target || __lastTarget;

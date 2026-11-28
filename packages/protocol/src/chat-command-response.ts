@@ -20,6 +20,7 @@ import {
   PiAttachmentSchema,
 } from "./chat-dto.js";
 import { PiModelCatalogSchema } from "./model-catalog-dto.js";
+import { SignInSettingsResultSchema } from "./sign-in-settings.js";
 
 const RequestIdSchema = z.string().uuid();
 const ChatCommandResultSchema = z.discriminatedUnion("kind", [
@@ -58,6 +59,7 @@ const ChatCommandResultSchema = z.discriminatedUnion("kind", [
       refused: z.string().max(300).optional(),
     })
     .strict(),
+  SignInSettingsResultSchema,
   z.object({ kind: z.literal("settings.outside-context"), enabled: z.boolean() }).strict(),
   z.object({ kind: z.literal("chat.pi-ui"), piUi: PiUiSnapshotSchema }).strict(),
   z
@@ -237,6 +239,7 @@ export const ChatCommandCompletedSchema = z
       "chat.stop",
       "settings.blocked-sites",
       "settings.form-profile",
+      "settings.sign-in",
       "settings.outside-context",
     ]),
     result: ChatCommandResultSchema,
@@ -281,6 +284,7 @@ export const ChatCommandFailedSchema = z
       "chat.submit",
       "settings.blocked-sites",
       "settings.form-profile",
+      "settings.sign-in",
       "settings.outside-context",
     ]),
     code: z.enum(["CHAT_NOT_FOUND", "PI_UNAVAILABLE", "PI_PROMPT_FAILED", "INVALID_COMMAND"]),

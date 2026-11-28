@@ -22,7 +22,9 @@ import {
 } from "@graft/protocol";
 import { modelAuthPath, modelSignedIn } from "./doctor-io.js";
 import { SamplingBridge, readUseClientModel, setSamplingBridge } from "./mcp-sampling.js";
+import { INBOX_TOOL, inboxTool, runToolSafely } from "./mcp-inbox.js";
 import {
+  CATALOG_SEARCH_TOOL,
   catalogFingerprint,
   callCatalogResult,
   catalogMcpTool,
@@ -227,18 +229,8 @@ const tools = [
       additionalProperties: false,
     },
   },
-  {
-    name: "catalog_search",
-    description:
-      "Find mapped site operations and saved abilities by text. Each match is a tool this server also lists.",
-    inputSchema: {
-      type: "object",
-      properties: { query: { type: "string", minLength: 1, maxLength: 200 } },
-      required: ["query"],
-      additionalProperties: false,
-    },
-    annotations: { readOnlyHint: true, destructiveHint: false },
-  },
+  CATALOG_SEARCH_TOOL,
+  INBOX_TOOL,
   {
     name: "browser_action",
     description: browserActionDescription,
@@ -548,20 +540,20 @@ async function callToolResult(
 ): Promise<unknown> {
   if (surface === "code" && CODE_SURFACE_NAMES.has(params.name))
     return codeCall(params, graft, runs, session, signal, context);
-  if (params.name === "catalog_search" || params.name.startsWith("site__")) {
-    try {
-      return await callCatalogResult(params.name, params.arguments ?? {}, catalogState.tools);
-    } catch (error) {
-      return { ...text(error instanceof Error ? error.message : String(error)), isError: true };
-    }
-  }
+  const args = params.arguments ?? {};
+  if (params.name === "catalog_search" || params.name.startsWith("site__"))
+    return runToolSafely(() => callCatalogResult(params.name, args, catalogState.tools), text);
   if (CHAT_TOOLS.has(params.name))
     return callChatTool(await graft(), params.name, params.arguments, session, signal);
-  try {
-    return text(await callTool(params.name, params.arguments ?? {}, graft, runs, session, signal));
-  } catch (error) {
-    return { ...text(error instanceof Error ? error.message : String(error)), isError: true };
-  }
+  return runToolSafely(
+    async () =>
+      text(
+        params.name === INBOX_TOOL.name
+          ? await inboxTool(args)
+          : await callTool(params.name, args, graft, runs, session, signal),
+      ),
+    text,
+  );
 }
 
 async function handle(

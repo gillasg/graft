@@ -9,7 +9,8 @@ import { rememberSecrets } from "./native-browser-secrets.js";
 import { SessionMap } from "./native-session-map.js";
 
 // Vault login capture: after a password form is filled and submitted, remember the values only
-// long enough to ask the password manager to save them. Success comes from the page itself (the
+// long enough to ask Agent Accounts to save them. Only a login the agent made is
+// kept there; a password a person typed stays with Chrome's own prompt. Success comes from the page itself (the
 // password field is gone after a navigation or an in-page submit), never from a toast. The value
 // never enters a step, progress, result or journal; only the save request carries it, from the
 // engine to the host. Saving has no prompt: the never-save list is the user's rule.
@@ -291,15 +292,14 @@ export type VaultOutcome = "saved" | "unsaved" | "skipped" | "failed";
 // so without this the login would be lost with no way for the user to keep it.
 const retries = new SessionMap<VaultCandidate & { provider: string }>("graft-vault-retries");
 
-/** What the kernel asks when the manager could not save: unlock it, then Done saves it. */
+/** What the kernel asks when the keychain could not save: make it reachable, then Done saves it. */
 export function unlockToSave(provider: string): string {
-  const command = /proton/i.test(provider) ? "pass-cli login" : "graft signin setup bitwarden";
-  return `Graft could not save this login to ${provider}: it is locked or not answering. Unlock it (in a terminal: ${command}), then click Done and Graft saves it. Cancel leaves it unsaved.`;
+  return `Graft could not save this login to the ${provider}: the system keychain did not answer. Unlock your keychain, then click Done and Graft saves it. Cancel leaves it unsaved.`;
 }
 export const SAVED_AFTER_UNLOCK =
-  "the password manager was locked; the user unlocked it and the login was saved; nothing to check";
+  "the system keychain was locked; the user unlocked it and the login was saved; nothing to check";
 export const MANAGER_DID_NOT_SAVE =
-  "the password manager could not save the login (still locked or not answering); tell the user in your answer the login is not saved";
+  "Agent Accounts could not save the login (the system keychain did not answer); tell the user in your answer the login is not saved";
 
 /** The manager that failed to save this tab's login, if one is waiting to be saved again. */
 export function failedSave(tabId: number): string | undefined {
@@ -325,13 +325,13 @@ export async function noteUserLogin(tabId: number): Promise<void> {
 
 /** What the kernel asks the user when no password manager saved a login the agent made. */
 export const SAVE_IN_CHROME =
-  "Graft made a login no password manager saved. Click Save in Chrome's password prompt (the key icon in the address bar reopens it), then Done.";
+  "Graft made a login the system keychain could not keep. Click Save in Chrome's password prompt (the key icon in the address bar reopens it), then Done.";
 export const VAULT_SAVED =
-  "the login (the password you typed) was saved to the user's password manager; nothing to check";
+  "the login (the password you typed) was saved to Agent Accounts; nothing to check";
 export const UNSAVED_LOGIN_SAVED =
-  "no password manager saved the password you typed, so the user was asked to save it in Chrome's prompt and said done";
+  "Agent Accounts could not save the password you typed, so the user was asked to save it in Chrome's prompt and said done";
 export const UNSAVED_LOGIN_NOTE =
-  "no password manager saved the password you typed and the user did not confirm saving it in Chrome's prompt; tell them in your answer that the login may not be saved";
+  "Agent Accounts could not save the password you typed and the user did not confirm saving it in Chrome's prompt; tell them in your answer that the login may not be saved";
 
 /** After a submit-like action: save the login unless the user's never-save list names the site. */
 export async function finishVaultCapture(
@@ -382,6 +382,7 @@ async function saveVaultCandidate(
       username: candidate.username,
       password: candidate.password,
       name: candidate.site || new URL(candidate.url).hostname,
+      source: candidate.source,
     })) as { saved?: boolean; provider?: string | null } | undefined;
     return { saved: Boolean(result?.saved), provider: result?.provider ?? null };
   } catch {

@@ -18,6 +18,7 @@ const CATALOG_OPERATIONS = [
   // Home is the Settings page: blocked sites, the form profile and outside context.
   "settings.blocked-sites",
   "settings.form-profile",
+  "settings.sign-in",
   "settings.outside-context",
 ];
 const MANAGEMENT_OPERATIONS = ["management.home", "management.get", "management.action"];

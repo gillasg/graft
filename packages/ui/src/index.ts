@@ -109,4 +109,6 @@ export {
   type PrivacyState,
 } from "./privacy-settings.js";
 export { FormsSettings, fieldLabel, type FormField } from "./forms-settings.js";
+export { PasswordManagerSettings } from "./password-manager-settings.js";
+export type { SignInChange, SignInState } from "./sign-in-types.js";
 export { piSlashCommandsKey, showThinkingKey, useAgentFlag } from "./agent-tab-view.js";

@@ -94,7 +94,7 @@ var __CHALLENGE_ADVICE = {
   captcha: 'A check for people: bu.handoff(message, {wait: true}) asks the user and continues once it is gone. Never solve or click through it yourself.',
   blocked: 'The site refused this request; repeating it will not help. Use another route (its API, another source) or tell the user.',
   'rate-limit': 'Slow down: wait before the next request and stop parallel requests to this site.',
-  login: 'The user is signed out here: await bu.signIn() signs in with their password manager (it returns {signedIn, reason}); if it cannot (reason NO_PASSWORD_MANAGER, NO_SAVED_LOGIN, NEEDS_CODE, CAPTCHA), bu.handoff("Please sign in") and continue after.',
+  login: 'The user is signed out here: await bu.signIn() signs in from Agent Accounts (it returns {signedIn, reason}); if it cannot (reason NO_SAVED_LOGIN, KEYCHAIN_UNAVAILABLE, NEEDS_CODE, CAPTCHA), bu.handoff("Please sign in") and continue after.',
 };
 var __challengeSeen = new Set();
 async function __challenges(target) {

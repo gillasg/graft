@@ -1,36 +1,22 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { readConfig, saveConfig } from "@browserkit/credentials";
 import { browserkitHome, readBlockedSites, saveBlockedSites } from "@browserkit/tools/host";
 
-// Graft used to keep its own password-manager.json and blocked list in its data folder. Both now
-// live in browserkit's home, shared with browserkit. Merge the old copies once at startup; the
-// old files are left in place (never deleted) and are not read again after this.
+// Graft used to keep its own blocked list in its data folder; it now lives in browserkit's home,
+// shared with browserkit. The old copy is merged once at startup and left in place.
+//
+// Sign-in no longer uses an external password manager (Agent Accounts lives in the
+// OS keychain), so the old password-manager.json files go: they held a Bitwarden session key.
 
 export async function migrateGraftSettings(dataDirectory: string): Promise<void> {
   const home = browserkitHome();
-  await migratePasswordManager(dataDirectory, home);
+  await removeOldPasswordManager(dataDirectory, home);
   await migrateSiteRules(dataDirectory, home);
 }
 
-async function migratePasswordManager(dataDirectory: string, home: string): Promise<void> {
-  const old = await readJson<{ provider?: unknown; bitwardenSession?: unknown }>(
-    join(dataDirectory, "password-manager.json"),
-  );
-  if (!old) return;
-  const current = await readConfig(home);
-  const provider =
-    current.provider ??
-    (old.provider === "bitwarden" || old.provider === "proton" ? old.provider : undefined);
-  const bitwardenSession =
-    current.bitwardenSession ??
-    (typeof old.bitwardenSession === "string" ? old.bitwardenSession : undefined);
-  const merged = {
-    ...(provider ? { provider } : {}),
-    ...(bitwardenSession ? { bitwardenSession } : {}),
-  };
-  if (JSON.stringify(merged) === JSON.stringify(current)) return;
-  await saveConfig(home, merged);
+async function removeOldPasswordManager(dataDirectory: string, home: string): Promise<void> {
+  for (const directory of [dataDirectory, home])
+    await rm(join(directory, "password-manager.json"), { force: true }).catch(() => undefined);
 }
 
 async function migrateSiteRules(dataDirectory: string, home: string): Promise<void> {

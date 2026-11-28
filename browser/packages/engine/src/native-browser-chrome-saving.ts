@@ -1,11 +1,10 @@
 import type { VaultAsk } from "./native-browser-vault.js";
 
 // Chrome offers its own "Save password?" on every form that submits a password, whatever saved
-// it. A profile on an external password manager (Bitwarden, Proton Pass) already keeps the login
-// the agent made, so Chrome's offer is a second, empty-looking copy in browser UI no page code
-// can close, and it can take the next click while the window is in front. Such a profile turns
-// Chrome's offer off, as those managers' own extensions do; saved Chrome logins still fill. A
-// profile with no manager hands Chrome back the user's own setting, since Chrome's prompt is
+// it. When Agent Accounts (the OS keychain) keeps the login the agent made, Chrome's
+// offer is a second, empty-looking copy in browser UI no page code can close, and it can take the
+// next click while the window is in front, so it is switched off before that submit; saved Chrome
+// logins still fill. With no keychain, Chrome gets the user's own setting back, since its prompt is
 // then the only way to keep the login (the kernel asks the user to click Save).
 
 const FRESH_MS = 5 * 60_000;

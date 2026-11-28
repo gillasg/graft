@@ -1,67 +1,47 @@
 import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { handleCredentialRequest } from "../packages/credentials/dist/index.js";
+import { handleCredentialRequest, memorySecretStore } from "../packages/credentials/dist/index.js";
 
-// The password manager is mocked at the provider boundary so the test proves what the engine
-// sends (site, username, password) and that the caller's answer never carries the value.
-test("a successful form is saved through the configured password manager", async () => {
-  const saved = [];
-  const provider = {
-    name: "Test Vault",
-    logins: async () => [],
-    totp: async () => undefined,
-    status: async () => "unlocked",
-    saveLogin: async (login) => {
-      saved.push(login);
-      return true;
-    },
-  };
-  const answer = await handleCredentialRequest(
-    {
-      credential: "save",
-      url: "https://example.com/login",
-      username: "me@example.com",
-      password: "vault-password-42",
-      name: "Example",
-    },
-    "/tmp/unused",
-    provider,
-  );
-  assert.deepEqual(answer, { saved: true, provider: "Test Vault" });
-  assert.equal(saved.length, 1);
-  assert.deepEqual(saved[0], {
+// What the engine sends on a successful sign-up (site, username, password) lands in the Agent
+// Password Manager, and the answer never carries the value back.
+test("a login the agent made is saved to Agent Accounts", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "credentials-save-"));
+  const store = memorySecretStore();
+  const request = {
+    credential: "save",
     url: "https://example.com/login",
-    name: "Example",
     username: "me@example.com",
     password: "vault-password-42",
-  });
+    name: "Example",
+    source: "agent",
+  };
+  const answer = await handleCredentialRequest(request, directory, store);
+  assert.deepEqual(answer, { saved: true, provider: "Agent Accounts" });
+  const login = await handleCredentialRequest(
+    { credential: "login", url: "https://example.com/" },
+    directory,
+    store,
+  );
+  assert.equal(login.logins[0].password, "vault-password-42");
   assert.ok(!JSON.stringify(answer).includes("vault-password-42"));
 });
 
-test("a failed save says so without echoing the password", async () => {
-  const provider = {
-    name: "Test Vault",
-    logins: async () => [],
-    totp: async () => undefined,
-    status: async () => "unlocked",
-    saveLogin: async () => {
-      throw new Error("locked");
-    },
-  };
+test("no keychain: the save says so without echoing the password", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "credentials-save-"));
   const answer = await handleCredentialRequest(
     {
       credential: "save",
       url: "https://example.com/login",
-      username: "me@example.com",
+      username: "me",
       password: "vault-password-42",
+      source: "agent",
     },
-    "/tmp/unused",
-    provider,
+    directory,
+    memorySecretStore(false),
   );
-  assert.deepEqual(answer, {
-    saved: false,
-    provider: "Test Vault",
-    error: "PASSWORD_MANAGER_LOCKED",
-  });
+  assert.deepEqual(answer, { saved: false, provider: null, error: "KEYCHAIN_UNAVAILABLE" });
   assert.ok(!JSON.stringify(answer).includes("vault-password-42"));
 });

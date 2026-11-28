@@ -8,7 +8,7 @@
     "lint": "pnpm --filter site-boosts lint && pnpm --filter @browserkit/site-mapper lint && pnpm --filter browser-crawl lint && pnpm --dir .. exec eslint -c browser/packages/engine/eslint.config.mjs browser/packages/engine/src --max-warnings=0 && node scripts/check-source-limits.mjs",
     "format": "prettier --write \"apps/**/*.{ts,mjs,json,html}\" \"packages/**/*.{ts,mjs,json,html,css}\" \"test/*.mjs\" \"*.{json,yaml}\"",
     "format:check": "prettier --check \"apps/**/*.{ts,mjs,json,html}\" \"packages/**/*.{ts,mjs,json,html,css}\" \"test/*.mjs\" \"*.{json,yaml}\"",
-    "test": "pnpm test:engine && pnpm test:site-mapper && pnpm test:crawl && pnpm test:workflows && pnpm test:boosts && node scripts/run-tests.mjs \"test/*.test.mjs\"",
+    "test": "pnpm test:engine && pnpm --filter @browserkit/credentials test && pnpm test:site-mapper && pnpm test:crawl && pnpm test:workflows && pnpm test:boosts && node scripts/run-tests.mjs \"test/*.test.mjs\"",
     "test:boosts": "pnpm --filter site-boosts test:unit",
     "test:site-mapper": "pnpm --filter @browserkit/site-mapper test:unit",
     "test:workflows": "pnpm --filter @browserkit/tools test",

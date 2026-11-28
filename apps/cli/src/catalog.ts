@@ -111,3 +111,17 @@ export async function callCatalog(
   }
   return (await siteMapper(tool.site)).call(tool.id, args);
 }
+
+/** Finds mapped operations and abilities by text; each match is also its own listed tool. */
+export const CATALOG_SEARCH_TOOL = {
+  name: "catalog_search",
+  description:
+    "Find mapped site operations and saved abilities by text. Each match is a tool this server also lists.",
+  inputSchema: {
+    type: "object",
+    properties: { query: { type: "string", minLength: 1, maxLength: 200 } },
+    required: ["query"],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true, destructiveHint: false },
+};
