@@ -124,7 +124,7 @@ export async function previewSiteScript(
     const world = (await send(
       debuggee,
       "Page.createIsolatedWorld",
-      { frameId: tree.frameTree.frame.id, worldName: "browserkit-site-" + script.scriptId },
+      { frameId: tree.frameTree.frame.id, worldName: "" },
       { label: "previewSiteScript" },
     )) as { executionContextId: number };
     worlds.set(tabId + ":" + script.scriptId, world.executionContextId);

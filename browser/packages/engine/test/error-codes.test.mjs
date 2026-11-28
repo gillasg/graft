@@ -165,7 +165,7 @@ test("a short legacy portal keeps its navigation text instead of the stripped ma
     __readMarkdown: () => null,
     JSON,
   });
-  const base = { inspect: async (source) => (asks.push(source), whole) };
+  const base = { peek: async (source) => (asks.push(source), whole) };
   const batch = {
     probe: { bodyChars: 542 },
     markdown: { markdown: "Selamat datang di arsip", chars: 71 },

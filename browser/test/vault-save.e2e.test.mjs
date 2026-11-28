@@ -31,7 +31,7 @@ let workerCdp;
 // What a page says about the hand-off and the cursor, read from its own main world.
 const PROBE = `(() => {
   const cursor = [...document.documentElement.children].find((n) => n.style.zIndex === "2147483647" && n.style.contain === "strict");
-  const ask = document.getElementById("graft-agent-ask");
+  const ask = document.querySelector('[data-v-7f3a2c1e="ask"]');
   return {
     url: location.href,
     title: document.title,
@@ -443,7 +443,7 @@ function findButton(node, inCursor) {
     const index = attributes.indexOf(name);
     return index >= 0 ? attributes[index + 1] : undefined;
   };
-  const here = inCursor || pair("id") === "graft-agent-ask";
+  const here = inCursor || pair("data-v-7f3a2c1e") === "ask";
   if (here && node.nodeName === "BUTTON" && (pair("class") ?? "").split(/\s+/).includes("done"))
     return node;
   for (const child of node.children ?? []) {

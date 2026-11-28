@@ -72,6 +72,9 @@ export function __readPageData(readMetadata, options) {
       return undefined;
     }
   };
+  // A read split across worlds comes back here to be shaped: no page access on this path.
+  var given = options && options.given;
+  if (given) return shape(given.data, given.partial, given.notes, given.urlParams, given.metadata);
   var data = {},
     notes = [],
     partial = false;
@@ -90,7 +93,7 @@ export function __readPageData(readMetadata, options) {
       notes.push("__NEXT_DATA__ was not valid JSON");
     }
   }
-  for (var name of [
+  var GLOBALS = [
     "__NUXT__",
     "__NUXT_DATA__",
     "__APOLLO_STATE__",
@@ -102,7 +105,8 @@ export function __readPageData(readMetadata, options) {
     "__STATE__",
     "__remixContext",
     "__staticRouterHydrationData",
-  ]) {
+  ];
+  for (var name of GLOBALS) {
     var value = window[name];
     if (value && typeof value === "object") {
       var copy = plain(value);
@@ -132,58 +136,86 @@ export function __readPageData(readMetadata, options) {
     partial = true;
     notes.push(scripts.length - kept.length + " JSON script(s) were too large or not valid JSON");
   }
-  if (options && options.summary) {
-    var sources = {};
-    for (var source of Object.keys(data)) {
-      var item = data[source];
-      if (Array.isArray(item)) sources[source] = { items: item.length };
-      else if (item && typeof item === "object") {
-        var arrays = {};
-        for (var field of Object.keys(item))
-          if (Array.isArray(item[field])) arrays[field] = item[field].length;
-        sources[source] = { keys: Object.keys(item).slice(0, 10), arrays: arrays };
-      } else sources[source] = {};
+  // Globals the page keeps only in its own JS world (__NUXT__, self.__next_f, ...) are not
+  // visible from an isolated world: name the ones its inline scripts mention, so the caller can
+  // read just those from the page's world.
+  var hint = [];
+  var inline = [...document.querySelectorAll("script:not([src])")]
+    .map((tag) => tag.textContent || "")
+    .join("\n")
+    .slice(0, 4000000);
+  for (var wanted of GLOBALS.concat(["__next_f"]))
+    if (
+      !(wanted in data) &&
+      !(wanted === "__next_f" && "nextFlight" in data) &&
+      inline.includes(wanted)
+    )
+      hint.push(wanted);
+  var urlParams = [];
+  try {
+    urlParams = [...new URL(location.href).searchParams.keys()];
+  } catch {}
+  var metadata =
+    options && options.summary
+      ? undefined
+      : typeof readMetadata === "function"
+        ? readMetadata()
+        : readMetadata;
+  if (options && options.raw) return { raw: true, data, partial, notes, urlParams, metadata, hint };
+  return shape(data, partial, notes, urlParams, metadata);
+
+  function shape(data, partial, notes, urlParams, metadata) {
+    if (options && options.summary) {
+      var sources = {};
+      for (var source of Object.keys(data)) {
+        var item = data[source];
+        if (Array.isArray(item)) sources[source] = { items: item.length };
+        else if (item && typeof item === "object") {
+          var arrays = {};
+          for (var field of Object.keys(item))
+            if (Array.isArray(item[field])) arrays[field] = item[field].length;
+          sources[source] = { keys: Object.keys(item).slice(0, 10), arrays: arrays };
+        } else sources[source] = {};
+      }
+      return { sources: sources, urlParams: urlParams, partial, notes };
     }
-    var params = [];
-    try {
-      params = [...new URL(location.href).searchParams.keys()];
-    } catch {}
-    return { sources: sources, urlParams: params, partial, notes };
-  }
-  var find = options && Array.isArray(options.find) ? options.find.map(String).slice(0, 12) : [];
-  var lists = dataLists(data, 20);
-  if (find.length) {
-    var hits = lists.filter((list) => list.sample[0] && find.every((key) => key in list.sample[0]));
-    if (!hits.length)
-      notes.push(
-        "no array of objects with " +
-          find.join(", ") +
-          " in the page data; source keys: " +
-          Object.keys(data).join(", "),
+    var find = options && Array.isArray(options.find) ? options.find.map(String).slice(0, 12) : [];
+    var lists = dataLists(data, 20);
+    if (find.length) {
+      var hits = lists.filter(
+        (list) => list.sample[0] && find.every((key) => key in list.sample[0]),
       );
-    return {
-      find: find,
-      lists: hits.map((list) => ({
-        path: list.path,
-        count: list.count,
-        keys: list.keys,
-        items: list.sample.slice(0, Math.max(1, Math.min(50, Number(options.max) || 10))),
-      })),
-      sources: Object.keys(data),
-      partial,
-      notes,
-    };
+      if (!hits.length)
+        notes.push(
+          "no array of objects with " +
+            find.join(", ") +
+            " in the page data; source keys: " +
+            Object.keys(data).join(", "),
+        );
+      return {
+        find: find,
+        lists: hits.map((list) => ({
+          path: list.path,
+          count: list.count,
+          keys: list.keys,
+          items: list.sample.slice(0, Math.max(1, Math.min(50, Number(options.max) || 10))),
+        })),
+        sources: Object.keys(data),
+        partial,
+        notes,
+      };
+    }
+    if (lists.length)
+      data.lists = lists
+        .slice(0, 5)
+        .map((list) => ({ path: list.path, count: list.count, keys: list.keys }));
+    data.metadata = metadata;
+    if (partial) {
+      data.partial = true;
+      data.notes = notes;
+    }
+    return data;
   }
-  if (lists.length)
-    data.lists = lists
-      .slice(0, 5)
-      .map((list) => ({ path: list.path, count: list.count, keys: list.keys }));
-  data.metadata = typeof readMetadata === "function" ? readMetadata() : readMetadata;
-  if (partial) {
-    data.partial = true;
-    data.notes = notes;
-  }
-  return data;
 }
 
 export function __readMarkdown(options) {
@@ -638,3 +670,13 @@ export function __pageRequest(request) {
     return result;
   })();
 }
+
+/**
+ * The page-world read of the globals an isolated read named (see __readPageData's hint). An
+ * anonymous arrow with no named helpers, so nothing of ours shows in a page's Error stack, and it
+ * never touches the DOM: only plain JSON copies of a fixed list of window properties.
+ */
+export const PAGE_GLOBALS_READ =
+  "((names) => { var out = {}; for (var name of names) { try { var value = window[name]; " +
+  "if (name === '__next_f') { if (Array.isArray(value)) out.__next_f = value.map((c) => c && c[1]).filter((c) => typeof c === 'string').join('').slice(0, 1000001); continue; } " +
+  "if (value && typeof value === 'object') out[name] = JSON.parse(JSON.stringify(value)); } catch (e) {} } return out; })";

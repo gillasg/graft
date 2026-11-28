@@ -138,8 +138,16 @@ export function glidePoint(
   };
 }
 
-/** The one overlay's host marker: the orb host carries it, and the page painter defers to it. */
-export const UNIFIED_OVERLAY_ATTR = "data-graft-overlay";
+/**
+ * The one marker every overlay host carries (the orb, the hand-off card, labels, annotations), so
+ * the engine leaves those subtrees out of what the agent reads. It names nothing: it looks like a
+ * framework's scoped-style attribute, and a page scanning for our name finds nothing.
+ */
+export const OVERLAY_ATTR = "data-v-7f3a2c1e";
+/** The extension overlay (the one cursor + pill) sets OVERLAY_ATTR to this value. */
+export const UNIFIED_OVERLAY_VALUE = "u";
+/** Kept for callers that mark the unified overlay host: the same opaque attribute. */
+export const UNIFIED_OVERLAY_ATTR = OVERLAY_ATTR;
 
 /**
  * Where the working pill goes: always beside the cursor's tip, so the cursor and its pill read as

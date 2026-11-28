@@ -29,11 +29,13 @@ async function mark() {
 
 test("the extension overlay is the one marked overlay, hidden from the accessibility tree", async () => {
   const source = await read("../src/orb/orb-overlay.ts");
-  assert.match(source, /setAttribute\(UNIFIED_OVERLAY_ATTR, "true"\)/);
+  assert.match(source, /setAttribute\(UNIFIED_OVERLAY_ATTR, UNIFIED_OVERLAY_VALUE\)/);
   assert.match(source, /setAttribute\("aria-hidden", "true"\)/);
   assert.doesNotMatch(source, /aria-modal|\.inert\s*=|setAttribute\("inert"/);
   const { UNIFIED_OVERLAY_ATTR } = await mark();
-  assert.equal(UNIFIED_OVERLAY_ATTR, "data-graft-overlay");
+  // One opaque marker for every overlay host: nothing in it names Graft, browserkit or "ux".
+  assert.equal(UNIFIED_OVERLAY_ATTR, "data-v-7f3a2c1e");
+  assert.doesNotMatch(UNIFIED_OVERLAY_ATTR, /graft|browserkit|aeon|ux/i);
 });
 
 test("the page painter never shows a second pill beside the extension overlay", async () => {

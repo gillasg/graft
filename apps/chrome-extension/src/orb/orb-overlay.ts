@@ -12,7 +12,11 @@ import {
   cursorBus,
   setOverlayOwnsPill,
 } from "@browserkit/engine/cursor-bus";
-import { UNIFIED_OVERLAY_ATTR, pillBeside } from "@browserkit/engine/cursor-mark";
+import {
+  UNIFIED_OVERLAY_ATTR,
+  UNIFIED_OVERLAY_VALUE,
+  pillBeside,
+} from "@browserkit/engine/cursor-mark";
 import type { OrbBox, OrbCursorStep } from "./orb-run.js";
 import type { OrbLayout } from "./orb-messages.js";
 import { OVERLAY_STYLE } from "./orb-overlay-style.js";
@@ -300,12 +304,11 @@ export class OrbOverlay {
     layer.append(this.hit, this.pill, this.frame);
     shadow.append(style, layer);
     // An extension reload leaves the old script's cursor on the page with nothing driving it.
-    for (const stale of document.querySelectorAll("[data-ux-orb]")) stale.remove();
-    this.host.setAttribute("data-ux-orb", "");
-    // The engine leaves every data-ux-overlay subtree out of the page state the agent reads.
-    this.host.setAttribute("data-ux-overlay", "");
-    // The one overlay: the page painter finds it here and never mounts a second pill beside it.
-    this.host.setAttribute(UNIFIED_OVERLAY_ATTR, "true");
+    const unified = "[" + UNIFIED_OVERLAY_ATTR + '="' + UNIFIED_OVERLAY_VALUE + '"]';
+    for (const stale of document.querySelectorAll(unified)) stale.remove();
+    // One opaque, unbranded marker: the engine leaves this subtree out of the page state the
+    // agent reads, and its value says it is the one overlay (cursor + pill).
+    this.host.setAttribute(UNIFIED_OVERLAY_ATTR, UNIFIED_OVERLAY_VALUE);
     this.host.setAttribute("aria-hidden", "true");
     document.documentElement.append(this.host);
   }

@@ -42,7 +42,7 @@ async function __readScrollers(base, options) {
   options = options || {};
   var deadline = options.deadline ?? Date.now() + (options.timeMs ?? 15000);
   var maxChars = options.maxChars ?? 60000;
-  var step = (args) => base.inspect('(' + __scrollerStep.toString() + ')(' + JSON.stringify({max: options.max, ...args}) + ')');
+  var step = (args) => base.peek('(' + __scrollerStep.toString() + ')(' + JSON.stringify({max: options.max, ...args}) + ')');
   var found = await step({index: -1});
   var results = [];
   for (var index = 0; index < found.length; index++) {

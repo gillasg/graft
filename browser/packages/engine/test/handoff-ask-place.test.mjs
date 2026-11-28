@@ -27,6 +27,8 @@ function place(point, width = 1280, height = 720) {
   globalThis.window = { innerWidth: width, innerHeight: height, addEventListener() {} };
   globalThis.document = {
     getElementById: () => null,
+    querySelector: () => null,
+    querySelector: () => null,
     createElement: () => {
       const made = node();
       host ??= made;

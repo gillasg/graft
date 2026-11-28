@@ -103,7 +103,7 @@ export async function frameContext(
     "Page.createIsolatedWorld",
     {
       frameId,
-      worldName: "browserkit-frames",
+      worldName: "",
     },
     { label: "frameContext" },
   )) as { executionContextId: number };

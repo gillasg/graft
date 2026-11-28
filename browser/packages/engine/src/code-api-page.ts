@@ -97,7 +97,7 @@ function __listedTab(entry) {
     __lastTarget = current;
     return page;
   };
-  var plain = new Set(['then', 'toJSON', 'constructor', 'inspect']);
+  var plain = new Set(['then', 'toJSON', 'constructor', 'inspect', 'peek']);
   return new Proxy(entry, {
     get: (object, key) => key in object || typeof key === 'symbol' || plain.has(key) ? object[key] : asPage()[key],
   });
@@ -248,7 +248,7 @@ async function __isolatedEval(target, expression) {
         var tree = (await __step({op:'cdp', target, method:'Page.getFrameTree', params:{}}, true)).data.value;
         var frame = tree && tree.frameTree && tree.frameTree.frame;
         if (!frame || !frame.id) throw Error('NO_FRAME');
-        var made = (await __step({op:'cdp', target, method:'Page.createIsolatedWorld', params:{frameId: frame.id, worldName: 'browserkit-helper'}}, true)).data.value;
+        var made = (await __step({op:'cdp', target, method:'Page.createIsolatedWorld', params:{frameId: frame.id, worldName: ''}}, true)).data.value;
         contextId = made && made.executionContextId;
         if (!contextId) throw Error('NO_CONTEXT');
         __worlds.set(key, contextId);
@@ -265,10 +265,20 @@ async function __isolatedEval(target, expression) {
     return reply && reply.result ? reply.result.value : undefined;
   }
 }
+// Our helpers that must run in the page's own world lose their names first: a page that wraps
+// fetch or a DOM method and reads new Error().stack then sees "<anonymous>", never "__readX".
+// Only a function expression at the start of the call or passed as an argument is renamed; a
+// declaration inside a body keeps its name (it runs inside an anonymous one).
+function __anonymous(expression) {
+  return typeof expression === 'string' ? expression.replace(/(^|[(,]\\s*)function\\s+[\\w$]+\\s*\\(/g, '$1function (') : expression;
+}
 // What the page itself can check about being driven. Never patches anything: it only reads.
 function __stealthProbe() {
   var globals = Object.getOwnPropertyNames(window).filter((name) => /^(__graft|__browserkit|__ux|browserkit-)/.test(name));
-  var overlays = [...document.querySelectorAll('[id^="graft-"],[id^="browserkit-"],[data-ux-overlay],[data-uxb-overlay]')].map((node) => node.id ? '#' + node.id : node.tagName.toLowerCase());
+  // Anything a page scan could tie to us: an id, a class or an attribute name that says graft,
+  // browserkit, aeon or ux-overlay. Our own overlay carries one unbranded marker and is not this.
+  var branded = /graft|browserkit|aeon|ux-overlay|uxb-overlay/i;
+  var overlays = [...document.querySelectorAll('*')].filter((node) => branded.test(node.id || '') || branded.test(String(node.className && node.className.baseVal !== undefined ? node.className.baseVal : node.className || '')) || [...node.attributes].some((attr) => branded.test(attr.name))).slice(0, 20).map((node) => node.id ? '#' + node.id : node.tagName.toLowerCase());
   var wrapped = [], leaks = [];
   var native = /\\{\\s*\\[native code\\]\\s*\\}/;
   var functions = [['window.open', window.open], ['window.confirm', window.confirm], ['window.prompt', window.prompt], ['window.alert', window.alert], ['HTMLMediaElement.play', HTMLMediaElement.prototype.play]];
@@ -665,10 +675,10 @@ async function __labeledScreenshot(target) {
       labels.push([n.backendNodeId, Math.min(box[0],box[6]), Math.min(box[1],box[3])]);
     } catch {}
   }
-  var draw = '(()=>{var h=document.createElement("div");h.id="graft-labels";h.setAttribute("data-ux-overlay","");h.setAttribute("aria-hidden","true");h.style.cssText="position:fixed;inset:0;z-index:2147483646;pointer-events:none";for(var [id,x,y] of '+JSON.stringify(labels)+'){var b=document.createElement("b");b.textContent=id;b.style.cssText="position:fixed;left:"+Math.max(0,x)+"px;top:"+Math.max(0,y-14)+"px;font:600 11px/14px system-ui;padding:0 3px;background:#4f46e5;color:#fff;border-radius:3px;box-shadow:0 0 0 1px #fff";h.append(b)}document.documentElement.append(h)})()';
-  await __call({op:'evaluate',target,expression:draw});
+  var draw = '(()=>{var h=document.createElement("div");h.setAttribute("data-v-7f3a2c1e","labels");h.setAttribute("aria-hidden","true");h.style.cssText="position:fixed;inset:0;z-index:2147483646;pointer-events:none";for(var [id,x,y] of '+JSON.stringify(labels)+'){var b=document.createElement("b");b.textContent=id;b.style.cssText="position:fixed;left:"+Math.max(0,x)+"px;top:"+Math.max(0,y-14)+"px;font:600 11px/14px system-ui;padding:0 3px;background:#4f46e5;color:#fff;border-radius:3px;box-shadow:0 0 0 1px #fff";h.append(b)}document.documentElement.append(h)})()';
+  await __call({op:'evaluate',target,expression:draw,world:'isolated'});
   try { return await __step({op:'observe', target, kind:'screenshot'}); }
-  finally { await __call({op:'evaluate',target,expression:'document.getElementById("graft-labels")?.remove()'}).catch(()=>{}); }
+  finally { await __call({op:'evaluate',target,expression:'document.querySelector("[data-v-7f3a2c1e=labels]")?.remove()',world:'isolated'}).catch(()=>{}); }
 }
 var __probeCache = new Map();
 async function __fastProbe(target, url) {

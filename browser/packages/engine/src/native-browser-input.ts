@@ -92,6 +92,7 @@ import { refreshInventoryTab } from "./native-inventory-client.js";
 import { scrollWithFeedback } from "./native-browser-scroll.js";
 import { hiddenTargetError } from "./native-browser-reveal.js";
 import { send } from "./cdp/send.js";
+import { armIfProtected } from "./native-browser-challenge-page.js";
 import { dispatchPointer } from "./native-browser-pointer.js";
 import { KEY_CODES, KEY_MASKS } from "./native-browser-keys.js";
 
@@ -329,7 +330,6 @@ async function keyboard(debuggee: chrome.debugger.Debuggee, combo: string): Prom
   );
   return { pressed: combo };
 }
-
 function elementCaption(
   request: BrowserExecutorRequest,
   node: AxRef,
@@ -364,6 +364,7 @@ export async function prepareElement(
   top: { x: number; y: number; offsetX: number; offsetY: number };
 }> {
   if (!("target" in request.step)) throw new Error("INVALID_TARGET");
+  await armIfProtected(debuggee); // A bot wall or vendor here: human-paced pointer and keys.
   const missing = {
     deadline,
     quietSince: Date.now(),
@@ -461,7 +462,6 @@ export async function clickScreenshotPoint(
     pointerPress(request.step),
   );
 }
-
 export async function interactFrame(
   debuggee: chrome.debugger.Debuggee,
   frameId: string,

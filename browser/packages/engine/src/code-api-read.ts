@@ -28,7 +28,9 @@ async function __readBatchCall(base, options, max, skipWait, waitMs) {
     ', metadata: ' + __compact(__readMetadata) + ', probe: ' + __compact(__readProbe) + '}';
   var args = {expand: options.expand, maxClicks: options.maxClicks, skipWait, waitMs,
     markdown: {...options, max}, data: {...options, summary: options.summary === true}};
-  return base.inspect('(' + __compact(__readBatch) + ')(' + fns + ', ' + JSON.stringify(args) + ')');
+  var batch = await base.peek('(' + __compact(__readBatch) + ')(' + fns + ', ' + JSON.stringify({...args, data: {...args.data, raw: true}}) + ')');
+  if (batch && batch.data) batch.data = await __shapePageData(base, batch.data, args.data);
+  return batch;
 }
 
 // The repeated list (inner scroller) and an infinite feed (the window) each get 40% of what is
@@ -51,7 +53,7 @@ async function __readMore(base, options, probe, deadline) {
   // A feed loads its next page on a window scroll event, even before the page is long enough to
   // scroll; repeated rows are the sign one may be there.
   if (probe.rows >= 3 && options.feed !== false && share() >= 300)
-    feed = await base.inspect('(' + __readWindowScroll.toString() + ')(' + JSON.stringify({budgetMs: share()}) + ')').catch(() => null);
+    feed = await base.peek('(' + __readWindowScroll.toString() + ')(' + JSON.stringify({budgetMs: share()}) + ')').catch(() => null);
   return {list, listNote, feed};
 }
 
@@ -86,7 +88,7 @@ async function __keepShortPage(base, options, batch, max, timedOut) {
   var bodyChars = Number(batch.probe && batch.probe.bodyChars) || 0;
   var kept = String(batch.markdown.markdown || '').replace(/\\]\\([^)]*\\)/g, ']').replace(/\\s+/g, ' ').trim().length;
   if (bodyChars < 80 || bodyChars > 4000 || kept >= bodyChars * 0.5) return null;
-  var whole = await base.inspect('(' + __compact(__readMarkdown) + ')(' + JSON.stringify({...options, max, mainOnly: false}) + ')').catch(() => null);
+  var whole = await base.peek('(' + __compact(__readMarkdown) + ')(' + JSON.stringify({...options, max, mainOnly: false}) + ')').catch(() => null);
   var wholeText = whole && String(whole.markdown || '').replace(/\\]\\([^)]*\\)/g, ']').replace(/\\s+/g, ' ').trim();
   return wholeText && wholeText.length > kept + 40 ? whole : null;
 }

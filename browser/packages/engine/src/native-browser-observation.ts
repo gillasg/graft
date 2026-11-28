@@ -474,12 +474,12 @@ async function collectPage(
   return { ax, text: scan.text, clickables, offscreen: scan.offscreen };
 }
 
-/** Subtrees marked data-graft-overlay="true": Graft UI that carries the attribute. */
+/** Subtrees under the opaque overlay marker: Graft UI that carries the attribute. */
 async function markedOverlayIds(debuggee: chrome.debugger.Debuggee): Promise<Set<number>> {
   const ids = new Set<number>();
   const hosts = await queryNodes(debuggee, {
     by: "css",
-    value: '[data-graft-overlay="true"]',
+    value: "[data-v-7f3a2c1e]",
   }).catch(() => [] as number[]);
   for (const backendNodeId of hosts) {
     const subtree = await subtreeBackendIds(debuggee, { backendNodeId }, "overlayIds").catch(

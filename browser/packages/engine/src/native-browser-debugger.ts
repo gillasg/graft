@@ -1,3 +1,4 @@
+import { evalIsolated, resolveNodeIsolated } from "./cdp/isolated-world.js";
 import { noteActionTiming } from "./native-browser-action-timing.js";
 import { hiddenTargetError } from "./native-browser-reveal.js";
 import { showAgentCursor } from "./native-browser-cursor.js";
@@ -322,9 +323,8 @@ async function missedQuery(
   debuggee: chrome.debugger.Debuggee,
   query: Extract<BrowserElementTarget, { kind: "query" }>,
 ): Promise<BrowserActionError> {
-  const hits = await send<{ result?: { value?: unknown } }>(
+  const hits = await evalIsolated<{ result?: { value?: unknown } }>(
     debuggee,
-    "Runtime.evaluate",
     {
       expression: `(${collectAttributeHits.toString()})()`,
       returnByValue: true,
@@ -642,9 +642,8 @@ const PRESS_HIT_FUNCTION = `function (x, y) {
 
 /** True when the page's own hit test at `x,y` lands on the intended element `target`. */
 async function underPressPoint(target: PressTarget, x: number, y: number): Promise<boolean> {
-  const node = await send<{ object?: { objectId?: string } }>(
+  const node = await resolveNodeIsolated(
     target.debuggee,
-    "DOM.resolveNode",
     { backendNodeId: target.backendNodeId },
     { label: "pressTarget" },
   ).catch(() => undefined);

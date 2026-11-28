@@ -1,3 +1,4 @@
+import { evalIsolated } from "./cdp/isolated-world.js";
 import { onChallengePage } from "./native-browser-challenge-page.js";
 import { assertTabLocks } from "./native-browser-tab-locks.js";
 import { tier0Step } from "./native-browser-tier0-step.js";
@@ -301,7 +302,8 @@ export async function performExtra(
         if (
           step.op === "cdp" &&
           step.method === "Page.addScriptToEvaluateOnNewDocument" &&
-          !String((step.params as { worldName?: unknown }).worldName ?? "").startsWith("browserkit")
+          // A named world is isolated; no name means the page's own world.
+          !String((step.params as { worldName?: unknown }).worldName ?? "")
         )
           noteInjectedScript(tabId, "a page script runs on every document");
         const result = await withManualScreencast(tabId, step.op === "cdp" ? step.method : "", () =>
@@ -455,9 +457,8 @@ function extract(
   };
 }
 async function evaluate(debuggee: chrome.debugger.Debuggee, expression: string): Promise<unknown> {
-  const result = (await send(
+  const result = (await evalIsolated(
     debuggee,
-    "Runtime.evaluate",
     { expression, returnByValue: true },
     { label: "evaluate", ms: 5_000 },
   )) as {

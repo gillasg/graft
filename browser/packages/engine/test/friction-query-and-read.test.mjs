@@ -120,7 +120,8 @@ test("page.read falls back to accessibility state text when SPA dialog markdown 
   const dialogState =
     '127.0.0.1:3773/settings · Settings\ndialog "Provider Settings"\n  [1] textbox "API Key"\n  [2] button "Save settings"';
   const base = {
-    inspect: async (fn) => {
+    // Graft's own DOM reads go through peek (an isolated world).
+    peek: async (fn) => {
       const text = String(fn);
       // The read's one page call: Markdown near empty, but the page has text (the dialog).
       if (text.includes("__readBatch"))

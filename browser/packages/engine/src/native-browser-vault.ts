@@ -1,3 +1,4 @@
+import { evalIsolated } from "./cdp/isolated-world.js";
 import { send } from "./cdp/send.js";
 import { onEngineInstall } from "./native-engine-install.js";
 import { onNode } from "./native-browser-dom.js";
@@ -112,9 +113,8 @@ export async function noteVaultFill(debuggee: chrome.debugger.Debuggee, id: numb
  */
 export async function dismissPasswordUi(debuggee: chrome.debugger.Debuggee): Promise<void> {
   if (debuggee.tabId === undefined || !vaultCandidate(debuggee.tabId)) return;
-  await send(
+  await evalIsolated(
     debuggee,
-    "Runtime.evaluate",
     { expression: "document.activeElement&&document.activeElement.blur()", silent: true },
     { label: "dismissPasswordUi", ms: 1_000 },
   ).catch(() => undefined);
@@ -143,9 +143,8 @@ const FOCUS_FILLED_PASSWORD = `(() => {
  */
 export async function focusFilledPassword(debuggee: chrome.debugger.Debuggee): Promise<void> {
   if (debuggee.tabId === undefined || !vaultCandidate(debuggee.tabId)) return;
-  await send(
+  await evalIsolated(
     debuggee,
-    "Runtime.evaluate",
     { expression: FOCUS_FILLED_PASSWORD, silent: true },
     { label: "focusFilledPassword", ms: 1_000 },
   ).catch(() => undefined);
@@ -236,9 +235,8 @@ export function vaultCandidate(tabId: number): VaultCandidate | undefined {
 /** Reads the current password form without printing or returning its value to agent code. */
 export async function probeVaultForm(tabId: number): Promise<VaultForm | undefined> {
   const value = await withBrowserDebugger(tabId, (debuggee) =>
-    send(
+    evalIsolated(
       debuggee,
-      "Runtime.evaluate",
       { expression: PROBE, returnByValue: true, silent: true },
       { label: "probeVaultForm", ms: 5_000 },
     ),

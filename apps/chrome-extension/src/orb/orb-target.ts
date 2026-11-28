@@ -150,7 +150,7 @@ function outlineLayer(): { host: HTMLElement; box: HTMLElement } {
   if (outline) return outline;
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;inset:0;z-index:2147483646;pointer-events:none";
-  host.setAttribute("data-ux-overlay", "");
+  host.setAttribute("data-v-7f3a2c1e", "");
   const shadow = host.attachShadow({ mode: "closed" });
   const style = document.createElement("style");
   style.textContent = OUTLINE_STYLE;

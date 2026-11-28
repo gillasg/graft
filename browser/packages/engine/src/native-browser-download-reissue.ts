@@ -70,8 +70,10 @@ async function attemptFor(actionId: string): Promise<DownloadAttempt | undefined
 }
 
 // The hook lives in its own isolated world: the page shares the Navigation object's events
-// but never sees the hook's globals. Chrome reuses an isolated world by name per frame.
-const WORLD = "browserkit-downloads";
+// but never sees the hook's globals. Chrome reuses an isolated world by name per frame, and an
+// empty name would put the on-new-document hook in the page's own world, so this one has a
+// short, generic name that says nothing about who made it.
+const WORLD = "dl";
 
 async function hookContext(tabId: number): Promise<number | undefined> {
   const tree = (await send(

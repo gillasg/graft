@@ -1,3 +1,4 @@
+import { evalIsolated } from "./cdp/isolated-world.js";
 import { noteActionTiming } from "./native-browser-action-timing.js";
 import type { BrowserScrollState, BrowserExecutorRequest, BrowserStep } from "@browserkit/protocol";
 import {
@@ -28,9 +29,8 @@ export async function selectScrollContainer(
     }
     return document.scrollingElement || document.documentElement;
   })()`;
-  const result = (await send(
+  const result = (await evalIsolated(
     debuggee,
-    "Runtime.evaluate",
     { expression, returnByValue: false },
     { label: "selectScrollContainer", ms: 5_000 },
   )) as { result?: { objectId?: string } };

@@ -2,6 +2,7 @@
 // toolbar eat part of it. When the page's own innerWidth/innerHeight comes out different, the
 // viewport is overridden to the size asked for, and recorded so a debugger re-attach keeps it.
 import { send } from "./cdp/send.js";
+import { evalIsolated } from "./cdp/isolated-world.js";
 import { noteDeviceEmulation } from "./native-browser-session.js";
 
 type Send = (
@@ -22,12 +23,14 @@ export function viewportMatches(actual: ViewportSize, want: ViewportSize): boole
 }
 
 async function innerSize(tabId: number, sendFn: Send): Promise<ViewportSize | undefined> {
-  const reply = (await sendFn(
-    { tabId },
-    "Runtime.evaluate",
-    { expression: "({width: innerWidth, height: innerHeight})", returnByValue: true },
-    { label: "windowViewport" },
-  ).catch(() => undefined)) as { result?: { value?: ViewportSize } } | undefined;
+  const params = { expression: "({width: innerWidth, height: innerHeight})", returnByValue: true };
+  // The real send reads from an isolated world, out of sight of a page's getters.
+  const read =
+    sendFn === (send as Send)
+      ? evalIsolated({ tabId }, params, { label: "windowViewport" })
+      : sendFn({ tabId }, "Runtime.evaluate", params, { label: "windowViewport" });
+  const reply = (await read.catch(() => undefined)) as
+    { result?: { value?: ViewportSize } } | undefined;
   const value = reply?.result?.value;
   return value && value.width > 0 && value.height > 0 ? value : undefined;
 }
