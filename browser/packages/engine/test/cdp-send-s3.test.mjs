@@ -11,9 +11,14 @@ let hangOn = () => false;
 let previewDone = false;
 let previewResolve = () => undefined;
 
+// resolveNodeIsolated's own owner-document check is not the call site's call: it always answers.
+const ownCheck = (params) =>
+  String(params?.functionDeclaration ?? "").includes("ownerDocument) === document");
+
 function sendCommand(debuggee, method, params) {
   calls.push({ method, debuggee, params });
-  if (hangOn(method, params, debuggee)) return new Promise((resolve) => pending.push(resolve));
+  if (!ownCheck(params) && hangOn(method, params, debuggee))
+    return new Promise((resolve) => pending.push(resolve));
   return Promise.resolve(payload(method, params));
 }
 
@@ -238,7 +243,9 @@ async function settled(item, tabId) {
 }
 
 function assertSent(item) {
-  const call = calls.find((entry) => item.hang(entry.method, entry.params, entry.debuggee));
+  const call = calls.find(
+    (entry) => !ownCheck(entry.params) && item.hang(entry.method, entry.params, entry.debuggee),
+  );
   assert.ok(call, `${item.name} never sent ${item.method}`);
   const row = recent(call.debuggee.tabId).find(
     (entry) => entry.label === item.label && entry.method === item.method,

@@ -58,7 +58,9 @@ export async function isolatedContext(
 /** Forgets the tab's worlds (all sessions), so the next call makes a fresh one. */
 export function forgetIsolatedWorld(tabId: number, sessionId?: string): void {
   if (sessionId !== undefined) {
-    worlds.delete(`${tabId}|${sessionId}`);
+    const key = `${tabId}|${sessionId}`;
+    for (const cached of [...worlds.keys()])
+      if (cached === key || cached.startsWith(`${key}|`)) worlds.delete(cached);
     return;
   }
   for (const key of [...worlds.keys()]) if (key.startsWith(`${tabId}|`)) worlds.delete(key);
@@ -108,26 +110,133 @@ try {
 
 /**
  * DOM.resolveNode into the tab's isolated world, so Runtime.callFunctionOn on the answer runs
- * there. Falls back to the page's world when no isolated world can be made.
+ * there. A node inside a same-process child frame belongs to that frame's document: Chrome still
+ * hands back a wrapper in the top frame's world, but there `document` and `window` are the top
+ * frame's, so a hit test or a style read would ask the wrong frame. Such a node is resolved
+ * again in an isolated world of the frame that owns it (made the same way, cached per frame).
+ * Falls back to the page's world only when no isolated world can take the node.
  */
 export async function resolveNodeIsolated(
   debuggee: chrome.debugger.Debuggee,
   params: { backendNodeId?: number; nodeId?: number; objectGroup?: string },
   options?: SendOptions,
 ): Promise<{ object?: { objectId?: string } }> {
-  const resolve = async () => {
-    const executionContextId = await isolatedContext(debuggee);
-    return (await send(
+  const key = worldKey(debuggee);
+  const resolveIn = (executionContextId: number | undefined) =>
+    send(
       debuggee,
       "DOM.resolveNode",
       { ...params, ...(executionContextId === undefined ? {} : { executionContextId }) },
       options,
-    )) as { object?: { objectId?: string } };
+    ) as Promise<{ object?: { objectId?: string } }>;
+  const resolve = async () => {
+    const executionContextId = await isolatedContext(debuggee);
+    if (executionContextId === undefined) return resolveIn(undefined);
+    let top: { object?: { objectId?: string } } | undefined;
+    try {
+      top = await resolveIn(executionContextId);
+    } catch (error) {
+      if (isContextGone(error)) throw error;
+    }
+    if (top?.object?.objectId && (await ownDocument(debuggee, top.object.objectId))) return top;
+    const inFrame = await resolveInChildFrame(debuggee, resolveIn);
+    if (inFrame) {
+      if (top?.object?.objectId) await release(debuggee, top.object.objectId);
+      return inFrame;
+    }
+    // No child frame took it (or the check itself failed): keep what the top world gave.
+    return top?.object?.objectId ? top : resolveIn(undefined);
   };
-  const key = worldKey(debuggee);
   return withContextRetry(resolve, {
     invalidate: () => {
-      if (key !== undefined) worlds.delete(key);
+      if (key === undefined) return;
+      for (const cached of [...worlds.keys()])
+        if (cached === key || cached.startsWith(`${key}|`)) worlds.delete(cached);
     },
   });
+}
+
+interface FrameTreeNode {
+  frame?: { id?: string };
+  childFrames?: FrameTreeNode[];
+}
+
+function childFrameIds(tree: FrameTreeNode | undefined, out: string[] = [], top = true): string[] {
+  if (!tree) return out;
+  if (!top && tree.frame?.id) out.push(tree.frame.id);
+  for (const child of tree.childFrames ?? []) childFrameIds(child, out, false);
+  return out;
+}
+
+async function frameWorld(
+  debuggee: chrome.debugger.Debuggee,
+  frameId: string,
+): Promise<number | undefined> {
+  const key = worldKey(debuggee);
+  const cacheKey = key === undefined ? undefined : `${key}|${frameId}`;
+  const make = () =>
+    (
+      send(
+        debuggee,
+        "Page.createIsolatedWorld",
+        { frameId, worldName: ISOLATED_WORLD_NAME },
+        { label: "isolatedWorld" },
+      ) as Promise<{ executionContextId?: number }>
+    )
+      .then((made) =>
+        typeof made?.executionContextId === "number" ? made.executionContextId : undefined,
+      )
+      .catch(() => undefined);
+  if (cacheKey === undefined) return make();
+  let world = worlds.get(cacheKey);
+  if (!world) {
+    world = make();
+    worlds.set(cacheKey, world);
+  }
+  const contextId = await world;
+  if (contextId === undefined && worlds.get(cacheKey) === world) worlds.delete(cacheKey);
+  return contextId;
+}
+
+/** Tries the node in each child frame's isolated world; the first one that takes it answers. */
+async function resolveInChildFrame(
+  debuggee: chrome.debugger.Debuggee,
+  resolveIn: (contextId: number | undefined) => Promise<{ object?: { objectId?: string } }>,
+): Promise<{ object?: { objectId?: string } } | undefined> {
+  const tree = (await send(debuggee, "Page.getFrameTree", undefined, {
+    label: "isolatedWorld",
+  }).catch(() => undefined)) as { frameTree?: FrameTreeNode } | undefined;
+  for (const frameId of childFrameIds(tree?.frameTree)) {
+    const contextId = await frameWorld(debuggee, frameId);
+    if (contextId === undefined) continue;
+    const answer = await resolveIn(contextId).catch(() => undefined);
+    const objectId = answer?.object?.objectId;
+    if (!objectId) continue;
+    if (await ownDocument(debuggee, objectId)) return answer;
+    await release(debuggee, objectId);
+  }
+  return undefined;
+}
+
+/** True when the node belongs to the document of the world its handle lives in. */
+async function ownDocument(debuggee: chrome.debugger.Debuggee, objectId: string): Promise<boolean> {
+  const answer = (await send(
+    debuggee,
+    "Runtime.callFunctionOn",
+    {
+      objectId,
+      functionDeclaration:
+        "function () { return (this.nodeType === 9 ? this : this.ownerDocument) === document; }",
+      returnByValue: true,
+    },
+    { label: "isolatedWorld", ms: 2_000 },
+  ).catch(() => undefined)) as { result?: { value?: unknown } } | undefined;
+  // A check that could not run says nothing against the node: keep the top world's answer.
+  return answer?.result?.value !== false;
+}
+
+function release(debuggee: chrome.debugger.Debuggee, objectId: string): Promise<unknown> {
+  return send(debuggee, "Runtime.releaseObject", { objectId }, { label: "isolatedWorld" }).catch(
+    () => undefined,
+  );
 }

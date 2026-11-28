@@ -323,3 +323,76 @@ test("no overlay, marker or world we put in a page carries a branded name", asyn
   const { OVERLAY_ATTR } = await import("../dist/cursor-mark.js");
   assert.doesNotMatch(OVERLAY_ATTR, /graft|browserkit|aeon|ux/i);
 });
+
+test("a locator read keeps its recursive resolver after the helper names are stripped", async () => {
+  const { browserPlaywrightApi } = await import("../dist/code-api-playwright.js");
+  const slice = (source, name) => {
+    const start = source.search(new RegExp(`function ${name}\\(`));
+    assert.ok(start >= 0, name);
+    return source.slice(start, source.indexOf("\n}\n", start) + 2);
+  };
+  const sandbox = vm.createContext({});
+  vm.runInContext(slice(browserFastApi, "__anonymous"), sandbox);
+  let sent;
+  sandbox.browser = { page: () => ({ inspect: (expression) => (sent = expression) }) };
+  for (const name of ["__resolveInPage", "__spec", "__locatorRead"])
+    vm.runInContext(slice(browserPlaywrightApi, name), sandbox);
+  vm.runInContext(
+    "__locatorRead(1, {kind: 'css', by: 'css', value: 'b', scopeSpec: {by: 'css', value: '#box'}}, undefined, (found) => found.map((el) => el.textContent))",
+    sandbox,
+  );
+  const expression = vm.runInContext("__anonymous", sandbox)(sent);
+  assert.doesNotMatch(expression, /__resolveInPage|__spec|__locatorRead/);
+  const { window, document } = parseHTML(
+    "<html><body><div id='box'><b>in</b></div><b>out</b></body></html>",
+  );
+  const world = vm.createContext({
+    document,
+    window,
+    Node: window.Node,
+    NodeFilter: window.NodeFilter,
+  });
+  assert.deepEqual(plain(vm.runInContext(expression, world)), ["in"]);
+});
+
+test("a node inside a same-process child frame resolves into that frame's isolated world", async () => {
+  const { resolveNodeIsolated } = await import("../dist/cdp/isolated-world.js");
+  forgetIsolatedWorld(300);
+  reset((method, params) => {
+    if (method === "Page.getFrameTree")
+      return { frameTree: { frame: { id: "top" }, childFrames: [{ frame: { id: "child" } }] } };
+    if (method === "Page.createIsolatedWorld")
+      return { executionContextId: params.frameId === "top" ? 11 : 22 };
+    // Chrome hands the child frame's node to the top world too, bound to the wrong document.
+    if (method === "DOM.resolveNode")
+      return { object: { objectId: params.executionContextId === 22 ? "in-child" : "in-top" } };
+    if (method === "Runtime.callFunctionOn")
+      return { result: { value: params.objectId === "in-child" } };
+    return {};
+  });
+  const node = await resolveNodeIsolated({ tabId: 300 }, { backendNodeId: 7 });
+  assert.equal(node.object.objectId, "in-child");
+  assert.ok(
+    calls.some(
+      (call) => call.method === "Runtime.releaseObject" && call.params.objectId === "in-top",
+    ),
+  );
+  // A node of the top document stays in the top world: one resolve, one check.
+  forgetIsolatedWorld(300);
+  reset((method, params) => {
+    if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "top" } } };
+    if (method === "Page.createIsolatedWorld") return { executionContextId: 11 };
+    if (method === "DOM.resolveNode") return { object: { objectId: "top-node" } };
+    if (method === "Runtime.callFunctionOn") return { result: { value: true } };
+    void params;
+    return {};
+  });
+  const own = await resolveNodeIsolated({ tabId: 300 }, { backendNodeId: 8 });
+  assert.equal(own.object.objectId, "top-node");
+  assert.equal(calls.filter((call) => call.method === "DOM.resolveNode").length, 1);
+  const resolves = calls.filter((call) => call.method === "DOM.resolveNode");
+  assert.ok(resolves.every((call) => call.params.executionContextId !== undefined));
+  const worlds = calls.filter((call) => call.method === "Page.createIsolatedWorld");
+  assert.ok(worlds.every((call) => call.params.worldName === ISOLATED_WORLD_NAME));
+  forgetIsolatedWorld(300);
+});
