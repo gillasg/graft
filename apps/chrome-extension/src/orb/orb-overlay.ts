@@ -10,8 +10,9 @@ import {
   CURSOR_COMMAND_EVENT,
   CURSOR_STATE_EVENT,
   cursorBus,
+  setOverlayOwnsPill,
 } from "@browserkit/engine/cursor-bus";
-import { UNIFIED_OVERLAY_ATTR, pillDodge } from "@browserkit/engine/cursor-mark";
+import { UNIFIED_OVERLAY_ATTR, pillBeside } from "@browserkit/engine/cursor-mark";
 import type { OrbBox, OrbCursorStep } from "./orb-run.js";
 import type { OrbLayout } from "./orb-messages.js";
 import { OVERLAY_STYLE } from "./orb-overlay-style.js";
@@ -31,7 +32,16 @@ import {
 
 const DEFAULT_PANEL = { width: 400, height: 96 };
 /** Pointer summon: 400px to compose, 440px for an answer. Keyboard summon: 480px, centred. */
-export const BOX_WIDTH = { compose: 400, answer: 440, keyboard: 480, teach: 340 } as const;
+export const BOX_WIDTH = {
+  compose: 400,
+  answer: 440,
+  /** An answer with a 4–5 column table: room for it, never wider than the viewport allows. */
+  wide: 560,
+  keyboard: 480,
+  teach: 340,
+} as const;
+/** The working line hugs its words, from this narrow up to the compose width. */
+const WORKING_MIN = 120;
 /** The box keeps this far inside the viewport, and opens this far from the pointer: close enough
  * that the stemless arrow and its box read as one companion. */
 const EDGE = 16;
@@ -41,6 +51,7 @@ const POINTER_GAP = 6;
 export const FRAME_PAD = 12;
 const DRAG_SLOP = 4;
 const HIT_SIZE = 32;
+const PILL_HEIGHT = 34;
 const RESULT_MS = 6000;
 
 interface Point {
@@ -121,6 +132,7 @@ export class OrbOverlay {
   private summonKey = "";
   private arming = false;
   private releasePending = false;
+  private recording = false;
 
   constructor(
     readonly tabId: number,
@@ -192,7 +204,7 @@ export class OrbOverlay {
     else if (message.kind === "graft.orb.panel") {
       this.layout = message.layout ?? "compose";
       this.panel = {
-        width: boxWidth(this.layout, this.keyboard),
+        width: boxWidth(this.layout, this.keyboard, message.width - FRAME_PAD * 2),
         // The reported height includes the frame's padding; the panel is the box itself.
         height: clampSize(message.height - FRAME_PAD * 2, 32, innerHeight - EDGE * 2),
       };
@@ -201,8 +213,10 @@ export class OrbOverlay {
 
   /** A recording hides the pill and the box. The shared glyph follows the engine's own rule. */
   setRecording(on: boolean): void {
+    this.recording = on;
     this.host.style.display = on ? "none" : "";
     if (!on) this.ensureCursor();
+    this.updatePill();
     this.wake();
   }
 
@@ -220,6 +234,11 @@ export class OrbOverlay {
     this.pillLabel.title = this.label;
     // One layout read when the label changes, instead of one on every animation frame.
     this.pillWidth = this.pill.hidden ? 0 : this.pill.offsetWidth;
+    // The one working pill beside the cursor: this layer's (or its open box) while it shows a
+    // run still going; the page painter's own pill otherwise. Never both, never neither. A
+    // finished line fading at home never hides the pill of a run driving this tab from elsewhere.
+    setOverlayOwnsPill(!this.recording && this.running && (show || this.open));
+    this.wake();
   }
 
   private holdPillLayout(): void {
@@ -251,6 +270,7 @@ export class OrbOverlay {
     document.removeEventListener("visibilitychange", this.onVisibility);
     this.stopWatching();
     this.host.remove();
+    setOverlayOwnsPill(false);
     if (!cursorPresent) return;
     if (this.acting)
       cursorBus().dispatchEvent(
@@ -489,8 +509,12 @@ export class OrbOverlay {
   /** Beside the pointer, keyboard-centred, or Teach's bottom-centre pill: see `framePlace`. */
   private placeFrame(at: Point): void {
     if (!this.open) return; // the closed box is visibility:hidden; don't lay it out every frame
-    // Width follows the current summon (a pointer summon after a keyboard one is narrower again).
-    const width = boxWidth(this.layout, this.keyboard);
+    // Width follows the current summon (a pointer summon after a keyboard one is narrower again);
+    // the working line hugs its words. Never wider than the viewport leaves room for.
+    const width = Math.min(
+      this.layout === "working" ? this.panel.width : boxWidth(this.layout, this.keyboard),
+      Math.max(WORKING_MIN, innerWidth - EDGE * 2),
+    );
     const { height } = this.panel;
     const place = framePlace({
       at,
@@ -524,16 +548,14 @@ export class OrbOverlay {
 
   private placePill(x: number, y: number): void {
     if (this.pill.hidden) return;
-    const width = this.pillWidth;
-    // While the agent drives, the pill waits at home instead of riding on the cursor, and steps
-    // to the far corner when the cursor heads within reach of it.
-    const anchor = this.acting ? this.home() : { x, y };
-    const left = anchor.x + 24 + width > innerWidth - 8 ? anchor.x - 8 - width : anchor.x + 24;
-    const top = anchor.y + 16;
-    const place = this.acting
-      ? dockedPill({ x: left, y: top, w: width, h: 34 }, cursorPoint)
-      : null;
-    this.pill.style.transform = `translate(${place?.x ?? left}px, ${place?.y ?? top}px)`;
+    // The pill and the cursor are one unit: it rides beside the cursor's tip wherever the agent
+    // moves it (and at home when summoned), flipped and clamped inside the viewport.
+    const place = pillBeside(
+      { x, y },
+      { w: this.pillWidth, h: PILL_HEIGHT },
+      { w: innerWidth, h: innerHeight },
+    );
+    this.pill.style.transform = `translate(${place.x}px, ${place.y}px)`;
   }
 
   private readonly onCaption = (event: Event): void => {
@@ -615,8 +637,16 @@ function send(kind: string): void {
   if (chrome.runtime?.id) void chrome.runtime.sendMessage({ kind }).catch(() => undefined);
 }
 
-export function boxWidth(layout: OrbLayout, keyboard: boolean): number {
+/** `measured`: the working line's own width (it hugs its words), between 120 and the compose width. */
+export function boxWidth(layout: OrbLayout, keyboard: boolean, measured?: number): number {
   if (layout === "teach") return BOX_WIDTH.teach;
+  if (layout === "working")
+    return clampSize(
+      Math.ceil(measured && Number.isFinite(measured) ? measured : BOX_WIDTH.compose),
+      WORKING_MIN,
+      keyboard ? BOX_WIDTH.keyboard : BOX_WIDTH.compose,
+    );
+  if (layout === "wide") return BOX_WIDTH.wide;
   if (keyboard) return BOX_WIDTH.keyboard;
   return layout === "answer" ? BOX_WIDTH.answer : BOX_WIDTH.compose;
 }
@@ -661,19 +691,4 @@ export function framePlace(input: {
 
 function clampSize(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
-}
-
-/** Where the working pill moves when `target` comes within 48px of it; null when it is clear. */
-export function dockedPill(
-  pill: { x: number; y: number; w: number; h: number },
-  target: Point | undefined,
-  view: { w: number; h: number } = { w: innerWidth, h: innerHeight },
-): Point | null {
-  if (!target) return null;
-  const corner = pillDodge(pill, target, view);
-  if (!corner) return null;
-  return {
-    x: corner.endsWith("left") ? 16 : view.w - 16 - pill.w,
-    y: corner.startsWith("top") ? 16 : view.h - 16 - pill.h,
-  };
 }

@@ -158,10 +158,24 @@ test("short answers and small tables show in place; long, headed or coded ones d
   const table = "| Item | Price |\n|---|---|\n| A | 10 |\n| B | 20 |\nTwo found.";
   assert.equal(ux.answerFits(table), true);
   const wide = "| a | b | c | d |\n|---|---|---|---|\n| 1 | 2 | 3 | 4 |";
-  assert.equal(ux.answerFits(wide), false);
+  assert.equal(ux.answerFits(wide), true, "a 4-column table shows in place, in the wide box");
+  const six = "| a | b | c | d | e | f |\n|---|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 | 6 |";
+  assert.equal(ux.answerFits(six), false);
   const html = renderToStaticMarkup(createElement(ux.AnswerInPlace, { text: table }));
   assert.match(html, /<table class="isl-table">/);
   assert.match(html, /data-numeric="true">10</);
+});
+
+test("wide answer tables scroll sideways in their own strip and widen the box", () => {
+  const five =
+    "| Store | Model | Price | Stock | Delivery |\n|---|---|---|---|---|\n| Amazon.in | X1 | ₹49,999 | Yes | Tomorrow |";
+  assert.equal(ux.answerWide(five), true);
+  assert.equal(ux.answerWide("| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |"), false);
+  assert.equal(ux.answerWide("no table here"), false);
+  const html = renderToStaticMarkup(createElement(ux.AnswerInPlace, { text: five }));
+  // The table sits inside a scroll strip, so no column is ever cut off at the box's edge.
+  assert.match(html, /<div class="isl-table-wrap"[^>]*><table class="isl-table">/);
+  assert.equal((html.match(/<th>/g) ?? []).length, 5);
 });
 
 test("the / palette is exactly three verbs, with Open in panel as its footer", () => {

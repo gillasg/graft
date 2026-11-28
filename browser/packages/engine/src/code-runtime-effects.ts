@@ -28,6 +28,7 @@ import { recordingCall } from "./native-browser-recording.js";
 import { takesCall } from "./native-browser-takes.js";
 import { settingsCall } from "./native-browser-settings.js";
 import { closeTabCall } from "./code-tab-close.js";
+import { bringTabToFront } from "./code-tab-front.js";
 import { rulesCall } from "./native-browser-rules.js";
 import { permissionCall } from "./native-browser-permissions.js";
 import { googleCall } from "./native-browser-google.js";
@@ -295,6 +296,11 @@ function browserEffects(host: EffectHost): Effect<Cell>[] {
       name: "tab.close",
       match: named("tabs", "close"),
       run: (cell, value) => closeTabCall(cell.run.chatId, value),
+    },
+    {
+      name: "tab.front",
+      match: named("tabs", "front"),
+      run: (_, value) => bringTabToFront(value),
     },
     {
       name: "browser.settings",

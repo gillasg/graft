@@ -259,7 +259,8 @@ export {
 } from "./pack.js";
 export { diffModels, formatDiff, schemaChanges } from "./diff.js";
 export * from "./registry.js";
-export { rebuild, importCaptures, saveRecording, loadFlows } from "./workflow.js";
+export { rebuild, importCaptures, saveRecording, loadFlows, FLOW_LIMITS } from "./workflow.js";
+export type { FlowLimits } from "./workflow.js";
 export { RecordingSession, PassiveRecorder, type Recording, type RecordOptions } from "./record.js";
 export { checkHealth, repair, readHealth, type HealthReport, type HealthResult } from "./health.js";
 export { detectChallenge, type Challenge } from "./challenge.js";

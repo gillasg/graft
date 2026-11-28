@@ -123,6 +123,53 @@ test("health probes replay samples and catch drift", async (t) => {
   assert.match(events, /"type":"health"/);
 });
 
+test("loading flows reads the newest that fit the byte and count caps, never a bloated folder", async (t) => {
+  await tempHome(t);
+  const har = (url) => ({
+    log: {
+      entries: [
+        {
+          startedDateTime: "2026-11-20T00:00:00.000Z",
+          time: 1,
+          request: { method: "GET", url, headers: [], queryString: [] },
+          response: {
+            status: 200,
+            headers: [{ name: "content-type", value: "application/json" }],
+            content: { mimeType: "application/json", text: "{}" },
+          },
+        },
+      ],
+    },
+  });
+  await saveFlow(
+    "big.test",
+    { name: "old", recordedAt: "2026-11-01T00:00:00Z" },
+    har("https://big.test/api/old"),
+  );
+  await saveFlow(
+    "big.test",
+    { name: "new", recordedAt: "2026-11-02T00:00:00Z" },
+    har("https://big.test/api/new"),
+  );
+  await saveFlow(
+    "big.test",
+    { name: "huge", recordedAt: "2026-11-03T00:00:00Z" },
+    { log: { entries: [], pad: "x".repeat(4096) } },
+  );
+  const all = await loadFlows("big.test");
+  assert.equal(all.exchanges.length, 2);
+  assert.equal(all.skipped, undefined);
+  const capped = await loadFlows("big.test", { maxFileBytes: 2048, maxFlows: 1 });
+  assert.deepEqual(
+    capped.exchanges.map((exchange) => exchange.url),
+    ["https://big.test/api/new"],
+  );
+  assert.deepEqual(capped.skipped, ["huge", "old"]);
+  const tight = await loadFlows("big.test", { maxTotalBytes: 1 });
+  assert.equal(tight.exchanges.length, 0);
+  assert.equal(tight.skipped.length, 3);
+});
+
 test("coverage suggests flows that widen the API", async (t) => {
   const { name } = await mapped(t);
   const model = await loadModel(name);

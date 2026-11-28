@@ -76,6 +76,24 @@ export function idleCodeCell<T>(code: string, onCall: T): IdleCodeCell<T> {
 
 const TICK_MS = 5 * 60 * 1000;
 
+/**
+ * A site recorded from this machine itself (`127.0.0.1`, `127.0.0.1:3773`, its folder name
+ * `127.0.0.1_3773`, `localhost_3000`, `[::1]:8080`). These are test servers: their flow folders
+ * can grow to gigabytes and there is nothing to keep healthy, so the idle walk never visits them.
+ */
+export function isLoopbackSite(site: string): boolean {
+  const host = site
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z]+:\/\//, "")
+    .replace(/\/.*$/, "")
+    .replace(/^\[([^\]]+)\](?:[:_]\d+)?$/, "$1")
+    .replace(/(?<!:)[:_]\d+$/, "");
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  if (host === "::1" || host === "0:0:0:0:0:0:0:1") return true;
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+}
+
 function report(error: unknown): void {
   process.stderr.write(
     `[ability-idle] ${error instanceof Error ? error.message : String(error)}\n`,
@@ -127,6 +145,7 @@ export class AbilityIdleWorker {
       const sites = await listSites().catch(() => [] as { site: string }[]);
       for (const { site } of sites) {
         if (!this.scheduler.canStart()) break;
+        if (isLoopbackSite(site)) continue;
         if (this.scheduler.claimSite(site)) await this.walkSite(site);
       }
     } finally {

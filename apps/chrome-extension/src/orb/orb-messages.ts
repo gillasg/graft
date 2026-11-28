@@ -32,8 +32,11 @@ export type OrbToContent =
   /** The target chip: dropped (× or Backspace), or hovered (outline the element again). */
   | { kind: "graft.orb.target"; action: "drop" | "hover" | "unhover" };
 
-/** How the box sits: beside the pointer (400, answer 440), keyboard-centred (480), or Teach's pill. */
-export type OrbLayout = "compose" | "answer" | "teach";
+/**
+ * How the box sits: beside the pointer (400, answer 440, an answer with a wide table 560),
+ * keyboard-centred (480), Teach's pill, or the working line, which hugs its own words.
+ */
+export type OrbLayout = "compose" | "answer" | "wide" | "working" | "teach";
 
 /** orb.html → content script: what the last summon pointed at (asked once the box has loaded). */
 export const ORB_SUMMON_INFO = "graft.orb.summon-info";
@@ -46,6 +49,39 @@ export interface OrbToggle {
   open: boolean;
   /** Summoned from the keyboard shortcut: the box opens centred, Spotlight-style, at 480px. */
   keyboard?: boolean;
+  /**
+   * The run going on in this tab, as its box last showed it: a page that loaded or reloaded
+   * mid-run paints the cursor's working pill at once instead of waiting for orb.html to reconnect.
+   */
+  visual?: OrbRunVisual;
+}
+
+/** A run's pill state, kept per tab in session storage by orb.html. */
+export interface OrbRunVisual {
+  state: OrbVisualState;
+  label: string;
+  at: number;
+}
+
+/** Session storage: the pill state of the run in a tab (`graft-orb-visual:<tabId>`). */
+export function runVisualKey(tabId: number): string {
+  return "graft-orb-visual:" + tabId;
+}
+
+/** The states in which a run is still going and its pill must show. */
+const RUNNING_STATES: ReadonlySet<string> = new Set(["thinking", "working", "needs", "paused"]);
+
+/** A run older than this with no new state is treated as gone (its box was closed mid-run). */
+export const RUN_VISUAL_MAX_AGE_MS = 30 * 60 * 1000;
+
+/** The stored pill state when it is a run still going; undefined for anything else. */
+export function liveRunVisual(value: unknown, now = Date.now()): OrbRunVisual | undefined {
+  const visual = value as Partial<OrbRunVisual> | null | undefined;
+  if (!visual || typeof visual !== "object") return undefined;
+  if (typeof visual.state !== "string" || !RUNNING_STATES.has(visual.state)) return undefined;
+  if (typeof visual.label !== "string" || typeof visual.at !== "number") return undefined;
+  if (now - visual.at > RUN_VISUAL_MAX_AGE_MS) return undefined;
+  return { state: visual.state as OrbVisualState, label: visual.label, at: visual.at };
 }
 
 /** Service worker → every content script: the orb was dismissed (the shortcut, or a move). */

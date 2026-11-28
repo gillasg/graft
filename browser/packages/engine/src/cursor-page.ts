@@ -3,12 +3,16 @@
 import {
   CURSOR_MARK,
   CURSOR_TOKEN_CSS,
-  UNIFIED_OVERLAY_ATTR,
   glideDuration,
   glidePoint,
-  pillDodge,
+  pillBeside,
 } from "./cursor-mark.js";
-import { CURSOR_CAPTION_EVENT, CURSOR_COMMAND_EVENT, CURSOR_STATE_EVENT } from "./cursor-bus.js";
+import {
+  CURSOR_CAPTION_EVENT,
+  CURSOR_COMMAND_EVENT,
+  CURSOR_PILL_OWNER_EVENT,
+  CURSOR_STATE_EVENT,
+} from "./cursor-bus.js";
 
 /** What the painter is showing right now. Nothing shown means the host leaves the page. */
 export interface CursorPaint {
@@ -54,7 +58,8 @@ const PAGE_STYLE = [
   "i{position:absolute;left:-16px;top:-16px;width:32px;height:32px;border-radius:var(--graft-r-half);",
   "border:2px solid var(--graft-island-ripple);background:var(--graft-island-ripple-fill);transform:scale(0);opacity:0}",
   "i.on{animation:r 520ms cubic-bezier(.2,.7,.2,1)}@keyframes r{0%{transform:scale(.25);opacity:1}100%{transform:scale(1.6);opacity:0}}",
-  ".p{position:absolute;left:18px;top:20px;display:flex;align-items:center;gap:8px;max-width:360px;",
+  // The pill hugs its words: no dead space after a short "Working", ellipsis past 360px.
+  ".p{position:absolute;left:18px;top:20px;display:flex;align-items:center;gap:8px;width:max-content;min-width:0;max-width:360px;box-sizing:border-box;",
   "padding:5px 5px 5px 12px;border-radius:var(--graft-r-full);background:var(--graft-island-bg);-webkit-backdrop-filter:blur(18px) saturate(1.2);backdrop-filter:blur(18px) saturate(1.2);",
   "color:var(--graft-island-ink);font:500 var(--graft-fs-md)/17px -apple-system,BlinkMacSystemFont,system-ui,Segoe UI,sans-serif;",
   "white-space:nowrap;box-shadow:var(--graft-island-elev);opacity:0;transform:translateY(-3px);",
@@ -79,17 +84,18 @@ const PAGE_STYLE = [
   "border-radius:var(--graft-r-8);background:var(--graft-island-keys);color:var(--graft-island-ink);box-shadow:var(--graft-island-elev);",
   "font:500 var(--graft-fs-xs)/14px -apple-system,BlinkMacSystemFont,system-ui,Segoe UI,sans-serif;opacity:0;transition:opacity .18s ease,transform .18s ease;pointer-events:none}",
   ".k.on{opacity:1;transform:translateX(-50%)}",
-  // One pill on the page: when the extension's overlay is mounted it owns the working pill, and
+  // One pill on the page: while the extension's overlay shows the working pill it owns it, and
   // this painter hands it the caption instead of showing a second one.
   ".orb .p{display:none!important}",
-  ".p.dock{transition:left .28s ease,top .28s ease,opacity 160ms ease}",
 ].join("");
 
 const PAGE_BODY = `
   var styleText = ${JSON.stringify(PAGE_STYLE)};
   var STATE_EVENT = ${JSON.stringify(CURSOR_STATE_EVENT)};
   var CAPTION_EVENT = ${JSON.stringify(CURSOR_CAPTION_EVENT)};
-  var ORB_SELECTOR = ${JSON.stringify("[" + UNIFIED_OVERLAY_ATTR + '="true"]')};
+  var OWNER_EVENT = ${JSON.stringify(CURSOR_PILL_OWNER_EVENT)};
+  /** While the agent drives, the pill never goes: it falls back to this between captions. */
+  var WORKING = "Working";
   var COMMAND_EVENT = ${JSON.stringify(CURSOR_COMMAND_EVENT)};
   // The bus lives in the world the painter runs in (the extension's isolated world on web pages),
   // so a page script can neither hear the cursor nor send it commands.
@@ -106,12 +112,13 @@ const PAGE_BODY = `
   // No id, class or data-* attribute on the host: a page script has no selector for the cursor,
   // and the closed shadow root hides everything inside it. The painter finds its own host by a
   // non-enumerable expando instead (invisible to other worlds, and unfathomable without a host).
-  var host;
+  var host, created = false;
   var kids = (document.documentElement || document.body).children;
   for (var hi = 0; hi < kids.length; hi++) {
     if (kids[hi].__cursorSurface) { host = kids[hi]; break; }
   }
   if (!host) {
+    created = true;
     host = document.createElement("div");
     Object.defineProperty(host, "__cursorSurface", { value: true });
     host.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none;contain:strict";
@@ -160,7 +167,7 @@ const PAGE_BODY = `
     state.place = function () {
       var x = state.pageX - scrollX, y = state.pageY - scrollY;
       state.cursor.style.transform = "translate(" + x + "px," + y + "px)";
-      dockPill(state, x, y);
+      besidePill(state, x, y);
       state.point = { x: Math.round(x), y: Math.round(y) };
       state.publish();
     };
@@ -201,6 +208,7 @@ const PAGE_BODY = `
         clearTimeout(state.hide); clearTimeout(state.keysHide); clearInterval(state.type);
         bus.dispatchEvent(new CustomEvent(STATE_EVENT, { detail: { present: false } }));
         bus.removeEventListener(COMMAND_EVENT, state.onCommand);
+        bus.removeEventListener(OWNER_EVENT, state.onOwner);
         host.remove();
       }, 1200);
     };
@@ -209,7 +217,7 @@ const PAGE_BODY = `
     state.restSoon();
     state.pill.addEventListener("mouseenter", function () { clearTimeout(state.hide); state.publish(); });
     state.pill.addEventListener("mouseleave", function () {
-      if (!state.wrap.classList.contains("needs")) state.hide = setTimeout(function () { state.pill.classList.remove("on"); state.publish(); }, 2500);
+      if (!state.wrap.classList.contains("needs")) state.hide = setTimeout(function () { settlePill(state); }, 2500);
     });
     addEventListener("scroll", state.place, { passive: true, capture: true });
     state.onCommand = function (event) {
@@ -219,13 +227,29 @@ const PAGE_BODY = `
       applySummon(state, data);
     };
     bus.addEventListener(COMMAND_EVENT, state.onCommand);
+    // The overlay took or handed back the pill: show this one exactly when it does not.
+    state.onOwner = function () {
+      state.orb = bus.overlayOwnsPill === true;
+      state.wrap.classList.toggle("orb", state.orb);
+      if (state.orb && state.pill.classList.contains("on") && state.text.textContent)
+        bus.dispatchEvent(new CustomEvent(CAPTION_EVENT, { detail: { text: state.text.textContent, needs: false } }));
+      holdPill(state);
+    };
+    bus.addEventListener(OWNER_EVENT, state.onOwner);
     (document.documentElement || document.body).append(host);
     state.place();
   }
   var s = host.__s;
-  s.orb = Boolean(document.querySelector(ORB_SELECTOR));
+  s.orb = bus.overlayOwnsPill === true;
   s.wrap.classList.toggle("orb", s.orb);
-  if (typeof update.x === "number" && typeof update.y === "number") aimDodge(s, update);
+  // The tab the agent drives loaded a new document: the cursor and its pill come straight back at
+  // the agent's last point instead of waiting for its next step. A summoned cursor is taken over.
+  if (update.resume && update.start && (created || !s.agent)) {
+    cancelAnimationFrame(s.frame);
+    s.pageX = update.start.x + scrollX; s.pageY = update.start.y + scrollY;
+    s.cursorShown = true; s.cursor.style.opacity = "1"; s.agent = true;
+    s.place();
+  }
   if (update.glowColor && update.glowColor !== s.glowColor) {
     s.glowColor = update.glowColor;
     // Dynamic Ink: the edge glow and the pill stay neutral bone on obsidian whatever the site's
@@ -281,6 +305,7 @@ const PAGE_BODY = `
     if (update.from) trail(s, update.from.x, update.from.y, update.x, update.y);
   } else if (update.press) press(s);
   if (update.release) rest(s, hostFor(s));
+  else holdPill(s);
   // The waiting state reads "Waiting on you: <msg> · 2m 10s", ticking from the engine's startedAt.
   if (update.needs !== undefined || update.needsStartedAt !== undefined) {
     clearInterval(s.needsTick);
@@ -357,10 +382,41 @@ const PAGE_BODY = `
       state.type = setInterval(function () {
         shown += Math.max(1, Math.ceil((text.length - prefix) / 12));
         state.text.textContent = text.slice(0, prefix + shown);
-        if (prefix + shown >= text.length) clearInterval(state.type);
+        if (prefix + shown >= text.length) { clearInterval(state.type); measurePill(state); state.place(); }
       }, 22);
     } else state.text.textContent = text;
-    if (!next.needs) state.hide = setTimeout(function () { state.pill.classList.remove("on"); state.publish(); }, next.transient ? 2000 : 6000);
+    measurePill(state);
+    state.place();
+    if (!next.needs) state.hide = setTimeout(function () { settlePill(state); }, next.transient ? 2000 : 6000);
+  }
+  // A caption has had its moment. With the agent still driving, the pill stays beside the cursor
+  // and says it is working; only a cursor the agent let go loses its pill.
+  function settlePill(state) {
+    if (state.agent && !state.wrap.classList.contains("needs")) {
+      clearInterval(state.type);
+      state.text.textContent = WORKING;
+      measurePill(state);
+      state.place();
+      return;
+    }
+    state.pill.classList.remove("on");
+    state.publish();
+  }
+  // Never a lone agent cursor: while the agent drives, its pill is up (the overlay's when that
+  // owns it, this one otherwise).
+  function holdPill(state) {
+    if (!state.agent || !state.cursorShown || state.wrap.classList.contains("needs")) return;
+    if (state.pill.classList.contains("on")) return;
+    if (!state.text.textContent) state.text.textContent = WORKING;
+    state.pill.classList.add("on");
+    measurePill(state);
+    state.place();
+  }
+  // One layout read per caption, not one per animation frame.
+  function measurePill(state) {
+    var box = state.pill.getBoundingClientRect();
+    state.pillW = Math.max(box.width, 80);
+    state.pillH = Math.max(box.height, 28);
   }
   function applySummon(state, data) {
     if (!state || !data || typeof data.x !== "number" || typeof data.y !== "number") return;
@@ -373,24 +429,12 @@ const PAGE_BODY = `
     if (data.place) { cancelAnimationFrame(state.frame); state.pageX = destX; state.pageY = destY; state.place(); }
     else glideTo(state, destX, destY, false);
   }
-  // The pill rides beside the cursor. When the next target would sit under it (or within 48px),
-  // it docks in the viewport corner farthest from that target before the click lands.
-  function aimDodge(state, next) {
-    var box = next.spotlight ? { x: next.spotlight.x, y: next.spotlight.y, w: next.spotlight.width, h: next.spotlight.height } : { x: next.x, y: next.y };
-    var size = state.pill.getBoundingClientRect();
-    var pill = { x: next.x + 18, y: next.y + 20, w: Math.max(size.width, 120), h: Math.max(size.height, 28) };
-    state.dock = pillDodge(pill, box, { w: innerWidth, h: innerHeight });
-  }
-  function dockPill(state, x, y) {
-    var corner = state.dock || "";
-    state.pill.classList.toggle("dock", Boolean(corner));
-    if (!corner) { state.pill.style.left = ""; state.pill.style.top = ""; return; }
-    var size = state.pill.getBoundingClientRect();
-    var w = Math.max(size.width, 120), h = Math.max(size.height, 28);
-    var cx = corner.indexOf("left") >= 0 ? 16 : innerWidth - 16 - w;
-    var cy = corner.indexOf("top") >= 0 ? 16 : innerHeight - 16 - h;
-    state.pill.style.left = (cx - x) + "px";
-    state.pill.style.top = (cy - y) + "px";
+  // The pill rides beside the cursor's tip as one unit, flipped and clamped to stay on screen.
+  function besidePill(state, x, y) {
+    if (!state.pill.classList.contains("on")) return;
+    var at = pillBeside({ x: x, y: y }, { w: state.pillW || 160, h: state.pillH || 28 }, { w: innerWidth, h: innerHeight });
+    state.pill.style.left = (at.x - x) + "px";
+    state.pill.style.top = (at.y - y) + "px";
   }
   function hostFor(state) {
     var kids = (document.documentElement || document.body).children;
@@ -399,7 +443,6 @@ const PAGE_BODY = `
   }
   function rest(state, node) {
     state.agent = false;
-    state.dock = "";
     state.summoned = false;
     state.wrap.classList.remove("needs");
     state.wrap.removeAttribute("data-needs-kind");
@@ -424,7 +467,7 @@ export function cursorFunctionSource(): string {
     "\n" +
     cursorVisible.toString() +
     "\n" +
-    pillDodge.toString() +
+    pillBeside.toString() +
     "\n" +
     PAGE_BODY +
     "\n}"

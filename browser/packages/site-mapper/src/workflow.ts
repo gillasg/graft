@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { loadCapture, mergeCaptures, parseCapture } from "./load/index.js";
 import { buildSiteModel, type Stage } from "./pipeline.js";
@@ -43,15 +43,56 @@ function mergeStorage(storages: (FlowMeta["storage"] | undefined)[]): StorageSna
   return merged.localStorage || merged.sessionStorage ? merged : undefined;
 }
 
+/**
+ * The most flow capture bytes and flows read for one site at once. A site folder that grew huge
+ * (a local test server recorded for hours) must never parse gigabytes of HAR into the heap and
+ * stall the event loop; the newest flows that fit are read and the rest are skipped.
+ */
+export const FLOW_LIMITS = {
+  maxFileBytes: 48 * 1024 * 1024,
+  maxTotalBytes: 128 * 1024 * 1024,
+  maxFlows: 200,
+};
+
+export interface FlowLimits {
+  maxFileBytes?: number;
+  maxTotalBytes?: number;
+  maxFlows?: number;
+}
+
 export async function loadFlows(
   site: string,
-): Promise<{ exchanges: Exchange[]; storage?: StorageSnapshot }> {
-  const flows = await listFlows(site);
-  const captures = await Promise.all(
-    flows.map((flow) => loadCapture(flow.harPath, flow.meta.name)),
+  limits: FlowLimits = {},
+): Promise<{ exchanges: Exchange[]; storage?: StorageSnapshot; skipped?: string[] }> {
+  const { maxFileBytes, maxTotalBytes, maxFlows } = { ...FLOW_LIMITS, ...limits };
+  const flows = (await listFlows(site)).sort((a, b) =>
+    (b.meta.recordedAt ?? "").localeCompare(a.meta.recordedAt ?? ""),
   );
-  const storage = mergeStorage(flows.map((flow) => flow.meta.storage));
-  return { exchanges: mergeCaptures(captures), ...(storage ? { storage } : {}) };
+  const captures: Exchange[][] = [];
+  const kept: typeof flows = [];
+  const skipped: string[] = [];
+  let total = 0;
+  // One file at a time, newest first: peak memory stays one capture, and the loop yields between.
+  for (const flow of flows) {
+    const size = await stat(flow.harPath).then(
+      (info) => info.size,
+      () => -1,
+    );
+    if (size < 0) continue;
+    if (kept.length >= maxFlows || size > maxFileBytes || total + size > maxTotalBytes) {
+      skipped.push(flow.meta.name);
+      continue;
+    }
+    total += size;
+    captures.push(await loadCapture(flow.harPath, flow.meta.name));
+    kept.push(flow);
+  }
+  const storage = mergeStorage(kept.map((flow) => flow.meta.storage));
+  return {
+    exchanges: mergeCaptures(captures),
+    ...(storage ? { storage } : {}),
+    ...(skipped.length ? { skipped } : {}),
+  };
 }
 
 /** Rebuilds a site's API from all its flows and saves it (unless stopped at an early stage). */

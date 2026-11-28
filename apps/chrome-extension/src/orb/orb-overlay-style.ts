@@ -13,9 +13,10 @@ const LAYER_STYLE = `
 /* While a run drives the page or the box is open, the hit target is gone: no stray pointer. */
 :host([data-run]) .hit, :host([data-open]) .hit { display: none; }
 .hit:focus-visible { outline: 2px solid var(--graft-island-focus); outline-offset: -4px; }
+/* The pill hugs its words ("Working · 3s"): no dead space, ellipsis only past 360px. */
 .pill {
   position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 8px;
-  max-width: 360px; padding: 5px 5px 5px 12px; box-sizing: border-box;
+  width: max-content; min-width: 0; max-width: 360px; padding: 5px 5px 5px 12px; box-sizing: border-box;
   border-radius: 18px; pointer-events: none; white-space: nowrap;
   will-change: transform; transition: transform .28s ease, opacity .3s ease; font: 500 var(--graft-fs-md)/17px -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
   color: var(--graft-island-ink); background: var(--graft-island-bg);
@@ -26,7 +27,7 @@ const LAYER_STYLE = `
 .pill[hidden] { display: none; }
 .pill.fading { opacity: 0; }
 .pill .label {
-  all: unset; cursor: pointer; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+  all: unset; flex: 0 1 auto; cursor: pointer; overflow: hidden; text-overflow: ellipsis; min-width: 0;
 }
 .pill .spin {
   flex: none; display: inline-grid; grid-template-columns: 3px 3px; gap: 3px;

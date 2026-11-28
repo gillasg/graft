@@ -142,27 +142,25 @@ export function glidePoint(
 export const UNIFIED_OVERLAY_ATTR = "data-graft-overlay";
 
 /**
- * Where the working pill goes so it never sits on what the agent is about to click or type into.
- * `pill` is the pill's box, `target` the point or box being acted on, `view` the viewport (all in
- * viewport pixels). Returns the viewport corner farthest from the target when the pill comes
- * within `margin` pixels of it, or "" when the pill is already clear.
+ * Where the working pill goes: always beside the cursor's tip, so the cursor and its pill read as
+ * one thing wherever the agent moves. `at` is the tip, `size` the pill's box and `view` the
+ * viewport (all in viewport pixels). The pill sits down-right of the tip, flips to the left or
+ * above it when it would run off an edge, and is kept `edge` pixels inside the viewport. The tip
+ * itself (where a click lands) is never under the pill. Self-contained: the page painter inlines
+ * it by source.
  */
-export function pillDodge(
-  pill: { x: number; y: number; w: number; h: number },
-  target: { x: number; y: number; w?: number; h?: number },
+export function pillBeside(
+  at: { x: number; y: number },
+  size: { w: number; h: number },
   view: { w: number; h: number },
-  margin?: number,
-): string {
-  const gap = typeof margin === "number" ? margin : 48;
-  const tw = target.w || 0;
-  const th = target.h || 0;
-  const clear =
-    pill.x > target.x + tw + gap ||
-    pill.x + pill.w < target.x - gap ||
-    pill.y > target.y + th + gap ||
-    pill.y + pill.h < target.y - gap;
-  if (clear) return "";
-  const vertical = target.y + th / 2 < view.h / 2 ? "bottom" : "top";
-  const horizontal = target.x + tw / 2 < view.w / 2 ? "right" : "left";
-  return vertical + "-" + horizontal;
+  edge?: number,
+): { x: number; y: number } {
+  const inset = typeof edge === "number" ? edge : 8;
+  let x = at.x + 18;
+  let y = at.y + 20;
+  if (x + size.w > view.w - inset) x = at.x - 6 - size.w;
+  if (y + size.h > view.h - inset) y = at.y - 6 - size.h;
+  x = Math.max(inset, Math.min(view.w - inset - size.w, x));
+  y = Math.max(inset, Math.min(view.h - inset - size.h, y));
+  return { x: Math.round(x), y: Math.round(y) };
 }

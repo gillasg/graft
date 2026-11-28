@@ -5,7 +5,12 @@ import { join } from "node:path";
 import test from "node:test";
 import { openChatStore } from "@graft/store";
 import { readHealLog, saveAbility, siteDir } from "@browserkit/site-mapper";
-import { AbilityIdleWorker, abilityOperations, cellBridge } from "../dist/ability-idle-worker.js";
+import {
+  AbilityIdleWorker,
+  abilityOperations,
+  cellBridge,
+  isLoopbackSite,
+} from "../dist/ability-idle-worker.js";
 import { rung0Card, rung0Eligible, rung0Sites, tryRung0 } from "../dist/rung0-replay.js";
 import { ChatService, closeProjectServices } from "./chat-service-fixture.mjs";
 import { FakePiPort } from "./fake-pi-port.mjs";
@@ -285,6 +290,47 @@ test("idle worker: a read with stored cases is checked live through a host that 
     assert.deepEqual(relearned.operations, ["listOrders"]);
     assert.match(relearned.reason, /contract: live case failed/);
     assert.equal(notes[0].repairFailed, true);
+  });
+});
+
+test("idle worker: loopback test hosts are never walked, so a bloated local folder cannot stall it", async () => {
+  for (const site of [
+    "127.0.0.1",
+    "127.0.0.1:3773",
+    "127.0.0.1_3773",
+    "localhost",
+    "localhost_3000",
+    "localhost:8080",
+    "::1",
+    "[::1]:8080",
+    "127.0.0.2",
+  ])
+    assert.equal(isLoopbackSite(site), true, site);
+  for (const site of [
+    "shop.test",
+    "amazon.in",
+    "127.example.com",
+    "localhost.example.com",
+    "10.0.0.1",
+  ])
+    assert.equal(isLoopbackSite(site), false, site);
+  await withHome(async () => {
+    await mapSite("127.0.0.1:3773");
+    await mapSite("localhost");
+    await mapSite("shop.test");
+    for (const site of ["127.0.0.1:3773", "localhost", "shop.test"])
+      await saveAbility(ability({ site }), { check: false });
+    const checked = [];
+    const worker = new AbilityIdleWorker({
+      activity: idle,
+      perHour: 100,
+      check: async (item) => {
+        checked.push(item.site);
+        return { ok: true };
+      },
+    });
+    await worker.tick();
+    assert.deepEqual(checked, ["shop.test"]);
   });
 });
 

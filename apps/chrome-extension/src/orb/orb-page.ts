@@ -21,6 +21,8 @@ import {
   ORB_JUMP_TAB,
   ORB_RUN_TABS,
   ORB_TO_PANEL,
+  liveRunVisual,
+  runVisualKey,
   type OrbToContent,
   type OrbVerify,
   type OrbVisualState,
@@ -35,6 +37,7 @@ import {
   type OrbRun,
 } from "./orb-run.js";
 import { OrbSession } from "./orb-session.js";
+import { answerWide } from "./orb-answer.js";
 import { playSound } from "./orb-sounds.js";
 import { OrbBox, islandState, type OrbTab, type OrbViewModel } from "./orb-view.js";
 import { localOfferAction } from "../offer-actions.js";
@@ -138,7 +141,9 @@ async function boot(): Promise<void> {
   void countHint();
   listen();
   sendPrefs();
-  toContent({ kind: "graft.orb.visual", state: "listening", label: "Listening" });
+  // A run going on in this tab keeps its pill through the page load (the worker already painted
+  // it); only a tab with nothing running starts at Listening.
+  if (!(await keptRun())) visual("listening", "Listening");
   focusPrompt();
   watchChatRunState((state) => {
     model.running = state.running;
@@ -209,7 +214,8 @@ async function selectChat(chatId: string | undefined, store = true): Promise<voi
   if (store) remember(chatId);
   render();
   if (!chatId) {
-    toContent({ kind: "graft.orb.visual", state: "listening", label: "Listening" });
+    // Through visual(), so a later reload of this tab never brings back the old chat's run.
+    visual("listening", "Listening");
     focusPrompt();
   }
   try {
@@ -244,7 +250,7 @@ async function connectSession(): Promise<void> {
 }
 
 function listen(): void {
-  new ResizeObserver(() => reportSize()).observe(root);
+  sizeWatch.observe(root);
   // A click on the cursor focuses the frame without any message; typing must still land in the field.
   addEventListener("focus", () => {
     if (document.activeElement === document.body || !document.activeElement) focusPrompt();
@@ -504,6 +510,22 @@ function visual(state: OrbVisualState, label: string): void {
   if (key === lastVisual) return;
   lastVisual = key;
   toContent({ kind: "graft.orb.visual", state, label });
+  // Kept for the next page load in this tab: the worker hands it to the new page's cursor.
+  void chrome.storage.session
+    .set({ [runVisualKey(tabId)]: { state, label, at: Date.now() } })
+    .catch(() => undefined);
+}
+
+/** The run this tab's previous page was showing, when it is still going. */
+async function keptRun(): Promise<boolean> {
+  const key = runVisualKey(tabId);
+  const stored = (await chrome.storage.session.get(key).catch(() => ({}))) as Record<
+    string,
+    unknown
+  >;
+  const kept = liveRunVisual(stored[key]);
+  if (kept) lastVisual = kept.state + "|" + kept.label;
+  return kept !== undefined;
 }
 
 /**
@@ -661,17 +683,38 @@ function sendPrefs(): void {
   toContent({ kind: "graft.orb.prefs", reduceMotion });
 }
 
+/** The root, and the box inside it: the working line changes width without changing the root. */
+const sizeWatch = new ResizeObserver(() => reportSize());
+
 function reportSize(): void {
   const box = root.getBoundingClientRect();
   const state = islandState(model);
-  const wide = state === "answer" || state === "error";
-  const layout: OrbLayout = model.learning ? "teach" : wide ? "answer" : "compose";
+  const island = root.querySelector<HTMLElement>(".island");
+  if (island) sizeWatch.observe(island);
+  const layout: OrbLayout = model.learning
+    ? "teach"
+    : state === "working"
+      ? "working"
+      : state === "answer" || state === "error"
+        ? answerWide(model.line?.text ?? "")
+          ? "wide"
+          : "answer"
+        : "compose";
+  // The working line hugs its words: the frame is as wide as the box itself, plus its padding.
+  const pad = box.width - contentWidth(root);
+  const width =
+    layout === "working" && island ? island.getBoundingClientRect().width + pad : box.width;
   toContent({
     kind: "graft.orb.panel",
-    width: Math.ceil(box.width),
+    width: Math.ceil(width),
     height: Math.ceil(box.height),
     layout,
   });
+}
+
+function contentWidth(element: HTMLElement): number {
+  const style = getComputedStyle(element);
+  return element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
 }
 
 function toContent(message: OrbToContent): void {
