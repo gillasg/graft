@@ -537,7 +537,7 @@ var browser = Object.freeze({
     })(),
     // Reports what this page can tell about being driven. Diagnostic only: nothing is hidden.
     stealthCheck: async () => {
-      var probe = (await __step({op:"evaluate", target, expression:'(' + __stealthProbe.toString() + ')()'})).data.value;
+      var probe = (await __step({op:"evaluate", target, expression:__anonymous('(' + __stealthProbe.toString() + ')()')})).data.value;
       return (await __step({op:"stealth", target, probe: probe || {}})).data;
     },
     dialog: Object.freeze({
@@ -607,12 +607,17 @@ var browser = Object.freeze({
     click: async (element, options) => __clickResolved(target, await __resolveTarget(target, element), options),
     fill: async (element, value, options) => __fillResolved(target, await __resolveTarget(target, element), value, options),
     paste: (element, html, text = '') => __step({op:'paste',target,element:__wire(__element(target,element)),html:String(html),text:String(text || html.replace(/<[^>]+>/g, ' ')),observe:false}),
-    evaluate: async (fn, arg) => (__readNudge(fn), (await __step({op:'evaluate',target,expression:__expression(fn,arg)})).data.value),
+    // Runs in the page's own world, as written. {isolated: true} runs it against the same DOM in a
+    // separate world the page's scripts cannot see (no page globals there).
+    evaluate: async (fn, arg, options) => (__readNudge(fn), (await __step({op:'evaluate',target,expression:__expression(fn,arg),...(options && options.isolated ? {world:'isolated'} : {})})).data.value),
     control: async () => (await __step({op:'control', target, action:'status'})).data,
     waitForControl: async (options = {}) =>
       (await __step({op:'control', target, action:'wait', timeoutMs: Math.min(Number(options.timeoutMs ?? options.timeout ?? 30000) || 0, 120000)})).data,
     giveBack: async () => (await __step({op:'control', target, action:'giveback'})).data,
-    inspect: async (fn, arg) => (await __step({op:'evaluate',target,expression:__expression(fn,arg)},true)).data.value,
+    inspect: async (fn, arg) => (await __step({op:'evaluate',target,expression:__anonymous(__expression(fn,arg))},true)).data.value,
+    // Graft's own DOM reads: same as inspect, in an isolated world, so a page that wraps DOM
+    // methods to catch automation never sees them.
+    peek: async (fn, arg) => (await __step({op:'evaluate',target,expression:__expression(fn,arg),world:'isolated'},true)).data.value,
     // Functions the page exposes on window, with their arity: what a page script can be built on.
     functions: async () => browser.page(target).inspect(__pageFunctions),
     // Extra request headers for this tab (delegates to page.rules.headers).

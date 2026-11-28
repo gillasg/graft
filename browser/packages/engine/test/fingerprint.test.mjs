@@ -14,12 +14,18 @@ const { pageFingerprint } = await import("../dist/native-browser-navigation.js")
 
 test("a fingerprint that answers is the page's url, count and text length", async () => {
   calls.length = 0;
-  chrome.debugger.sendCommand = async (_debuggee, method) => {
+  const contexts = [];
+  chrome.debugger.sendCommand = async (_debuggee, method, params = {}) => {
     calls.push(method);
+    if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" } } };
+    if (method === "Page.createIsolatedWorld") return { executionContextId: 31 };
+    contexts.push(params.contextId);
     return { result: { value: "https://example.test/|4|12" } };
   };
   assert.equal(await pageFingerprint({ tabId: 1 }), "https://example.test/|4|12");
-  assert.deepEqual(calls, ["Runtime.evaluate"]);
+  // Read from an isolated world: a page that wraps getElementsByTagName never sees it.
+  assert.deepEqual(calls, ["Page.getFrameTree", "Page.createIsolatedWorld", "Runtime.evaluate"]);
+  assert.deepEqual(contexts, [31]);
 });
 
 test("a hung page returns an unknown fingerprint instead of stalling the step", async () => {

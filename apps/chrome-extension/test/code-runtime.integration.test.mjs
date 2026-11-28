@@ -199,7 +199,7 @@ test(
           const box = (await page.cdp('DOM.getBoxModel', { backendNodeId: Number(id) })).model.border;
           const rect = await page.evaluate(() => document.querySelector('button').getBoundingClientRect().top);
           const shot = await page.screenshot({ labels: true });
-          [Math.round(Math.min(box[1], box[3])) === Math.round(rect), shot.kind, await page.evaluate(() => !!document.getElementById('graft-labels'))]`);
+          [Math.round(Math.min(box[1], box[3])) === Math.round(rect), shot.kind, await page.evaluate(() => !!document.querySelector('[data-v-7f3a2c1e=labels]'))]`);
         assert.equal(result.error, undefined);
         assert.deepEqual(result.value, [true, "screenshot", false]);
       });
@@ -315,7 +315,7 @@ test(
             return [Symbol.keyFor(symbol) || String(symbol), typeof value === "object" ? JSON.stringify(value) : String(value)];
           }),
           inputs: [...document.querySelectorAll("input")].map((input) => input.value),
-          shadow: document.getElementById("graft-agent-ask")?.shadowRoot ? "open" : "closed",
+          shadow: document.querySelector('[data-v-7f3a2c1e="ask"]')?.shadowRoot ? "open" : "closed",
           text: document.body.innerText
         }))()`);
         assert.equal(
@@ -569,7 +569,7 @@ async function handoffPage(port, url) {
       const present = async () =>
         (
           await page("Runtime.evaluate", {
-            expression: `Boolean(document.getElementById("graft-agent-ask"))`,
+            expression: `Boolean(document.querySelector('[data-v-7f3a2c1e="ask"]'))`,
             returnByValue: true,
           })
         ).result?.result?.value === true;
@@ -628,7 +628,7 @@ async function askNodes(page) {
       const index = attributes.indexOf(name);
       return index >= 0 ? attributes[index + 1] : undefined;
     };
-    const here = inAsk || (pair("id") === "graft-agent-ask" && node.nodeName === "DIV");
+    const here = inAsk || (pair("data-v-7f3a2c1e") === "ask" && node.nodeName === "DIV");
     const classes = (pair("class") ?? "").split(/\s+/);
     if (here && node.nodeName === "INPUT") nodes.input = node;
     if (here && node.nodeName === "BUTTON" && classes.includes("done")) nodes.done = node;

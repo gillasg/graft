@@ -1,3 +1,4 @@
+import { evalIsolated } from "./cdp/isolated-world.js";
 import { send } from "./cdp/send.js";
 import { discoverFrames, evaluateFrame } from "./native-browser-frames.js";
 import { withBrowserDebugger } from "./native-browser-session.js";
@@ -34,9 +35,8 @@ const formFrames = new Map<number, FormFrame>();
 /** Runs an expression in the tab's top document. */
 export async function evaluate(tabId: number, expression: string): Promise<unknown> {
   const result = await withBrowserDebugger(tabId, (debuggee) =>
-    send(
+    evalIsolated(
       debuggee,
-      "Runtime.evaluate",
       { expression, returnByValue: true, silent: true },
       { label: "evaluate", ms: 5_000 },
     ),

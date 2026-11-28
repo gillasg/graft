@@ -139,6 +139,30 @@ ${readers.__readMetadata.toString()}
 // Runs in the page, so the metadata reader is passed in rather than referenced.
 ${readers.__readPageData.toString()}
 
+var __PAGE_GLOBALS_READ = ${JSON.stringify(readers.PAGE_GLOBALS_READ)};
+var __PAGE_GLOBAL_NAMES = /^(__NUXT__|__NUXT_DATA__|__APOLLO_STATE__|__INITIAL_STATE__|__PRELOADED_STATE__|__REDUX_STATE__|__INITIAL_DATA__|__DATA__|__STATE__|__remixContext|__staticRouterHydrationData|__next_f)$/;
+
+// The page's data, read from an isolated world (the DOM: __NEXT_DATA__, JSON-LD, JSON scripts,
+// metadata). Globals that live only in the page's own JS world are then read there, by one
+// anonymous expression, only when the page's inline scripts name them; the two are merged and
+// shaped here, in the sandbox.
+async function __pageData(base, options) {
+  var raw = await base.peek('(' + __readPageData.toString() + ')(' + __readMetadata.toString() + ', ' + JSON.stringify({...options, raw: true}) + ')');
+  return __shapePageData(base, raw, options);
+}
+async function __shapePageData(base, raw, options) {
+  if (!raw || raw.raw !== true) return raw;
+  var data = {...raw.data}, notes = [...(raw.notes || [])], partial = !!raw.partial;
+  var names = (raw.hint || []).filter((name) => __PAGE_GLOBAL_NAMES.test(String(name)));
+  var globals = names.length ? await base.inspect(__PAGE_GLOBALS_READ + '(' + JSON.stringify(names) + ')').catch(() => null) : null;
+  for (var [name, value] of Object.entries(globals || {})) {
+    if (name !== '__next_f') { data[name] = value; continue; }
+    data.nextFlight = String(value).slice(0, 1000000);
+    if (String(value).length > 1000000) { partial = true; notes.push('nextFlight cut at 1,000,000 characters'); }
+  }
+  return __readPageData(null, {...options, given: {data, partial, notes, urlParams: raw.urlParams || [], metadata: raw.metadata}});
+}
+
 // HTML to Markdown, in the page: headings, paragraphs, lists, links, emphasis, code, quotes,
 // images and tables. With mainOnly, navigation, headers, footers and asides are skipped. The
 // result says when it saw less than the page holds (a feed or replies outside the area, a cut).
@@ -189,12 +213,12 @@ function __extendPageData(target, base) {
     data: async (options = {}) => {
       if (typeof options === 'string') return __harvestRows(target, options);
       __noteRead(target);
-      return base.inspect('(' + __readPageData.toString() + ')(' + __readMetadata.toString() + ', ' + JSON.stringify(options) + ')');
+      return __pageData(base, options);
     },
-    metadata: () => base.inspect('(' + __readMetadata.toString() + ')()'),
+    metadata: () => base.peek('(' + __readMetadata.toString() + ')()'),
     markdown: async (options = {}) => {
       __noteRead(target);
-      var result = await inspect(__readMarkdown, options);
+      var result = await base.peek('(' + __readMarkdown.toString() + ')(' + JSON.stringify(options ?? {}) + ')');
       return result.partial
         ? result.markdown + '\\n\\n[PARTIAL: ' + (result.notes.join('; ') || 'read cut') + ']'
         : result.markdown;

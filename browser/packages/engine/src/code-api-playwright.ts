@@ -206,7 +206,10 @@ function __spec(element) {
 // assembled as source, not eval'd in the page, so strict Content-Security-Policy pages allow it.
 function __locatorRead(target, element, index, op, arg) {
   if (op && typeof op === 'object') throw Error('INVALID_INPUT: this read takes a function. An object is not page code.');
-  var expression = '(() => { var found = (' + __resolveInPage.toString() + ')(' + JSON.stringify(__spec(element)) + ');' +
+  // The resolver calls itself, so it is bound to a short neutral name with "var q = function q"
+  // (never stripped by __anonymous, which only renames a function at the start or an argument).
+  var resolver = __resolveInPage.toString().split('__resolveInPage').join('q');
+  var expression = '(() => { var q = ' + resolver + '; var found = q(' + JSON.stringify(__spec(element)) + ');' +
     (index === undefined ? '' : ' var index = ' + Number(index) + '; found = index < 0 ? found.slice(index).slice(0, 1) : found.slice(index, index + 1);') +
     ' return (' + op.toString() + ')(found, ' + (arg === undefined ? 'undefined' : JSON.stringify(arg)) + '); })()';
   return browser.page(target).inspect(expression);
@@ -239,7 +242,7 @@ function __pickInPage(found, a) {
     var rect = shown.getBoundingClientRect();
     var x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
     if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) { offscreen++; continue; }
-    if (a.nonce) el.setAttribute('data-ux-pick', a.nonce);
+    if (a.nonce) el.setAttribute('data-v-9e2f41c7', a.nonce);
     return {x, y};
   }
   return {hidden: true, offscreen: offscreen > 0};
@@ -266,9 +269,9 @@ async function __fillIndexed(target, element, index, value, options) {
   var nonce = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   try {
     await __pickIndexed(target, element, index, nonce);
-    return await __locator(target, {kind: 'query', by: 'css', value: '[data-ux-pick="' + nonce + '"]'}).fill(value, options);
+    return await __locator(target, {kind: 'query', by: 'css', value: '[data-v-9e2f41c7="' + nonce + '"]'}).fill(value, options);
   } finally {
-    await browser.page(target).inspect('document.querySelectorAll(' + JSON.stringify('[data-ux-pick="' + nonce + '"]') + ').forEach((el) => el.removeAttribute("data-ux-pick"))').catch(() => {});
+    await browser.page(target).inspect('document.querySelectorAll(' + JSON.stringify('[data-v-9e2f41c7="' + nonce + '"]') + ').forEach((el) => el.removeAttribute("data-v-9e2f41c7"))').catch(() => {});
   }
 }
 // fill's receipt: the step result plus {value, via, committed}. commit: 'enter' presses Enter (a

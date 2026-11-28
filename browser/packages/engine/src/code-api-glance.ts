@@ -57,8 +57,7 @@ export function readGlance(options: { maxChars?: number; maxControls?: number })
   const maxControls = Math.max(5, Math.min(200, Number(options.maxControls) || 60));
   const vh = innerHeight;
   const vw = innerWidth;
-  const ours = (el: Element): boolean =>
-    !!el.closest('[data-graft-overlay="true"], [data-ux-overlay], #graft-labels');
+  const ours = (el: Element): boolean => !!el.closest("[data-v-7f3a2c1e]");
   const onScreen = (el: Element): boolean => {
     const box = el.getBoundingClientRect();
     if (box.width < 2 || box.height < 2 || box.bottom < 0 || box.top > vh) return false;

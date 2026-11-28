@@ -105,7 +105,7 @@ async function __collectList(base, selector, options) {
   var deadline = options.deadline ?? Date.now() + Math.min(Number(options.timeMs) || 20000, cellEnds ? Math.max(1000, cellEnds - 5000 - Date.now()) : 20000);
   var max = options.max ?? 1000, seen = new Map(), chosen = selector || null, start = null;
   var complete = false, scrolls = 0, inner = false;
-  var step = (args) => base.inspect('(' + __listStep.toString() + ')(' + JSON.stringify(chosen) + ', ' + JSON.stringify(args) + ')');
+  var step = (args) => base.peek('(' + __listStep.toString() + ')(' + JSON.stringify(chosen) + ', ' + JSON.stringify(args) + ')');
   var snapshot = () => ({partial: true, count: seen.size, selector: chosen, items: [...seen.values()].slice(0, max)});
   for (var i = 0; i < (options.maxScrolls ?? 300) && Date.now() < deadline && seen.size <= max; i++) {
     var read = await step({maxText: options.maxText, ...(i === 0 ? {scrollTo: 0} : {}), known: [...seen.keys()],

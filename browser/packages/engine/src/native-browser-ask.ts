@@ -5,7 +5,7 @@
 import type { HandoffMeta } from "@browserkit/protocol";
 import { CURSOR_TOKEN_CSS } from "./cursor-mark.js";
 
-export const HANDOFF_ASK_ID = "graft-agent-ask";
+export const HANDOFF_ASK_SELECTOR = '[data-v-7f3a2c1e="ask"]';
 
 // The page's one hand-off card: the same neutral obsidian hairline as the cursor box, the agent's
 // message in bone, `I'm done` as a dark-amber glass pill and a quiet Skip. Amber is the only
@@ -76,19 +76,18 @@ export async function hideHandoffAsk(tabId: number): Promise<void> {
 
 /** Runs in the tab's isolated world. Helpers are nested so the serialised function is whole. */
 export function showAsk(detail: AskDetail): void {
-  const id = "graft-agent-ask";
-  const old = document.getElementById(id);
+  // Found by the opaque overlay marker's value, never by an id a page could look up.
+  const old = document.querySelector('[data-v-7f3a2c1e="ask"]');
   if (old) old.remove();
   const host = document.createElement("div");
-  host.id = id;
-  host.setAttribute("data-ux-overlay", "");
+  host.setAttribute("data-v-7f3a2c1e", "ask");
   host.style.cssText = "position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none";
   const root = host.attachShadow({ mode: "closed" });
   function send(value: "done" | "cancelled" | { answer: string }): void {
     chrome.runtime
       .sendMessage({ kind: "graft.handoff.answer", tabId: detail.tabId, answer: value })
       .catch(() => undefined);
-    host.dispatchEvent(new Event("graft-ask-remove"));
+    host.dispatchEvent(new Event("x-remove"));
     host.remove();
   }
   function finish(): void {
@@ -120,7 +119,7 @@ export function showAsk(detail: AskDetail): void {
     place();
   }
   window.addEventListener("cursor-overlay-state", onState);
-  host.addEventListener("graft-ask-remove", () =>
+  host.addEventListener("x-remove", () =>
     window.removeEventListener("cursor-overlay-state", onState),
   );
   // 12px below the target's ring (above it, or beside it, when there is no room), never over the
@@ -186,8 +185,8 @@ export function showAsk(detail: AskDetail): void {
 
 /** Runs in the tab's isolated world: drops the ask without touching anything else. */
 function removeAsk(): void {
-  const ask = document.getElementById("graft-agent-ask");
+  const ask = document.querySelector('[data-v-7f3a2c1e="ask"]');
   if (!ask) return;
-  ask.dispatchEvent(new Event("graft-ask-remove"));
+  ask.dispatchEvent(new Event("x-remove"));
   ask.remove();
 }

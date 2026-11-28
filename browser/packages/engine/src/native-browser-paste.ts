@@ -1,3 +1,4 @@
+import { evalIsolated } from "./cdp/isolated-world.js";
 import { BrowserActionError } from "./native-browser-common.js";
 import { onNode, fillTextNode } from "./native-browser-dom.js";
 import { toOffscreen } from "./code-offscreen-host.js";
@@ -73,9 +74,8 @@ async function pageClipboard(
       : action === "restore"
         ? `navigator.clipboard.writeText(${JSON.stringify(text)}).then(()=> 'ok',()=> 'fail')`
         : `navigator.clipboard.write([new ClipboardItem({"text/plain": new Blob([${JSON.stringify(text)}],{type:"text/plain"}), "text/html": new Blob([${JSON.stringify(html)}],{type:"text/html"})})]).then(()=> 'ok',()=> 'fail')`;
-  const result = (await send(
+  const result = (await evalIsolated(
     debuggee,
-    "Runtime.evaluate",
     { expression, awaitPromise: true, returnByValue: true },
     { label: "pageClipboard", ms: 5_000 },
   ).catch(() => undefined)) as { result?: { value?: unknown } } | undefined;

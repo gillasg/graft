@@ -203,7 +203,7 @@ function watchUserInput(): void {
           node &&
           typeof (node as unknown as { hasAttribute?: unknown }).hasAttribute === "function" &&
           // Graft's own layers: the control banner, and the cursor's pill (☰, ■, an ask's field).
-          ["data-uxb-overlay", "data-ux-overlay"].some((name) =>
+          ["data-v-7f3a2c1e", "data-v-7f3a2c1e"].some((name) =>
             (node as unknown as { hasAttribute(name: string): boolean }).hasAttribute(name),
           ),
       )
@@ -229,10 +229,9 @@ function watchUserInput(): void {
 }
 
 function controlBanner(): void {
-  if (document.getElementById("browserkit-control")) return;
+  if (document.querySelector('[data-v-7f3a2c1e="control"]')) return;
   const host = document.createElement("div");
-  host.id = "browserkit-control";
-  host.setAttribute("data-uxb-overlay", "");
+  host.setAttribute("data-v-7f3a2c1e", "control");
   host.style.cssText =
     "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;";
   const root = host.attachShadow({ mode: "closed" });
@@ -257,7 +256,7 @@ function controlBanner(): void {
 }
 
 function removeBanner(): void {
-  document.getElementById("browserkit-control")?.remove();
+  document.querySelector('[data-v-7f3a2c1e="control"]')?.remove();
 }
 
 onEngineInstall(() => {

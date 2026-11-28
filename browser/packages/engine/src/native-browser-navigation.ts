@@ -19,6 +19,7 @@ export {
 import { chromeNetErrorCode, type BrowserExecutorRequest } from "@browserkit/protocol";
 import { BrowserActionError } from "./native-browser-common.js";
 import { withContextRetry } from "./cdp/context-retry.js";
+import { evalIsolated, ISOLATED_WORLD_NAME } from "./cdp/isolated-world.js";
 import { callClass, send } from "./cdp/send.js";
 import { refusedCdp } from "./native-browser-guards.js";
 import { onEngineInstall } from "./native-engine-install.js";
@@ -120,7 +121,6 @@ export function pendingRequests(
     .sort((a, b) => b.ageMs - a.ageMs)
     .slice(0, 10);
 }
-
 export function primeBrowserSettle(
   debuggee: chrome.debugger.Debuggee,
 ): Promise<PageProbe | undefined> {
@@ -135,7 +135,6 @@ function networkState(tabId: number, since = 0) {
     navigating: Boolean(net?.navigating && Date.now() - net.navigating < 3000),
   };
 }
-
 export async function settleBrowserPage(
   debuggee: chrome.debugger.Debuggee,
   capMs = 800,
@@ -200,7 +199,6 @@ export function pageOutcome(
 function scriptMs(timeout: number): number {
   return timeout > 0 && Number.isFinite(timeout) ? timeout : 5_000;
 }
-
 function sendOpts(label: string, method: string, params: unknown): { label: string; ms?: number } {
   if (callClass(method) !== "eval") return { label };
   const timeout = (params as { timeout?: unknown } | undefined)?.timeout;
@@ -210,7 +208,7 @@ function sendOpts(label: string, method: string, params: unknown): { label: stri
 // The settle probe keeps its observer in its own world, not the page's: the page cannot list a
 // world it does not own, so no `__graft*` global (and no observer) shows up in a check. One world
 // per document: a navigation drops the context and the next probe makes another.
-const QUIET_WORLD = "browserkit-quiet";
+const QUIET_WORLD = ISOLATED_WORLD_NAME;
 interface QuietWorld {
   /** The main frame, which stays the same id across that tab's navigations. */
   frame?: string;
@@ -250,7 +248,6 @@ async function mainFrame(
   quietWorlds.set(tabId, state);
   return frame;
 }
-
 async function quietContext(debuggee: chrome.debugger.Debuggee): Promise<number | undefined> {
   const tabId = debuggee.tabId;
   if (tabId === undefined) return undefined;
@@ -318,7 +315,7 @@ function domQuietProbe() {
   // Runs in the tab's own isolated world (or, on a page that has none, its own window). The
   // observer and its state never touch the page's globals in the normal case.
   // Graft's own layers (labels, annotations, the agent cursor) are not the page changing.
-  const OVERLAY = "[data-ux-overlay],[data-uxb-overlay]";
+  const OVERLAY = "[data-v-7f3a2c1e],[data-v-7f3a2c1e]";
   const host = window as unknown as {
     __uxQuiet?: { last: number; changes: number; document: string; observer: MutationObserver };
   };
@@ -589,7 +586,10 @@ export async function executePageCode(
   if (!readOnly) await primeBrowserSettle(debuggee);
   let value: unknown;
   if (step.op === "evaluate")
-    return answeredWithin(EVALUATE_WALL_MS, evaluateStep(debuggee, step.expression));
+    return answeredWithin(
+      EVALUATE_WALL_MS,
+      evaluateStep(debuggee, step.expression, step.world === "isolated"),
+    );
   else {
     // This command operates on the claimed page session, never on a browser-wide or another target session.
     if (["Target", "Browser"].includes(step.method.split(".")[0] ?? ""))
@@ -619,9 +619,13 @@ export async function executePageCode(
     ...(!readOnly ? { settle: await settleBrowserPage(debuggee, 800, Date.now(), 0) } : {}),
   };
 }
-async function evaluateStep(debuggee: chrome.debugger.Debuggee, expression: string) {
+async function evaluateStep(
+  debuggee: chrome.debugger.Debuggee,
+  expression: string,
+  isolated: boolean,
+) {
   const before = await pageFingerprint(debuggee);
-  const value = await evaluatePage(debuggee, expression, 8000);
+  const value = await evaluatePage(debuggee, expression, 8000, isolated);
   const settle = await settleBrowserPage(debuggee, 800, Date.now(), 0);
   // A read that left the page as it was needs no fresh observation afterwards.
   const changed = before === undefined || before !== (await pageFingerprint(debuggee));
@@ -696,9 +700,8 @@ async function readFingerprint(
 ): Promise<unknown> {
   try {
     const ms = scriptMs(timeoutMs);
-    const result = (await send(
+    const result = (await evalIsolated(
       debuggee,
-      "Runtime.evaluate",
       { expression: FINGERPRINT_EXPRESSION, returnByValue: true, timeout: ms },
       { label: "readFingerprint", ms },
     )) as { result?: { value?: unknown } } | undefined;
@@ -721,6 +724,7 @@ async function evaluatePage(
   debuggee: chrome.debugger.Debuggee,
   expression: string,
   timeout: number,
+  isolated = false,
 ) {
   let result: {
     result?: { value?: unknown };
@@ -728,12 +732,11 @@ async function evaluatePage(
   };
   try {
     const ms = scriptMs(timeout);
-    result = (await send(
-      debuggee,
-      "Runtime.evaluate",
-      { expression, returnByValue: true, awaitPromise: true, timeout: ms },
-      { label: "evaluatePage", ms },
-    )) as typeof result;
+    const params = { expression, returnByValue: true, awaitPromise: true, timeout: ms };
+    const options = { label: "evaluatePage", ms };
+    result = (await (isolated
+      ? evalIsolated(debuggee, params, options)
+      : send(debuggee, "Runtime.evaluate", params, options))) as typeof result;
   } catch (error) {
     if (!isEvaluationTimeout(error instanceof Error ? error.message : String(error))) throw error;
     throw await evaluationTimeout(debuggee, timeout, String(error));

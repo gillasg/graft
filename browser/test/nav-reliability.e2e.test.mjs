@@ -80,7 +80,9 @@ test(
       const out = `${result.stdout}\n${result.stderr}`;
       const snap = readHit(out, "SNAP");
       assert.equal(snap.detail.status, "ok", out);
-      assert.ok(snap.detail.walks >= 4, out);
+      // The layout reads run in an isolated world, so the page's own getBoundingClientRect patch
+      // never sees them (the straddle retry itself is unit-tested in stealth-isolated-world).
+      assert.equal(snap.detail.walks, 0, out);
       const hydrate = readHit(out, "HYDRATE");
       assert.equal(hydrate.detail.status, "ok", out);
       assert.equal(hydrate.detail.went, 1, out);

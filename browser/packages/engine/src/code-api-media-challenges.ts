@@ -98,7 +98,7 @@ var __CHALLENGE_ADVICE = {
 };
 var __challengeSeen = new Set();
 async function __challenges(target) {
-  var found = await browser.page(target).inspect(__pageChallenge).catch(() => []);
+  var found = await browser.page(target).peek(__pageChallenge).catch(() => []);
   return (found || []).map((c) => ({...c, advice: __CHALLENGE_ADVICE[c.kind]}));
 }
 // bu.handoff(message, {wait: true}): the user passes a bot check or captcha in the tab and the

@@ -1,3 +1,4 @@
+import { evalIsolated, resolveNodeIsolated } from "./cdp/isolated-world.js";
 import { send } from "./cdp/send.js";
 import { BrowserActionError } from "./native-browser-common.js";
 import { humanType, paceKey } from "./native-browser-human-input.js";
@@ -23,9 +24,8 @@ export async function onNode<T>(
   fn: (...args: never[]) => unknown,
   args: unknown[] = [],
 ): Promise<T> {
-  const resolved = (await send(
+  const resolved = (await resolveNodeIsolated(
     debuggee,
-    "DOM.resolveNode",
     { backendNodeId },
     { label: "onNode" },
   )) as {
@@ -154,9 +154,8 @@ export async function queryNodes(
 ): Promise<number[]> {
   const group = `graft-query-${crypto.randomUUID()}`;
   try {
-    const evaluated = (await send(
+    const evaluated = (await evalIsolated(
       debuggee,
-      "Runtime.evaluate",
       {
         expression: `(${findElements.toString()})(${JSON.stringify(query)})`,
         objectGroup: group,
@@ -256,9 +255,8 @@ function findElements(query: Query): Element[] {
 }
 
 export async function isFocusedInput(debuggee: chrome.debugger.Debuggee): Promise<boolean> {
-  const result = (await send(
+  const result = (await evalIsolated(
     debuggee,
-    "Runtime.evaluate",
     {
       expression: `(${focusedInput.toString()})()`,
       returnByValue: true,
@@ -310,9 +308,8 @@ export async function fillTextNode(
 ): Promise<{ readback: string; via: FillVia }> {
   const group = "graft-fill-" + crypto.randomUUID();
   try {
-    const source = (await send(
+    const source = (await resolveNodeIsolated(
       debuggee,
-      "DOM.resolveNode",
       { backendNodeId: id, objectGroup: group },
       { label: "fillTextNode" },
     )) as { object?: { objectId?: string } };
@@ -407,17 +404,72 @@ export async function listensForKeys(
   }
 }
 
+// DOMDebugger.getEventListeners only lists listeners added in the world the handle belongs to.
+// Our handles live in an isolated world, so the page's own listeners are asked about through a
+// page-world handle to the same node (DOM.resolveNode and DOM.describeNode run no page script).
 async function objectListens(
   debuggee: chrome.debugger.Debuggee,
   objectId: string,
 ): Promise<boolean> {
-  const result = (await send(
+  const listens = async (id: string) => {
+    const result = (await send(
+      debuggee,
+      "DOMDebugger.getEventListeners",
+      { objectId: id },
+      { label: "listensForKeys" },
+    ).catch(() => undefined)) as { listeners?: { type?: string }[] } | undefined;
+    return Boolean(result?.listeners?.some((listener) => KEY_LISTENS.has(listener.type ?? "")));
+  };
+  if (await listens(objectId)) return true;
+  const page = await pageWorldHandle(debuggee, objectId);
+  if (!page) return false;
+  try {
+    return await listens(page);
+  } finally {
+    await releaseObject(debuggee, page);
+  }
+}
+
+/** A handle in the page's own world to the node (or window) `objectId` points at. */
+async function pageWorldHandle(
+  debuggee: chrome.debugger.Debuggee,
+  objectId: string,
+): Promise<string | undefined> {
+  const described = (await send(
     debuggee,
-    "DOMDebugger.getEventListeners",
+    "DOM.describeNode",
     { objectId },
     { label: "listensForKeys" },
-  ).catch(() => undefined)) as { listeners?: { type?: string }[] } | undefined;
-  return Boolean(result?.listeners?.some((listener) => KEY_LISTENS.has(listener.type ?? "")));
+  ).catch(() => undefined)) as { node?: { backendNodeId?: number } } | undefined;
+  const backendNodeId = described?.node?.backendNodeId;
+  if (backendNodeId !== undefined) {
+    const resolved = (await send(
+      debuggee,
+      "DOM.resolveNode",
+      { backendNodeId },
+      { label: "listensForKeys" },
+    ).catch(() => undefined)) as { object?: { objectId?: string } } | undefined;
+    return resolved?.object?.objectId;
+  }
+  // Not a node: the walk's last stop is the window. Naming the global calls no page code.
+  const kind = (await send(
+    debuggee,
+    "Runtime.callFunctionOn",
+    {
+      objectId,
+      functionDeclaration: "function () { return this === window; }",
+      returnByValue: true,
+    },
+    { label: "listensForKeys", ms: 1_000 },
+  ).catch(() => undefined)) as { result?: { value?: boolean } } | undefined;
+  if (!kind?.result?.value) return undefined;
+  const win = (await send(
+    debuggee,
+    "Runtime.evaluate",
+    { expression: "window" },
+    { label: "listensForKeys", ms: 1_000 },
+  ).catch(() => undefined)) as { result?: { objectId?: string } } | undefined;
+  return win?.result?.objectId;
 }
 
 async function nextListenerTarget(
@@ -495,9 +547,8 @@ async function retained(
   const actual = await onNode<string | null>(debuggee, id, inputValue).catch(() => null);
   if (actual === value) return actual;
   if (actual === null) {
-    const active = (await send(
+    const active = (await evalIsolated(
       debuggee,
-      "Runtime.evaluate",
       { expression: `(${activeInputValue.toString()})()`, returnByValue: true },
       { label: "retained", ms: 2_000 },
     ).catch(() => undefined)) as { result?: { value?: string | null } } | undefined;

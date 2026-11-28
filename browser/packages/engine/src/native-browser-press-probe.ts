@@ -1,3 +1,4 @@
+import { resolveNodeIsolated } from "./cdp/isolated-world.js";
 import { send } from "./cdp/send.js";
 
 // A press sent to a renderer that has not produced a frame since the page loaded, or that is busy
@@ -46,9 +47,8 @@ export async function armPressProbe(
   debuggee: chrome.debugger.Debuggee,
   backendNodeId: number,
 ): Promise<PressProbe | undefined> {
-  const node = await send<{ object?: { objectId?: string } }>(
+  const node = await resolveNodeIsolated(
     debuggee,
-    "DOM.resolveNode",
     { backendNodeId },
     { label: "pressProbe" },
   ).catch(() => undefined);

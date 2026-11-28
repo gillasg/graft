@@ -1,10 +1,10 @@
+import { evalIsolated } from "./cdp/isolated-world.js";
 import { send } from "./cdp/send.js";
 
 // A cheap fingerprint of what the viewport shows: tag, id, label, text and box of each visible element.
 export async function viewportFingerprint(debuggee: chrome.debugger.Debuggee): Promise<string> {
-  const result = (await send(
+  const result = (await evalIsolated(
     debuggee,
-    "Runtime.evaluate",
     { expression: `(${layoutProbe.toString()})()`, returnByValue: true },
     { label: "viewportFingerprint", ms: 5_000 },
   )) as { result?: { value?: string }; exceptionDetails?: unknown };

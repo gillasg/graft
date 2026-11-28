@@ -6,7 +6,13 @@ import { OpenUrlSchema } from "./browser-url.js";
 const target = BrowserTargetKeySchema;
 export const browserExtraSteps = [
   z
-    .object({ op: z.literal("evaluate"), target, expression: z.string().min(1).max(20000) })
+    .object({
+      op: z.literal("evaluate"),
+      target,
+      expression: z.string().min(1).max(20000),
+      // "isolated" runs against the same DOM in a separate JS world the page cannot observe.
+      world: z.enum(["page", "isolated"]).optional(),
+    })
     .strict(),
   z
     .object({
