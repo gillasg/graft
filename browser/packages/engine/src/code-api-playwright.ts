@@ -161,12 +161,16 @@ function __resolveInPage(spec, within) {
   var text = (el) => (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
   var pattern = spec.regex ? new RegExp(spec.regex[0], spec.regex[1]) : null;
   var match = (value) => pattern ? pattern.test(value) : spec.exact ? value === spec.value : value.toLowerCase().includes(String(spec.value).toLowerCase());
+  // "Username:" and "Email *" are the field "Username" / "Email": a label's trailing colon or
+  // required star is punctuation, so either spelling matches (PCPartPicker).
+  var bare = (value) => String(value).replace(/[\\s:*]+$/, '');
+  var labelMatch = (value) => match(value) || (!pattern && (spec.exact ? bare(value) === bare(spec.value) : bare(value).toLowerCase().includes(bare(spec.value).toLowerCase())));
   var found;
   if (spec.by === 'css') found = all(spec.value);
   else if (spec.by === 'xpath') found = xpath(spec.value);
   else if (spec.by === 'text') found = all('body *').filter((el) => match(text(el)) && ![...el.children].some((child) => match(text(child))));
   else if (spec.by === 'label') found = all('input,textarea,select,[contenteditable],[role=combobox],[role=textbox],[role=searchbox],[role=listbox],[role=spinbutton],[role=slider],[role=checkbox],[role=radio],[role=switch],[label]')
-    .filter((el) => (el.localName.includes('-') || !el.hasAttribute('label') || el.matches('input,textarea,select,[contenteditable],[role]')) && labelTexts(el).some((value) => value && match(value)))
+    .filter((el) => (el.localName.includes('-') || !el.hasAttribute('label') || el.matches('input,textarea,select,[contenteditable],[role]')) && labelTexts(el).some((value) => value && labelMatch(value)))
     // A labeled host whose own shadow control carries the same label is one field: keep the control.
     .filter((el, _, list) => !(el.shadowRoot && list.some((other) => other !== el && el.shadowRoot.contains(other))));
   else if (spec.by === 'placeholder') found = all('[placeholder]').filter((el) => match(el.getAttribute('placeholder') || ''));

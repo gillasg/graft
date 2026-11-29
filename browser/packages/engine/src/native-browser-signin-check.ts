@@ -36,7 +36,8 @@ export const FIND_ONE_TOUCH = `(() => {
     all('[name="cf-turnstile-response"]').map((el) => el.parentElement).find((el) => el && shown(el));
   const token = (name) => all('[name="' + name + '"]').some((el) => el.value);
   if (turnstile && !token("cf-turnstile-response")) return pick("turnstile", turnstile);
-  const anchor = all('iframe[src*="recaptcha"][src*="anchor"]').find(shown);
+  // An invisible reCAPTCHA's anchor is its corner badge: nothing to tick there.
+  const anchor = all('iframe[src*="recaptcha"][src*="anchor"]').find((el) => shown(el) && !/[?&]size=invisible\b/.test(el.src));
   if (anchor && !token("g-recaptcha-response")) return pick("recaptcha", anchor);
   return { kind: "none" };
 })()`;
@@ -48,7 +49,7 @@ const CHECK_STATE = `(() => {
   if (all('iframe[src*="recaptcha"][src*="bframe"], iframe[src*="arkoselabs"], iframe[src*="funcaptcha"]').some(shown)) return "puzzle";
   const tokens = all('[name="cf-turnstile-response"], [name="g-recaptcha-response"]');
   if (tokens.some((el) => el.value)) return "passed";
-  const widgets = all('iframe[src*="challenges.cloudflare.com"], iframe[src*="recaptcha"][src*="anchor"], .cf-turnstile').filter(shown);
+  const widgets = all('iframe[src*="challenges.cloudflare.com"], iframe[src*="recaptcha"][src*="anchor"], .cf-turnstile').filter((el) => shown(el) && !/[?&]size=invisible\b/.test(el.src || ""));
   return widgets.length ? "waiting" : "passed";
 })()`;
 
@@ -91,4 +92,11 @@ export function clickOneTouchInTab(tabId: number): Promise<OneTouchOutcome> {
     state: async () => String(await evaluate(tabId, CHECK_STATE)),
     sleep,
   });
+}
+
+/** Whether a one-touch check (not a puzzle) is on the page right now, waiting for its click. */
+export async function oneTouchShown(tabId: number): Promise<boolean> {
+  const found = (await evaluate(tabId, FIND_ONE_TOUCH).catch(() => undefined)) as
+    OneTouchScan | undefined;
+  return found?.kind === "turnstile" || found?.kind === "recaptcha";
 }

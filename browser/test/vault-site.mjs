@@ -35,9 +35,22 @@ const replaceScript = (next) => `
 
 const CODE_STEP = `
   <p>Enter the code we sent to your email.</p>
-  <form><label>Code <input name="code" autocomplete="one-time-code"></label>
+  <form onsubmit="event.preventDefault(); document.querySelector('main').innerHTML = '<h2>Email verified</h2><p>Welcome.</p>';">
+  <label>Code <input name="code" autocomplete="one-time-code"></label>
   <button type="submit">Verify</button></form>
   <p>Didn't get it? <a href="#">Try again</a></p>`;
+
+// Stack Overflow: the form goes, and a wall asks the user to open the mailed link.
+const CHECK_EMAIL = `
+  <h2>Check your email</h2>
+  <p>We've sent a confirmation email to you.</p>
+  <p>Please open this email to finish creating your account.</p>`;
+
+// PyPI behind Fastly: the form goes, and an image captcha takes its place on the same URL.
+const FASTLY = `
+  <img alt="CAPTCHA image challenge" width="200" height="60" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+  <p>Enter the characters seen in the image below:</p>
+  <form><label>Answer <input name="answer"></label><button type="submit">Submit</button></form>`;
 
 const BAD_CODE_STEP = `
   <p>Incorrect code. Try again.</p>
@@ -64,6 +77,8 @@ const PAGES = {
       </script>`,
   ),
   "/vault/code-ok": html("Create account", form("password") + replaceScript(CODE_STEP)),
+  "/vault/check-email": html("Create account", form("password") + replaceScript(CHECK_EMAIL)),
+  "/vault/fastly": html("Create account", form("password") + replaceScript(FASTLY)),
   "/vault/code-refused": html("Create account", form("password") + replaceScript(BAD_CODE_STEP)),
   // A button whose name says nothing about submitting, still the form's submit button.
   "/vault/button": html(

@@ -203,13 +203,34 @@ test(
         await noWrites();
       });
 
-      await sub("a form replaced by a code step is saved", async () => {
+      await sub("a sign-up waiting on its email code saves once the code goes in", async () => {
         await vault.reset();
         const { stdout } = await cell(fillAndSubmit(url("/vault/code-ok")));
-        assert.match(stdout, /saved/, stdout);
+        assert.match(stdout, /not saved yet/, stdout);
+        await noWrites();
+        const done = await cell(`
+          await page.getByLabel("Code").fill("123456");
+          await page.getByRole("button", { name: "Verify" }).click();
+          await page.title()`);
+        assert.match(done.stdout, /saved to Agent Accounts/, done.stdout);
         assert.deepEqual(await savedLogins(), [
           { username: NEW.username, password: NEW.password, host: "127.0.0.1" },
         ]);
+      });
+
+      // Batch 3 (Stack Overflow, PyPI): both were saved before the account existed.
+      await sub("a check-your-email wall is not saved", async () => {
+        await vault.reset();
+        const { stdout } = await cell(fillAndSubmit(url("/vault/check-email")));
+        assert.match(stdout, /not saved yet/, stdout);
+        await noWrites();
+      });
+
+      await sub("a captcha left on the page is not saved", async () => {
+        await vault.reset();
+        const { stdout } = await cell(fillAndSubmit(url("/vault/fastly")));
+        assert.doesNotMatch(stdout, /saved to Agent Accounts/, stdout);
+        await noWrites();
       });
 
       await sub("a code step that names a refusal is not saved", async () => {

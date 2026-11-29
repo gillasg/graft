@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { vaultSubmissionSucceeded } from "../packages/engine/dist/native-browser-vault.js";
+import {
+  vaultSubmissionSucceeded,
+  vaultVerifySucceeded,
+} from "../packages/engine/dist/native-browser-vault.js";
 
 // A fixture signup form: success is the page's own evidence, never a toast. The password field
 // is gone after a navigation or an in-page submit; a failed request leaves it in place.
@@ -32,7 +35,7 @@ test("a multi-step sign-up waits for its last step; a code step or a login saves
   // (b) The last step went through.
   const done = { ...form("https://huggingface.co/welcome", false), signupStep: false };
   assert.equal(vaultSubmissionSucceeded(done, candidate), true);
-  // (c) A sign-up that lands on an email code screen: the account exists, so it saves.
+  // (c) A sign-up that lands on a page with no check left: it saves.
   assert.equal(
     vaultSubmissionSucceeded({ ...form("https://example.com/join/verify", false) }, candidate),
     true,
@@ -78,4 +81,23 @@ test("Enter on a filled field that submitted the form counts as submitted", asyn
   assert.equal(screenLeft(before, { ...before, password: false }), true);
   assert.equal(screenLeft(before, undefined), true);
   assert.equal(screenLeft(before, before), false);
+});
+
+// Batch 3: PyPI saved its login while Fastly's image captcha still showed, and Stack Overflow saved
+// on its "Check your email" wall before the account was confirmed.
+test("a bot check or an unverified email holds a new login back until it is done", () => {
+  const candidate = { signup: true };
+  const fastly = { ...form("https://pypi.org/account/register/", false), challenge: true };
+  assert.equal(vaultSubmissionSucceeded(fastly, candidate), false);
+  assert.equal(vaultSubmissionSucceeded(fastly, { signup: false }), false, "a login too");
+  const wall = { ...form("https://stackoverflow.com/users/signup", false), pending: true };
+  assert.equal(vaultSubmissionSucceeded(wall, candidate), false);
+  assert.equal(vaultSubmissionSucceeded(wall, { signup: false }), true, "a login's 2FA step");
+  // After bu.openVerifyLink / bu.fillCode: the page moved on (a log-in form there is fine).
+  assert.equal(vaultVerifySucceeded({ ...wall, pending: false }), true);
+  assert.equal(vaultVerifySucceeded(form("https://stackoverflow.com/users/login", true)), true);
+  assert.equal(vaultVerifySucceeded(wall), false, "still waiting");
+  assert.equal(vaultVerifySucceeded({ ...wall, pending: false, challenge: true }), false);
+  assert.equal(vaultVerifySucceeded({ ...wall, pending: false, refused: true }), false);
+  assert.equal(vaultVerifySucceeded(undefined), false);
 });

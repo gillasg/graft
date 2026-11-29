@@ -44,6 +44,11 @@ export interface VaultEntry {
   hasTotp: boolean;
   /** How the site signs this account in ("password" when an old entry has none). */
   authMethod: AuthMethod;
+  /**
+   * Sites that sign in through this one (IMDb through Amazon): the sign-up was reached from that
+   * site in the same tab and the page named it as where to go back. Offered there too.
+   */
+  linkedHosts?: string[];
   updatedAt: string;
 }
 
@@ -80,6 +85,11 @@ export function exactHost(value: string): string | undefined {
 
 function account(profile: string, host: string, username: string): string {
   return `${profile}|${host}|${username}`;
+}
+
+/** Whether a login saved for an entry is offered on this host: its own, or a site linked to it. */
+export function offeredOn(entry: Pick<VaultEntry, "host" | "linkedHosts">, host: string): boolean {
+  return entry.host === host || (entry.linkedHosts ?? []).includes(host);
 }
 
 function same(entry: VaultEntry, profile: string, host: string, username: string): boolean {
@@ -167,6 +177,7 @@ export class AgentVault {
       source: kept?.source ?? input.source ?? "agent",
       hasTotp: kept?.hasTotp ?? false,
       authMethod: input.authMethod,
+      ...(kept?.linkedHosts?.length ? { linkedHosts: kept.linkedHosts } : {}),
     });
   }
 
@@ -176,10 +187,10 @@ export class AgentVault {
     const profile = profileKey(browser);
     if (!host) return [];
     return (await this.#read())
-      .filter((entry) => entry.profile === profile && entry.host === host)
+      .filter((entry) => entry.profile === profile && offeredOn(entry, host))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .map((entry) => ({
-        id: account(profile, host, entry.username),
+        id: account(profile, entry.host, entry.username),
         username: entry.username,
         authMethod: entry.authMethod,
       }));
@@ -191,6 +202,8 @@ export class AgentVault {
     url: string;
     username: string;
     password: string;
+    /** The site this sign-up was reached from, which signs in through this one. */
+    linkedHost?: string;
   }): Promise<VaultEntry> {
     const host = exactHost(input.url);
     if (!host || !input.password) throw new Error("INVALID_LOGIN");
@@ -201,10 +214,15 @@ export class AgentVault {
       input.password,
     );
     const kept = (await this.#read()).find((entry) => same(entry, profile, host, username));
+    const linked = exactHost(input.linkedHost ?? "");
+    const linkedHosts = [
+      ...new Set([...(kept?.linkedHosts ?? []), ...(linked && linked !== host ? [linked] : [])]),
+    ];
     return this.#upsert({
       profile,
       host,
       username,
+      ...(linkedHosts.length ? { linkedHosts } : {}),
       // A password change on a granted account keeps it the user's grant.
       source: kept?.source ?? "agent",
       hasTotp: kept?.hasTotp ?? false,
@@ -238,17 +256,17 @@ export class AgentVault {
     const entries = (await this.#read()).filter(
       (entry) =>
         entry.profile === profile &&
-        entry.host === host &&
+        offeredOn(entry, host) &&
         (!match || entry.username.toLowerCase() === match),
     );
     const logins: VaultLogin[] = [];
     for (const entry of entries) {
-      const key = account(profile, host, entry.username);
+      const key = account(profile, entry.host, entry.username);
       const password = await this.store.get({ service: VAULT_SERVICE, account: key });
       if (password)
         logins.push({
           id: key,
-          name: host,
+          name: entry.host,
           username: entry.username,
           password,
           hasTotp: entry.hasTotp,
@@ -270,7 +288,7 @@ export class AgentVault {
     const entry = (await this.#read()).find(
       (item) => item.hasTotp && account(item.profile, item.host, item.username) === id,
     );
-    if (!entry || !host || entry.host !== host || entry.profile !== profile) return undefined;
+    if (!entry || !host || !offeredOn(entry, host) || entry.profile !== profile) return undefined;
     const secret = await this.store.get({ service: TOTP_SERVICE, account: id });
     return secret ? totpCode(secret, at) : undefined;
   }

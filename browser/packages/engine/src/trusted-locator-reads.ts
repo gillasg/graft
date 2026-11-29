@@ -68,7 +68,9 @@ export function trustedLocatorSources(source = browserPlaywrightApi): TrustedLoc
   const resolver = (preludeFunction(source, "__resolveInPage") ?? "")
     .split("__resolveInPage")
     .join("q");
-  const ops = [...SAFE_OPS.map((name) => opOf(source, name)), waitForOp(source)].filter(
+  // The pick first()/nth() actions make: it returns a point and stamps the element, never a value.
+  const pick = preludeFunction(source, "__pickInPage");
+  const ops = [...SAFE_OPS.map((name) => opOf(source, name)), waitForOp(source), pick].filter(
     (op): op is string => Boolean(op),
   );
   const declared = anonymous(`var q = ${resolver}`).slice("var q = ".length);

@@ -30,6 +30,8 @@ export type CredentialRequest =
       name?: string;
       /** Who typed it: only a login the agent made is kept; a person's own is never taken. */
       source?: "agent" | "user";
+      /** The site the tab came from that signs in through this one (the engine decides). */
+      linkedFrom?: string;
     }
   /** Whether this profile keeps the agent's logins (null: none, so Chrome's prompt is the way). */
   | { credential: "manager"; url: string }
@@ -145,6 +147,7 @@ async function saveLogin(
       url: request.url,
       username: request.username,
       password: request.password,
+      ...(request.linkedFrom ? { linkedHost: request.linkedFrom } : {}),
     });
     return { saved: true, provider: AGENT_PASSWORD_MANAGER };
   } catch {
