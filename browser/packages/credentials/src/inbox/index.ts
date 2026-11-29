@@ -8,3 +8,5 @@ export * from "./shield.js";
 export * from "./smtp.js";
 export * from "./socket.js";
 export * from "./requests.js";
+export * from "./oauth.js";
+export * from "./oauth-secret.js";

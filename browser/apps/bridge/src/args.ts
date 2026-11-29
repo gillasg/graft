@@ -30,6 +30,8 @@ const BOOLEAN = new Set([
   "no-agents",
   "no-wait",
   "no-mouse",
+  "no-open",
+  "oauth",
   "pick",
   "uninstall-agents",
   "off",

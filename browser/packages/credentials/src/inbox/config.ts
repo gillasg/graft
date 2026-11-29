@@ -39,6 +39,11 @@ export const PRESETS: Record<
   },
 };
 
+/** How the inbox logs in. A record without one uses an App Password. */
+export type InboxAuth =
+  | { type: "password" }
+  | { type: "oauth"; provider: "google" | "microsoft"; clientId: string; tokenEndpoint?: string };
+
 export interface InboxCheck {
   ok: boolean;
   at: string;
@@ -56,6 +61,8 @@ export interface InboxRecord {
   allow: string[];
   block: string[];
   connectedAt: string;
+  /** Absent means App Password. OAuth tokens live in the keychain, never here. */
+  auth?: InboxAuth;
   lastCheck?: InboxCheck;
   /** Last message seen per watch key, for ₹0 email-arrival triggers. */
   watches?: Record<string, number>;

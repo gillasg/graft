@@ -57,11 +57,28 @@ export function macDelete(item: KeychainItem): KeychainCall {
 
 export const macProbe: KeychainCall = { command: "security", args: ["default-keychain"] };
 
+/**
+ * `secret-tool store` rewrites backslash escapes in what it reads from a pipe (`\s` becomes a
+ * space), so Linux values are stored as base64 behind this marker and decoded on the way out.
+ * A value saved before the marker existed is returned as it was.
+ */
+export const LINUX_B64 = "graft-b64:";
+
+export function linuxEncode(secret: string): string {
+  return LINUX_B64 + Buffer.from(secret, "utf8").toString("base64");
+}
+
+export function linuxDecode(stored: string): string {
+  return stored.startsWith(LINUX_B64)
+    ? Buffer.from(stored.slice(LINUX_B64.length), "base64").toString("utf8")
+    : stored;
+}
+
 export function linuxSet(item: KeychainItem, secret: string, label: string): KeychainCall {
   return {
     command: "secret-tool",
     args: ["store", "--label=" + label, "service", item.service, "account", item.account],
-    input: secret,
+    input: linuxEncode(secret),
   };
 }
 

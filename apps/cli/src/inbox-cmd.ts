@@ -12,6 +12,7 @@ import {
 import { bridgeDataDirectory } from "@browserkit/tools/site-to-api";
 import { flag, has, type Args } from "browserkit/dist/args.js";
 import type { Command } from "browserkit/dist/usage.js";
+import { oauthClient, oauthProvider, runOAuthFlow } from "./inbox-oauth-cmd.js";
 import { confirmAtTerminal, readSecret } from "./secret-input.js";
 
 // `graft inbox`: the Agent Inbox, the user's own mailbox reached over IMAP/SMTP from this machine.
@@ -23,6 +24,9 @@ import { confirmAtTerminal, readSecret } from "./secret-input.js";
 export const inboxUsage = `Usage: graft inbox status [--json]
        graft inbox connect <address> [--preset gmail|outlook|fastmail|icloud|custom]
                            [--imap host[:port]] [--smtp host[:port]] [--tier <tier>]
+                           [--oauth [--provider google|microsoft] [--client-id <id>]
+                            [--client-file <client_secret.json>] [--no-open]
+                            [--redirect-url http://127.0.0.1:<port>/callback]]
        graft inbox tier <otp_verification|read_draft|full> [--inbox address]
        graft inbox senders [--allow a@b.com,b.com] [--block c.com] [--inbox address]
        graft inbox test|disconnect [address]
@@ -30,6 +34,11 @@ export const inboxUsage = `Usage: graft inbox status [--json]
        graft inbox send --to a@b.com --subject <text> --body <text>
 
   The App Password is typed at a hidden prompt or piped on stdin and sealed in the OS keychain.
+  --oauth signs in with Google or Microsoft instead (XOAUTH2): the browser returns to this
+  machine, or on a remote machine paste the address it ended on (or the code). The client ID can
+  also come from GRAFT_GOOGLE_OAUTH_CLIENT_ID / GRAFT_MICROSOFT_OAUTH_CLIENT_ID, its secret from
+  GRAFT_GOOGLE_OAUTH_CLIENT_SECRET / GRAFT_MICROSOFT_OAUTH_CLIENT_SECRET. Tokens refresh on their
+  own and stay in the OS keychain.
   Tiers: otp_verification (the default; only sign-in codes and verification links),
   read_draft (also list, search, read through the injection shield, and drafts),
   full (also send, which always asks you first).`;
@@ -57,19 +66,40 @@ async function connect(args: Args): Promise<number> {
   if (!address) throw new Error("Usage: graft inbox connect <address> [--preset ...]");
   const preset = (flag(args, "preset") ?? presetFor(address)) as InboxPreset;
   const tier = flag(args, "tier");
-  const password = await readSecret(`App Password for ${address}: `);
   const imap = endpoint(flag(args, "imap"));
   const smtp = endpoint(flag(args, "smtp"));
-  const record = await inbox().connect({
+  const base = {
     address,
-    password,
     preset,
     ...(imap ? { imap } : {}),
     ...(smtp ? { smtp } : {}),
     ...(isTier(tier) ? { tier } : {}),
-  });
+  };
+  if (has(args, "oauth")) return connectOAuth(args, base);
+  const password = await readSecret(`App Password for ${address}: `);
+  const record = await inbox().connect({ ...base, password });
   process.stdout.write(
     `Connected: ${describe(record)}. The App Password is sealed in the OS keychain.\n`,
+  );
+  return 0;
+}
+
+async function connectOAuth(
+  args: Args,
+  base: { address: string; preset: InboxPreset },
+): Promise<number> {
+  const provider = oauthProvider(args, base.preset);
+  const client = await oauthClient(args, provider);
+  const tokens = await runOAuthFlow(args, base.address, provider, client);
+  const record = await inbox().connectOAuth({
+    ...base,
+    provider,
+    clientId: client.clientId,
+    ...(client.clientSecret ? { clientSecret: client.clientSecret } : {}),
+    tokens,
+  });
+  process.stdout.write(
+    `Connected with ${provider === "google" ? "Google" : "Microsoft"} sign-in: ${describe(record)}. The tokens are sealed in the OS keychain.\n`,
   );
   return 0;
 }

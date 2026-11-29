@@ -9,6 +9,8 @@ import {
   OsKeychain,
   handleCredentialRequest,
   isCredentialRequest,
+  linuxDecode,
+  linuxEncode,
   linuxGet,
   linuxSet,
   macGet,
@@ -58,7 +60,11 @@ test("Linux secret-tool gets the secret on stdin and attributes as arguments", (
     "account",
     "default|github.com|me",
   ]);
-  assert.equal(call.input, "hunter2");
+  // Base64 behind a marker: secret-tool rewrites backslash escapes it reads from a pipe.
+  assert.equal(call.input, linuxEncode("hunter2"));
+  assert.equal(linuxDecode(call.input), "hunter2");
+  assert.equal(linuxDecode(linuxEncode("a\\s\\nb")), "a\\s\\nb");
+  assert.equal(linuxDecode("saved-before-the-marker"), "saved-before-the-marker");
   assert.deepEqual(linuxGet(item).args.slice(0, 1), ["lookup"]);
 });
 

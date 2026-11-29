@@ -16,6 +16,8 @@ import { buildMessage, parseMessage, senderAddress, type ParsedMessage } from ".
 import { assertPermitted, type InboxAction } from "./permissions.js";
 import { shieldMessage } from "./shield.js";
 import { SmtpClient } from "./smtp.js";
+import { isOAuthProvider, type FetchLike, type OAuthProvider, type OAuthTokens } from "./oauth.js";
+import { freshAccessToken, sealOAuth, type InboxLogin } from "./oauth-secret.js";
 import { KeychainUnavailable, type SecretStore } from "../keychain/index.js";
 import type { Endpoint } from "./socket.js";
 
@@ -53,11 +55,28 @@ export interface ConnectInput {
   block?: string[];
 }
 
+export interface ConnectOAuthInput extends Omit<ConnectInput, "password"> {
+  provider: OAuthProvider;
+  clientId: string;
+  clientSecret?: string;
+  tokens: OAuthTokens;
+  tokenEndpoint?: string;
+}
+
+type Authenticator = { login(user: string, password: string): Promise<void> } & {
+  authenticateOAuth(user: string, token: string): Promise<void>;
+};
+
+async function authenticate(client: Authenticator, user: string, login: InboxLogin) {
+  if (login.kind === "oauth") await client.authenticateOAuth(user, login.token);
+  else await client.login(user, login.password);
+}
+
 export class AgentInbox {
   constructor(
     private readonly directory: string,
     private readonly store: SecretStore,
-    private readonly options: { pollMs?: number } = {},
+    private readonly options: { pollMs?: number; fetch?: FetchLike } = {},
   ) {}
 
   list(): Promise<InboxRecord[]> {
@@ -66,13 +85,35 @@ export class AgentInbox {
 
   /** Tests the login (IMAP, and SMTP too for Full permissions), then seals the password. */
   async connect(input: ConnectInput): Promise<InboxRecord> {
+    if (!input.password) throw new Error("INVALID_LOGIN: the App Password is missing");
+    const record = await this.#newRecord(input);
+    await this.#probe(record, { kind: "password", password: input.password });
+    return this.#keep(record, input.password);
+  }
+
+  /** OAuth 2.0: tests the fresh access token like `connect`, then seals the tokens. */
+  async connectOAuth(input: ConnectOAuthInput): Promise<InboxRecord> {
+    if (!isOAuthProvider(input.provider)) throw new Error("INVALID_OAUTH_PROVIDER");
+    if (!input.clientId?.trim()) throw new Error("INVALID_LOGIN: the OAuth client ID is missing");
+    if (!input.tokens?.accessToken) throw new Error("INVALID_LOGIN: no OAuth access token");
+    const record = await this.#newRecord(input);
+    record.auth = {
+      type: "oauth",
+      provider: input.provider,
+      clientId: input.clientId.trim(),
+      ...(input.tokenEndpoint ? { tokenEndpoint: input.tokenEndpoint } : {}),
+    };
+    await this.#probe(record, { kind: "oauth", token: input.tokens.accessToken });
+    return this.#keep(record, sealOAuth(input.tokens, input.clientSecret));
+  }
+
+  async #newRecord(input: Omit<ConnectInput, "password">): Promise<InboxRecord> {
     const address = input.address.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw new Error("INVALID_ADDRESS");
-    if (!input.password) throw new Error("INVALID_LOGIN: the App Password is missing");
     const status = await this.store.status();
     if (!status.available) throw new KeychainUnavailable(status.detail);
     const endpoints = endpointsFor(input.preset, input);
-    const record: InboxRecord = {
+    return {
       address,
       preset: input.preset,
       ...(input.username?.trim() ? { username: input.username.trim() } : {}),
@@ -82,8 +123,10 @@ export class AgentInbox {
       block: senderList(input.block),
       connectedAt: new Date().toISOString(),
     };
-    await this.#probe(record, input.password);
-    await this.store.set({ service: INBOX_SERVICE, account: address }, input.password);
+  }
+
+  async #keep(record: InboxRecord, secret: string): Promise<InboxRecord> {
+    await this.store.set({ service: INBOX_SERVICE, account: record.address }, secret);
     record.lastCheck = { ok: true, at: new Date().toISOString() };
     await this.#save(record);
     return record;
@@ -93,7 +136,7 @@ export class AgentInbox {
     const record = await this.#record(address);
     let check: InboxRecord["lastCheck"];
     try {
-      await this.#probe(record, await this.#password(record));
+      await this.#probe(record, await this.#login(record));
       check = { ok: true, at: new Date().toISOString() };
     } catch (error) {
       check = { ok: false, at: new Date().toISOString(), detail: reason(error) };
@@ -240,7 +283,7 @@ export class AgentInbox {
     const message = buildMessage({ from: record.address, ...clean });
     const smtp = await SmtpClient.connect(record.smtp);
     try {
-      await smtp.login(record.username ?? record.address, await this.#password(record));
+      await authenticate(smtp, record.username ?? record.address, await this.#login(record));
       await smtp.sendMail(record.address, clean.to, message);
     } finally {
       await smtp.quit();
@@ -263,10 +306,17 @@ export class AgentInbox {
     return record;
   }
 
-  async #password(record: InboxRecord): Promise<string> {
-    const password = await this.store.get({ service: INBOX_SERVICE, account: record.address });
-    if (!password) throw new Error("INBOX_PASSWORD_MISSING: connect the inbox again");
-    return password;
+  /** The App Password, or a fresh OAuth access token (refreshed and re-sealed when due). */
+  async #login(record: InboxRecord): Promise<InboxLogin> {
+    const item = { service: INBOX_SERVICE, account: record.address };
+    const stored = await this.store.get(item);
+    if (!stored) throw new Error("INBOX_PASSWORD_MISSING: connect the inbox again");
+    if (record.auth?.type !== "oauth") return { kind: "password", password: stored };
+    const persist = (value: string) => this.store.set(item, value);
+    return {
+      kind: "oauth",
+      token: await freshAccessToken(record, stored, persist, this.options.fetch),
+    };
   }
 
   async #save(record: InboxRecord): Promise<void> {
@@ -276,10 +326,10 @@ export class AgentInbox {
     await writeInboxes(this.directory, [...inboxes, record]);
   }
 
-  async #probe(record: InboxRecord, password: string): Promise<void> {
+  async #probe(record: InboxRecord, login: InboxLogin): Promise<void> {
     const imap = await ImapClient.connect(record.imap);
     try {
-      await imap.login(record.username ?? record.address, password);
+      await authenticate(imap, record.username ?? record.address, login);
       await imap.select("INBOX");
     } finally {
       await imap.logout();
@@ -287,7 +337,7 @@ export class AgentInbox {
     if (record.tier !== "full") return;
     const smtp = await SmtpClient.connect(record.smtp);
     try {
-      await smtp.login(record.username ?? record.address, password);
+      await authenticate(smtp, record.username ?? record.address, login);
     } finally {
       await smtp.quit();
     }
@@ -296,7 +346,7 @@ export class AgentInbox {
   async #session<T>(record: InboxRecord, run: (imap: ImapClient) => Promise<T>): Promise<T> {
     const imap = await ImapClient.connect(record.imap);
     try {
-      await imap.login(record.username ?? record.address, await this.#password(record));
+      await authenticate(imap, record.username ?? record.address, await this.#login(record));
       await imap.select("INBOX");
       return await run(imap);
     } finally {

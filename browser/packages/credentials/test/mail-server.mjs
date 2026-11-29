@@ -46,8 +46,12 @@ export function mailMessage({
   ].join("\r\n");
 }
 
-export async function startMailServer({ user = "agent@example.org", password = "app-pass" } = {}) {
-  const state = { messages: [], appended: [], sent: [], commands: [], logins: 0 };
+export async function startMailServer({
+  user = "agent@example.org",
+  password = "app-pass",
+  tokens = [],
+} = {}) {
+  const state = { messages: [], appended: [], sent: [], commands: [], logins: 0, tokens };
   const imap = createServer((socket) => imapSession(socket, state, user, password));
   const smtp = createServer((socket) => smtpSession(socket, state, user, password));
   await Promise.all([listen(imap), listen(smtp)]);
@@ -104,6 +108,7 @@ function imapSession(socket, state, user, password) {
   socket.write("* OK test IMAP ready\r\n");
   let authed = false;
   let appending;
+  let oauthStep;
   lineReader(socket, (line, readBytes) => {
     if (appending) {
       // The empty line after an APPEND literal ends that command.
@@ -113,7 +118,10 @@ function imapSession(socket, state, user, password) {
     }
     const [tag, ...rest] = line.split(" ");
     const command = rest.join(" ");
-    state.commands.push(command.replace(/^LOGIN .*/i, "LOGIN ***"));
+    if (oauthStep) return oauthStep(line);
+    state.commands.push(
+      command.replace(/^LOGIN .*/i, "LOGIN ***").replace(/^(AUTHENTICATE XOAUTH2) .*/i, "$1 ***"),
+    );
     const ok = (text = "done") => socket.write(`${tag} OK ${text}\r\n`);
     if (/^LOGIN /i.test(command)) {
       const [, name, pass] = command.match(/^LOGIN "(.*?)" "(.*?)"$/i) ?? [];
@@ -123,6 +131,20 @@ function imapSession(socket, state, user, password) {
         return ok("logged in");
       }
       return socket.write(`${tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n`);
+    }
+    if (/^AUTHENTICATE XOAUTH2 /i.test(command)) {
+      if (xoauthOk(command.slice(21), user, state)) {
+        authed = true;
+        state.logins += 1;
+        return ok("authenticated");
+      }
+      socket.write("+ eyJzdGF0dXMiOiI0MDEifQ==\r\n");
+      oauthStep = (reply) => {
+        oauthStep = undefined;
+        state.commands.push(`CONTINUE ${JSON.stringify(reply)}`);
+        socket.write(`${tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n`);
+      };
+      return;
     }
     if (/^LOGOUT/i.test(command)) {
       socket.write("* BYE\r\n");
@@ -182,7 +204,9 @@ function smtpSession(socket, state, user, password) {
   socket.write("220 test SMTP ready\r\n");
   let data;
   let envelope = { from: "", to: [] };
+  let oauthStep;
   lineReader(socket, (line) => {
+    if (oauthStep) return oauthStep(line);
     if (data !== undefined) {
       if (line === ".") {
         state.sent.push({ ...envelope, raw: data.join("\r\n") });
@@ -197,6 +221,15 @@ function smtpSession(socket, state, user, password) {
     if (/^AUTH PLAIN /i.test(line)) {
       const [, name, pass] = Buffer.from(line.slice(11), "base64").toString("utf8").split("\0");
       return socket.write(name === user && pass === password ? "235 ok\r\n" : "535 bad\r\n");
+    }
+    if (/^AUTH XOAUTH2 /i.test(line)) {
+      if (xoauthOk(line.slice(13), user, state)) return socket.write("235 ok\r\n");
+      oauthStep = (reply) => {
+        oauthStep = undefined;
+        state.commands.push(`SMTP CONTINUE ${JSON.stringify(reply)}`);
+        socket.write("535 5.7.8 bad token\r\n");
+      };
+      return socket.write("334 eyJzdGF0dXMiOiI0MDEifQ==\r\n");
     }
     if (/^MAIL FROM:/i.test(line)) {
       envelope.from = line.slice(10);
@@ -216,4 +249,10 @@ function smtpSession(socket, state, user, password) {
     }
     socket.write("502 no\r\n");
   });
+}
+
+function xoauthOk(encoded, user, state) {
+  const text = Buffer.from(encoded, "base64").toString("utf8");
+  const match = text.match(/^user=(.*)\x01auth=Bearer (.*)\x01\x01$/);
+  return Boolean(match && match[1] === user && state.tokens.includes(match[2]));
 }
