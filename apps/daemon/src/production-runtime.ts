@@ -1,3 +1,4 @@
+import { installAttention } from "./attention-runtime.js";
 import { recordRoutineEvent } from "./routine-events.js";
 import { randomUUID } from "node:crypto";
 import { configureSiteRequests } from "./site-requests.js";
@@ -99,6 +100,12 @@ export function createProductionRuntime(dataDirectory: string): {
   routines.onCheck = (routine, check) => void pins.recordCheck(routine, check);
   routines.onFired = (routine, value) =>
     void recordRoutineEvent(dataRoot, routine, value).catch(() => undefined);
+  attention.waiting = installAttention({
+    directory: dataRoot,
+    browser: browserControl,
+    routines: () => store.listRoutines(),
+    waitingChats: () => browserControl.waitingChats(),
+  });
   const capabilityTools = new CapabilityToolService(registry, mcpMigration, pi, store, routines);
   pi.setThreadToolHost(threadCoordination);
   pi.setCapabilityToolHost(capabilityTools);
@@ -133,6 +140,7 @@ export function createProductionRuntime(dataDirectory: string): {
     warm: () => warmAfterReady(service),
     close: async () => {
       stopPreparing();
+      attention.waiting?.close();
       idleAbilities.close();
       await attention.close();
       routines.close();

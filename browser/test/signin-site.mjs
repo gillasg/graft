@@ -12,6 +12,14 @@ const fields = `<label>Email <input name="email" type="email" autocomplete="user
 <button type="submit">Sign in</button>`;
 const form = `<form action="/signin/check" method="get">${fields}</form>`;
 
+// A visible one-touch check: a click on it issues the token (or, "stuck", does nothing), and the
+// form only goes through with a token. Clicks are counted on the server so a test can prove
+// bu.signIn() clicked exactly once, and never on a puzzle.
+export const checkClicks = { count: 0 };
+const widget = (clears) =>
+  `<div class="cf-turnstile" style="width:300px;height:65px;border:1px solid #888" onclick="fetch('/signin/clicked');${clears ? "document.querySelector('[name=cf-turnstile-response]').value='ok'" : ""}"><input type="hidden" name="cf-turnstile-response"></div>`;
+const guarded = `<form action="/signin/check" method="get" onsubmit="if (!document.querySelector('[name=cf-turnstile-response]').value) event.preventDefault()">${fields}</form>`;
+
 export function signinRoutes(seen) {
   return (request, response) => {
     const url = new URL(request.url ?? "/", `http://${request.headers.host}`);
@@ -43,9 +51,22 @@ export function signinRoutes(seen) {
         "Sign in",
         `<form onsubmit="event.preventDefault()">${fields}</form><div class="cf-turnstile"><input type="hidden" name="cf-turnstile-response"></div>`,
       ),
+      "/signin/turnstile": html("Sign in", guarded + widget(true)),
+      "/signin/turnstile-stuck": html("Sign in", guarded + widget(false)),
+      "/signin/puzzle": html(
+        "Sign in",
+        guarded +
+          widget(true) +
+          `<iframe src="/signin/plain?k=recaptcha-bframe" width="400" height="400"></iframe>`,
+      ),
       "/signin/plain": html("Nothing here", "<p>No form on this page.</p>"),
       "/signin/account": html("Account", `<p>Signed in</p>`),
     };
+    if (url.pathname === "/signin/clicked") {
+      checkClicks.count += 1;
+      response.end("ok");
+      return true;
+    }
     if (url.pathname === "/signin/check") {
       seen.push({
         host: url.hostname,

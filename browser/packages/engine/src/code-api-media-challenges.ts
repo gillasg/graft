@@ -96,7 +96,7 @@ var __CHALLENGE_ADVICE = {
   'captcha-touch': 'A one-touch check: try it once like a person, page.clickAt on the checkbox (page.hold(target, {ms}) or page.holdAt(x, y, {ms}) for press-and-hold), then wait a few seconds. Only if a puzzle (image grid, slider, audio) opens or the check is still there, bu.handoff(message, {wait: true}). Never try more than once.',
   blocked: 'The site refused this request; repeating it will not help. Use another route (its API, another source) or tell the user.',
   'rate-limit': 'Slow down: wait before the next request and stop parallel requests to this site.',
-  login: 'The user is signed out here: await bu.signIn() signs in from Agent Accounts (it returns {signedIn, reason}); if it cannot (reason NO_SAVED_LOGIN, KEYCHAIN_UNAVAILABLE, NEEDS_CODE, CAPTCHA), bu.handoff("Please sign in") and continue after.',
+  login: 'The user is signed out here: await bu.signIn() signs in from Agent Accounts (it returns {signedIn, reason}); if it cannot (reason NO_SAVED_LOGIN, KEYCHAIN_UNAVAILABLE, NEEDS_CODE, CAPTCHA, PHONE_ONLY, GOOGLE_SIGN_IN_NEEDED), bu.handoff("Please sign in") and continue after.',
 };
 var __ONE_TOUCH = new Set(['checkbox', 'Turnstile widget', 'press-and-hold check']);
 function __challengeAdvice(c) {

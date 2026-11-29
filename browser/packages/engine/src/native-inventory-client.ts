@@ -55,7 +55,16 @@ function handoffField(tabId: number | undefined): {
   handoff?: { message: string; startedAt: number };
 } {
   const status = tabId === undefined ? undefined : handoffFor(tabId);
-  return status ? { handoff: { message: status.message, startedAt: status.startedAt } } : {};
+  return status
+    ? {
+        handoff: {
+          message: status.message,
+          startedAt: status.startedAt,
+          ...(status.kind ? { kind: status.kind } : {}),
+          ...(status.chatId ? { chatId: status.chatId } : {}),
+        },
+      }
+    : {};
 }
 
 export function inventoryIdentity(identity: BrowserIdentity): BrowserIdentity {

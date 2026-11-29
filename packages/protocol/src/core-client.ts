@@ -436,3 +436,16 @@ export const CoreActivityResultSchema = z
   })
   .strict();
 export type CoreBrowserSummary = z.infer<typeof CoreBrowserSummarySchema>;
+
+/** `graft attention`: the chats, routines and sweeps waiting on the user, and answering one. */
+export const CoreWaitingRequestSchema = z
+  .object({
+    kind: z.literal("core.waiting"),
+    requestId: z.string().uuid(),
+    action: z.enum(["list", "resolve"]),
+    id: z.string().min(1).max(40).optional(),
+    /** resolve: done (the user finished it) or cancelled (dismiss it). */
+    answer: z.enum(["done", "cancelled"]).optional(),
+  })
+  .strict();
+export type CoreWaitingRequest = z.infer<typeof CoreWaitingRequestSchema>;

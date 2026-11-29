@@ -22,7 +22,7 @@ import {
 } from "@graft/protocol";
 import { modelAuthPath, modelSignedIn } from "./doctor-io.js";
 import { SamplingBridge, readUseClientModel, setSamplingBridge } from "./mcp-sampling.js";
-import { INBOX_TOOL, inboxTool, runToolSafely } from "./mcp-inbox.js";
+import { ACCOUNTS_TOOL, INBOX_TOOL, credentialTool, runToolSafely } from "./mcp-inbox.js";
 import {
   CATALOG_SEARCH_TOOL,
   catalogFingerprint,
@@ -231,6 +231,7 @@ const tools = [
   },
   CATALOG_SEARCH_TOOL,
   INBOX_TOOL,
+  ACCOUNTS_TOOL,
   {
     name: "browser_action",
     description: browserActionDescription,
@@ -548,9 +549,8 @@ async function callToolResult(
   return runToolSafely(
     async () =>
       text(
-        params.name === INBOX_TOOL.name
-          ? await inboxTool(args)
-          : await callTool(params.name, args, graft, runs, session, signal),
+        (await credentialTool(params.name, args)) ??
+          (await callTool(params.name, args, graft, runs, session, signal)),
       ),
     text,
   );

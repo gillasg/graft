@@ -23,6 +23,7 @@ import { handleCoreLive, liveViewCall, liveViews } from "./live-view-route.js";
 import { useChangeSets, useLiveViews } from "@graft/pi-adapter";
 import { SqliteChangeSetsStore } from "@graft/store";
 import { handleBlockedSites } from "./core-blocked-sites.js";
+import { handleWaitingMessage } from "./core-waiting.js";
 import { handleBrowsers, handleChatPin, pin } from "./core-browsers.js";
 import { sessionChatId } from "@graft/pi-adapter";
 import { handleBrowserRun } from "./core-browser.js";
@@ -158,6 +159,7 @@ function routeAuthenticated(
   const routes = [
     () => handleCoreActivity(socket, candidate, activity),
     () => handleAttentionMessage(socket, candidate, attention),
+    () => handleWaitingMessage(socket, candidate, attention.waiting),
     () => handleOpenChat(socket, candidate, service, browser),
     () => handleChatStop(socket, candidate, service, browser),
     () => handleSettings(socket, candidate, browser),

@@ -5,7 +5,7 @@ import { join } from "node:path";
 // any number of MCP servers read. Each record has a monotonic integer cursor, so a reader resumes
 // exactly after the last event it saw, across restarts of either side.
 
-export type GraftEventKind = "watcher" | "listener" | "webhook";
+export type GraftEventKind = "watcher" | "listener" | "webhook" | "handoff";
 
 export interface GraftEventRecord {
   cursor: number;

@@ -4,6 +4,8 @@
 export interface HandoffStatus {
   message: string;
   startedAt: number;
+  kind?: string;
+  chatId?: string;
 }
 
 const CLIP = 80;

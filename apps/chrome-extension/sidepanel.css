@@ -295,3 +295,60 @@ iframe {
 .picker-manage:hover:not(:disabled) {
   color: var(--fg-1);
 }
+
+/* Waiting on you: type and hairlines only; ochre is the text of the one control that needs a hand. */
+.panel-waiting {
+  margin: 0 var(--graft-s-3) var(--graft-s-2);
+  padding: var(--graft-s-2) 0;
+  border-top: var(--hair) solid var(--panel-line);
+  border-bottom: var(--hair) solid var(--panel-line);
+}
+.panel-waiting-title {
+  margin: 0 0 var(--graft-s-1);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-med);
+  color: var(--fg-2);
+}
+.panel-waiting-count {
+  color: var(--fg-3);
+  font-weight: var(--fw-reg);
+}
+.panel-waiting-row {
+  display: flex;
+  align-items: center;
+  gap: var(--graft-s-2);
+  padding: var(--graft-s-1) 0;
+}
+.panel-waiting-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.panel-waiting-message {
+  overflow: hidden;
+  color: var(--fg-1);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel-waiting-meta {
+  color: var(--fg-3);
+  font-size: var(--fs-xs);
+}
+.panel-waiting-open,
+.panel-waiting-done {
+  padding: 2px var(--graft-s-2);
+  border: var(--hair) solid var(--panel-line);
+  border-radius: var(--r-pill);
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.panel-waiting-open {
+  color: var(--graft-needs);
+}
+.panel-waiting-done {
+  color: var(--fg-2);
+}

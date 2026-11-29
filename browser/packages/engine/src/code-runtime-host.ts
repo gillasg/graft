@@ -63,7 +63,7 @@ import {
   releaseTabs,
   type SiteRules,
 } from "./native-browser-site-rules.js";
-import { answeredHandoff, handOffToUser } from "./native-browser-handoff.js";
+import { answeredHandoff, handleHandoffAnswer, handOffToUser } from "./native-browser-handoff.js";
 import { engineDebug } from "./native-debug-log.js";
 import { presentBrowserTask, presentsBrowserTask } from "./native-browser-layout.js";
 import { engineConfig } from "./engine-config.js";
@@ -110,6 +110,7 @@ export function handleBrowserCodeMessage(
 ): boolean {
   bindRealmSocket(socket);
   if (handleRealmFrame(socket, candidate, realmEvent)) return true;
+  if (handleHandoffAnswer(candidate)) return true;
   const run = BrowserCodeRunSchema.safeParse(candidate);
   if (run.success) {
     void startCell(identity, socket, run.data);
