@@ -267,18 +267,11 @@ export class AgentInbox {
   }
 
   /**
-   * Full permissions: send over SMTP. `confirmed` is only ever set by the engine or a command
-   * line after the user approved this exact message; without it nothing is sent.
+   * Full permissions: send over SMTP on its own, with no per-message prompt. The user chose this
+   * when they turned Full permissions on; the lower tiers refuse here with INBOX_PERMISSION.
    */
-  async send(
-    request: SendRequest & { inbox?: string },
-    confirmed: boolean,
-  ): Promise<{ sent: true; to: string[] }> {
+  async send(request: SendRequest & { inbox?: string }): Promise<{ sent: true; to: string[] }> {
     const record = await this.#allowed("send", request.inbox);
-    if (!confirmed)
-      throw new Error(
-        "CONFIRMATION_REQUIRED: sending email is irreversible and needs the user's go-ahead",
-      );
     const clean = cleanSend(request);
     const message = buildMessage({ from: record.address, ...clean });
     const smtp = await SmtpClient.connect(record.smtp);

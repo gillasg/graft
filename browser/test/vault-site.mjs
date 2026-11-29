@@ -155,6 +155,25 @@ const PAGES = {
     </form>`,
   ),
   "/vault/chooser/done": html("Signed in", `<p>Signed in as ${SAVED.username}.</p>`),
+  // A two-step sign-up: email and password, then username and name on the same page before the
+  // account is made. Only the second step's submit creates it.
+  "/vault/join": html(
+    "Create account",
+    form("password") +
+      `<script>
+      document.getElementById("form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        document.querySelector("main").innerHTML = '<h2>Almost there</h2><form id="step2">' +
+          '<label>Username <input name="username" autocomplete="nickname"></label>' +
+          '<label>Full name <input name="fullname" autocomplete="name"></label>' +
+          '<button type="submit">Create Account</button></form>';
+        document.getElementById("step2").addEventListener("submit", (next) => {
+          next.preventDefault();
+          document.querySelector("main").innerHTML = "<h2>Account created</h2><p>Welcome.</p>";
+        });
+      });
+      </script>`,
+  ),
   "/vault/done": html("Welcome", "<p>Welcome.</p>"),
   "/vault/popups": html(
     "Links",

@@ -13,6 +13,27 @@ const ENTITIES: Record<string, string> = {
   quot: '"',
   apos: "'",
   nbsp: " ",
+  // Invisible marks: decoded so dropInvisible removes them (email preheader spacers).
+  zwnj: "\u200c",
+  zwj: "\u200d",
+  shy: "\u00ad",
+  lrm: "\u200e",
+  rlm: "\u200f",
+  ensp: " ",
+  emsp: " ",
+  thinsp: " ",
+  mdash: "\u2014",
+  ndash: "\u2013",
+  hellip: "\u2026",
+  lsquo: "\u2018",
+  rsquo: "\u2019",
+  ldquo: "\u201c",
+  rdquo: "\u201d",
+  bull: "\u2022",
+  middot: "\u00b7",
+  copy: "\u00a9",
+  reg: "\u00ae",
+  trade: "\u2122",
 };
 
 export function decodeEntities(text: string): string {

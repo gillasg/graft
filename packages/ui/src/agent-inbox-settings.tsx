@@ -75,7 +75,7 @@ function InboxRow({
   );
 }
 
-/** The three permissions as one native list; Full permissions asks for a go-ahead first. */
+/** The three permissions as one native list; turning on Full permissions asks once. */
 function InboxPermissions({
   inbox,
   onChange,
@@ -109,30 +109,38 @@ function InboxPermissions({
         </li>
       ))}
       {pending === "full" && (
-        <li className="settings-row sign-in-confirm">
-          <div>
-            <span className="settings-row-text">
-              <span>Allow Graft to send email from this inbox?</span>
-              <small>Each send still waits for you to approve that exact message.</small>
-            </span>
-            <button type="button" className="graft-button" onClick={() => setPending(null)}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="ink-amber-glass"
-              onClick={() => {
-                setPending(null);
-                onChange({ action: "inbox_configure", address: inbox.address, tier: "full" });
-              }}
-            >
-              Allow sending
-            </button>
-          </div>
-        </li>
+        <AllowSending
+          onCancel={() => setPending(null)}
+          onAllow={() => {
+            setPending(null);
+            onChange({ action: "inbox_configure", address: inbox.address, tier: "full" });
+          }}
+        />
       )}
       {inbox.tier !== "otp_verification" && <SenderLists inbox={inbox} onChange={onChange} />}
     </SettingsGroup>
+  );
+}
+
+/** The one-time go-ahead for Full permissions: after it, sends need no per-message prompt. */
+function AllowSending({ onCancel, onAllow }: { onCancel(): void; onAllow(): void }): ReactElement {
+  return (
+    <li className="settings-row sign-in-confirm">
+      <div>
+        <span className="settings-row-text">
+          <span>Allow Graft to send email from this inbox?</span>
+          <small>
+            Graft can then send email on its own, without asking you about each message.
+          </small>
+        </span>
+        <button type="button" className="graft-button" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="ink-amber-glass" onClick={onAllow}>
+          Allow sending
+        </button>
+      </div>
+    </li>
   );
 }
 

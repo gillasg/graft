@@ -2,8 +2,7 @@ import { xoauth2Token } from "./imap.js";
 import { MailSocket, type Endpoint } from "./socket.js";
 
 // A small SMTP submission client: EHLO, STARTTLS when the port asks for it, AUTH PLAIN, one
-// message. It is only ever reached through the inbox's send, which the engine pauses for the
-// user's go-ahead first.
+// message. It is only ever reached through the inbox's send, on Full permissions.
 
 export class SmtpError extends Error {}
 

@@ -6,7 +6,7 @@ import type { InboxTier } from "./config.js";
 // 1. otp_verification (the default): only a one-time code or verification link from the site
 //    being signed into, sent in the last few minutes. No listing, searching, reading or writing.
 // 2. read_draft: also list, search and read (always through the injection shield) and save drafts.
-// 3. full: also send, which is irreversible and always waits for the user's go-ahead.
+// 3. full: also send, on its own with no per-message prompt (the user chose this tier).
 
 export type InboxAction =
   "wait_code" | "wait_link" | "list" | "search" | "read" | "watch" | "draft" | "send";

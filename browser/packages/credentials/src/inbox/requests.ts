@@ -4,8 +4,8 @@ import { AgentInbox, type SendRequest } from "./service.js";
 import type { InboxRecord } from "./config.js";
 
 // The Agent Inbox as agent code reaches it: `{inbox: {action, ...}}`. Codes and verification
-// links never come this way (the engine types and opens them itself), and `send` arrives with
-// `confirmed` only from the engine after the user approved that exact message.
+// links never come this way (the engine types and opens them itself), and `send` goes out
+// directly on Full permissions (the lower tiers refuse it with INBOX_PERMISSION).
 
 export type InboxAgentAction = "status" | "list" | "search" | "read" | "watch" | "draft" | "send";
 
@@ -19,7 +19,6 @@ export interface InboxFields {
   to?: string[] | string;
   subject?: string;
   body?: string;
-  confirmed?: boolean;
 }
 
 export interface InboxRequest {
@@ -38,7 +37,7 @@ export interface InboxStatus {
   tier: InboxRecord["tier"];
   permission: string;
   allows: InboxAction[];
-  /** Send is always irreversible: it pauses for the user's go-ahead. */
+  /** Send is irreversible; on Full permissions it goes out without asking for each message. */
   sendEffect: typeof SEND_EFFECT;
 }
 
@@ -62,7 +61,7 @@ export function inboxStatus(record: InboxRecord): InboxStatus {
   };
 }
 
-/** What a send would do, for the user's go-ahead: who, what, and the start of the body. */
+/** What a send does: who, what, and the start of the body. */
 export function sendPreview(request: { to?: string[] | string; subject?: string; body?: string }): {
   to: string[];
   subject: string;
@@ -103,7 +102,7 @@ export async function handleInboxRequest(
     case "draft":
       return inbox.draft({ ...which, ...sendOf(input) });
     case "send":
-      return inbox.send({ ...which, ...sendOf(input) }, input.confirmed === true);
+      return inbox.send({ ...which, ...sendOf(input) });
   }
 }
 

@@ -218,6 +218,21 @@ test(
         await noWrites();
       });
 
+      await sub("a two-step sign-up saves only after its last step", async () => {
+        await vault.reset();
+        await cell(fillAndSubmit(url("/vault/join")));
+        await noWrites();
+        const { stdout } = await cell(`
+          await page.getByLabel("Username").fill("new-user");
+          await page.getByLabel("Full name").fill("New User");
+          await page.getByRole("button", { name: "Create Account" }).click();
+          await page.title()`);
+        assert.match(stdout, /saved/, stdout);
+        assert.deepEqual(await savedLogins(), [
+          { username: NEW.username, password: NEW.password, host: "127.0.0.1" },
+        ]);
+      });
+
       await sub("a button that does not say submit still saves", async () => {
         await vault.reset();
         const { stdout } = await cell(
