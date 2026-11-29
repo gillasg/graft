@@ -1,3 +1,4 @@
+import type { AttentionRuntime } from "./attention-runtime.js";
 import { rename, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -24,6 +25,8 @@ const PROGRAM_ORIGINS = new Set<string>(["cli", "mcp", "agent", "companion"]);
 const MAX_RECORDS = 200;
 
 export class CoreAttention {
+  /** Hand-offs waiting on the user ("Waiting on you", `graft attention`). */
+  waiting: AttentionRuntime | undefined;
   private readonly records = new Map<string, AttentionRecord>();
   private readonly views = new Map<object, Map<string, { chatId: string; until: number }>>();
   private readonly listeners = new Set<() => void>();

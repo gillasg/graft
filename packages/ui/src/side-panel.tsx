@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactElement, type RefObject } from "react";
 import type { ChatCatalogItemDto } from "@graft/protocol";
 import { PickerChevron } from "./picker-chevron.js";
 import { SidebarIcon } from "./sidebar-icons.js";
+import { WaitingOnYou, type WaitingItem } from "./side-panel-waiting.js";
 
 export interface SidePanelProps {
   chats: readonly Pick<ChatCatalogItemDto, "chatId" | "title" | "updatedAt">[];
@@ -14,6 +15,10 @@ export interface SidePanelProps {
   onNew(): void;
   /** Opens (or focuses) the Manage tab: sites, skills, watches, settings. */
   onManage(): void;
+  /** Hand-offs paused on the user in this browser ("Waiting on you"). */
+  waiting?: readonly WaitingItem[];
+  onOpenWaiting?(tabId: number): void;
+  onDoneWaiting?(tabId: number): void;
 }
 
 /**
@@ -41,6 +46,11 @@ export function SidePanel(props: SidePanelProps): ReactElement {
         label={switcherLabel(props.chats, selected)}
         header={header}
         trigger={trigger}
+      />
+      <WaitingOnYou
+        waiting={props.waiting ?? []}
+        onOpen={(tabId) => props.onOpenWaiting?.(tabId)}
+        onDone={(tabId) => props.onDoneWaiting?.(tabId)}
       />
       <p id="panel-status" role="status" aria-live="polite">
         {props.status}

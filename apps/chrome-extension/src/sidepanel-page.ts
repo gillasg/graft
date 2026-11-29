@@ -11,6 +11,8 @@ import { applyStoredTheme } from "./theme-preferences.js";
 import { observePanelFrameTitle } from "./panel-frame-title.js";
 import { sidePanelSelectionKey as selectionKey } from "./sidebar-selection.js";
 import { openManage } from "./manage-tab.js";
+import { finishWaiting, openWaitingTab, watchWaiting } from "./sidepanel-waiting.js";
+import type { WaitingItem } from "@graft/ui";
 
 const root = requiredElement("root");
 
@@ -32,6 +34,7 @@ let pickerOpen = false;
 let status = "Loading Chats…";
 let updateUi: ((view: ReturnType<typeof createView>) => void) | undefined;
 let routingContext = false;
+let waiting: WaitingItem[] = [];
 
 window.addEventListener("message", (event) => {
   if (
@@ -75,6 +78,9 @@ function createView() {
       setPickerOpen(false);
       void openManage();
     },
+    waiting,
+    onOpenWaiting: (tabId) => void openWaitingTab(tabId),
+    onDoneWaiting: (tabId) => void finishWaiting(tabId),
   };
   return createElement(SidePanel, props);
 }
@@ -99,6 +105,11 @@ const stopObservingTitle = observePanelFrameTitle(
   },
 );
 window.addEventListener("pagehide", stopObservingTitle, { once: true });
+const stopWaiting = watchWaiting((next) => {
+  waiting = next;
+  render();
+});
+window.addEventListener("pagehide", stopWaiting, { once: true });
 render();
 void applyStoredTheme();
 const reconnect = new PageReconnect(start, (message) => {

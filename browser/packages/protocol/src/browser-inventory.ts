@@ -42,7 +42,14 @@ export const BrowserTabSchema = z
     graftUi: z.boolean().optional(),
     /** A pending hand-off: the agent is waiting on the user in this tab since startedAt. */
     handoff: z
-      .object({ message: z.string().max(2000), startedAt: z.number().int().nonnegative() })
+      .object({
+        message: z.string().max(2000),
+        startedAt: z.number().int().nonnegative(),
+        /** auth, captcha or cliff-edge: what is in the way (none: a plain hand-off). */
+        kind: z.string().max(40).optional(),
+        /** The chat (or routine run's chat) whose agent is waiting. */
+        chatId: z.string().max(200).optional(),
+      })
       .strict()
       .optional(),
     /** Set while the debugger cannot reach the tab (another extension's popup is on top). */

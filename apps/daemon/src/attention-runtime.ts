@@ -1,0 +1,128 @@
+import { randomUUID } from "node:crypto";
+import type { RoutineRecord } from "@graft/domain";
+import { appendEventLog } from "@graft/location";
+import { scrubSecrets } from "@graft/protocol";
+import { AttentionQueue, type AttentionEntry, type PendingTab } from "./attention-queue.js";
+import { sharedQueue } from "./routine-webhook.js";
+import type { WebhookQueue } from "./webhook-queue.js";
+
+// Wires the "Waiting on you" queue into the daemon: it follows the browsers' pending hand-offs,
+// and each new one is pinged once. A hand-off in a routine's run (a scheduled watcher, a Tripwire
+// sweep) posts `handoff.requested` to that routine's webhook when it has one, every hand-off goes
+// to the event log (`graft mcp` serves it as graft/handoff.requested) and to the daemon's log, so a
+// phone or chat notifier can tell the user once. The run itself keeps waiting and resumes by
+// itself when the user solves it; nothing here retries or cancels it.
+
+const SYNC_MS = 2_000;
+
+export interface AttentionBrowser {
+  pendingTabs(): PendingTab[];
+  answerHandoff(clientInstanceId: string, tabId: number, answer: "done" | "cancelled"): boolean;
+}
+
+export interface AttentionRuntimeDeps {
+  directory: string;
+  browser: AttentionBrowser;
+  routines: () => readonly Pick<RoutineRecord, "routineId" | "title" | "chatId" | "webhook">[];
+  waitingChats?: () => ReadonlyMap<string, { message: string }>;
+  queue?: WebhookQueue;
+  log?: (line: string) => void;
+  now?: () => Date;
+}
+
+/** The `handoff.requested` body a routine's webhook receives. */
+export function handoffEvent(entry: AttentionEntry, at: Date): Record<string, unknown> {
+  return scrubSecrets({
+    event: "handoff.requested",
+    id: entry.id,
+    routineId: entry.routineId ?? null,
+    title: entry.routineTitle ?? null,
+    chatId: entry.chatId ?? null,
+    tabId: entry.tabId,
+    url: entry.url,
+    message: entry.message,
+    kind: entry.kind,
+    since: entry.since,
+    firedAt: at.toISOString(),
+  }) as Record<string, unknown>;
+}
+
+/** Pings one new hand-off: the routine's webhook (if set), the event log and the daemon log. */
+export async function pingHandoff(
+  entry: AttentionEntry,
+  deps: Pick<AttentionRuntimeDeps, "directory" | "routines" | "queue" | "log" | "now">,
+): Promise<void> {
+  const at = (deps.now ?? (() => new Date()))();
+  const body = handoffEvent(entry, at);
+  const routine = entry.routineId
+    ? deps.routines().find((item) => item.routineId === entry.routineId)
+    : undefined;
+  if (routine?.webhook?.url)
+    (deps.queue ?? sharedQueue()).add({
+      id: randomUUID(),
+      url: routine.webhook.url,
+      secret: routine.webhook.secret ?? null,
+      body: JSON.stringify(body),
+    });
+  (deps.log ?? ((line) => console.error(line)))(
+    `[graft] handoff.requested ${entry.id}${entry.routineId ? ` routine ${entry.routineId}` : ""}: ${entry.message.slice(0, 120)} (${entry.url.slice(0, 200)})`,
+  );
+  await appendEventLog(deps.directory, {
+    kind: "handoff",
+    routineId: entry.routineId ?? "",
+    site: siteOf(entry.url),
+    title: entry.routineTitle ?? entry.message.slice(0, 120),
+    value: body,
+    firedAt: at.toISOString(),
+  }).catch(() => undefined);
+}
+
+function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+export interface AttentionRuntime {
+  queue: AttentionQueue;
+  /** Answers an entry for the user (Done, or dismiss): its run resumes. False when unknown. */
+  resolve(id: string, answer?: "done" | "cancelled"): boolean;
+  sync(): void;
+  close(): void;
+}
+
+export function installAttention(deps: AttentionRuntimeDeps): AttentionRuntime {
+  const queue = new AttentionQueue({
+    directory: deps.directory,
+    routineFor: (chatId) => {
+      const routine = deps.routines().find((item) => item.chatId === chatId);
+      return routine ? { routineId: routine.routineId, title: routine.title } : undefined;
+    },
+    waitingChat: (message) => {
+      for (const [chatId, waiting] of deps.waitingChats?.() ?? [])
+        if (waiting.message && message.startsWith(waiting.message.slice(0, 200))) return chatId;
+      return undefined;
+    },
+  });
+  queue.onRequested((entry) => void pingHandoff(entry, deps).catch(() => undefined));
+  const sync = () => {
+    queue.sync(deps.browser.pendingTabs());
+  };
+  const timer = setInterval(sync, SYNC_MS);
+  timer.unref?.();
+  sync();
+  return {
+    queue,
+    sync,
+    resolve: (id, answer = "done") => {
+      const entry = queue.get(id);
+      if (!entry) return false;
+      const sent = deps.browser.answerHandoff(entry.clientInstanceId, entry.tabId, answer);
+      if (sent) queue.drop(id);
+      return sent;
+    },
+    close: () => clearInterval(timer),
+  };
+}

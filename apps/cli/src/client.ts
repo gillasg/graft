@@ -346,6 +346,15 @@ export class GraftClient {
     if (reply.ok !== true) throw new Error(String(reply.error ?? `Could not use ${browser}.`));
   }
 
+  /** `graft attention`: the hand-offs waiting on the user, or answer one by id. */
+  attentionQueue(body: {
+    action: "list" | "resolve";
+    id?: string;
+    answer?: "done" | "cancelled";
+  }): Promise<Json> {
+    return this.ask("core.waiting", body, "core.waiting.result");
+  }
+
   /** Reads or changes the sites agents may not use (the extension's settings list). */
   blocked(body: { action: "read" | "add" | "remove"; site?: string }): Promise<Json> {
     const requestId = randomUUID();

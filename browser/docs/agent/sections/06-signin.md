@@ -28,6 +28,21 @@ For a personal site with no agent account, hand off: the user signs in, and thei
 theirs. Never write a password, a one-time code or a verification link into your answer, a file or
 a message, even one you made: say whether it was saved.
 
+Agent Accounts also remember **how** each site signs in, and `bu.signIn()` reads that first:
+`password` (the form), `email-otp` (it types the email, then the code mailed to the Agent Inbox),
+`magic-link` (it opens the mailed link), `google` (it clicks the site's Continue with Google button
+and answers Google's chooser and consent with the Google account this Chrome profile is signed
+into; no password exists or is saved) or `phone-only` (reason `PHONE_ONLY`: hand off with
+`kind: 'auth'`). A site with only Continue with Google, or one you signed up on that way:
+`await bu.signInWithGoogle({account?})` (the same as `bu.signIn({method: 'google'})`), which records
+the Google account on success. `GOOGLE_SIGN_IN_NEEDED` means this profile is not signed into
+Google: hand off. When a sign-up used email codes, a link or a phone, record it with
+`await bu.saveAccount({method, account})`; never invent a password for a Google or passwordless
+site. A one-touch check (Cloudflare Turnstile or a reCAPTCHA checkbox) holding the form back gets
+exactly one human-like click inside `bu.signIn()` and one more submit (`check: 'passed'|'waiting'|
+'puzzle'` says how it went); a puzzle or hCaptcha is never clicked and comes back as `CAPTCHA`, so
+hand off.
+
 A page that holds a password you did not type (bu.signIn's, Chrome's autofill or the user's) still
 takes navigation, reads and clicks. After a failed `bu.signIn()` the same `page` keeps working, and
 the email stays in its field (only the password is cleared). The password value is hidden from you.
@@ -60,7 +75,10 @@ and pop-ups with `page.overlays.dismiss()`, a checkbox check with one click like
 back with `bu.handoff("...")` only for what is left: a code that never arrived, a passkey or
 approval on the user's device, a payment confirmation, a check that is still there after your
 try, or a choice that is theirs. Before a click that opens a passkey or 2FA prompt the page
-blocks on, start it first with `{start: true}` (help('signin')).
+blocks on, start it first with `{start: true}` (help('signin')). In a routine or anything that must
+not block, `bu.handoff(message, {wait: false})` registers it and returns at once: it shows on the
+user's "Waiting on you" list (`graft attention`, the side panel), a routine's webhook gets one
+`handoff.requested` ping, and it clears by itself when the user finishes it.
 
 A bot wall or captcha (Cloudflare, DataDome, reCAPTCHA, hCaptcha and the like) logs a
 `[warn] challenge:` line when the page opens. Try passing it yourself first (up to 3 tries): click
