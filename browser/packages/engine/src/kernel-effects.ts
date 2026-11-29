@@ -53,7 +53,7 @@ export const EFFECTS = [
   {
     name: "secret.inbox",
     call: "bu.inbox.status/list/search/read/watch/draft/send",
-    does: "the Agent Inbox within its permission tier; mail is shielded untrusted data and send waits for the user's go-ahead",
+    does: "the Agent Inbox within its permission tier; mail is shielded untrusted data and send goes out directly on Full permissions",
     needs: [],
     errors: ["INVALID_INPUT"],
   },

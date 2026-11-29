@@ -22,10 +22,10 @@ test("an account reads as site · username · who made it", () => {
   );
 });
 
-test("graft_inbox never sends and needs a connected inbox", async () => {
-  assert.ok(!INBOX_TOOL.inputSchema.properties.action.enum.includes("send"));
+test("graft_inbox offers send within the tier and needs a connected inbox", async () => {
+  assert.ok(INBOX_TOOL.inputSchema.properties.action.enum.includes("send"));
   const directory = await mkdtemp(join(tmpdir(), "graft-inbox-tool-"));
-  await assert.rejects(inboxTool({ action: "send", to: ["a@b.co"] }, directory), /browser_code/);
+  await assert.rejects(inboxTool({ action: "send", to: ["a@b.co"] }, directory), /NO_INBOX/);
   assert.deepEqual(await inboxTool({ action: "status" }, directory), { inboxes: [] });
   await assert.rejects(inboxTool({ action: "list" }, directory), /NO_INBOX/);
 });

@@ -24,6 +24,12 @@ export interface VaultForm {
   signup: boolean;
   /** The page says the password was refused (an alert naming a wrong or expired password). */
   refused?: boolean;
+  /**
+   * With the password field gone, the page is still a later step of the same sign-up (an unsolved
+   * captcha, or a register form asking for a username or name with a Create account button), so
+   * the account does not exist yet. A code or email-check step is not this: the account is made.
+   */
+  signupStep?: boolean;
 }
 
 export interface VaultCandidate extends VaultForm {
@@ -80,10 +86,25 @@ const PROBE = `(() => {
     const text = ownText(el);
     return Boolean(text) && text.length <= max && REFUSAL.test(text) && shown(el) && !interactive(el);
   };
+  // A later step of a sign-up: an unsolved captcha, or (with no code field) a register page that
+  // still asks for names with a Create account / Next button.
+  const signupStep = () => {
+    const code = fields.some((el) => el.autocomplete === "one-time-code" || el.maxLength === 1 ||
+      /\\b(otp|code|pin|token|verif)/i.test([el.name, el.id, el.placeholder, el.getAttribute("aria-label")].join(" ")));
+    if (code) return false;
+    const frames = [...document.querySelectorAll("iframe")].filter(shown).map((el) => el.src || "");
+    const response = [...document.querySelectorAll('[name="g-recaptcha-response"], [name="h-captcha-response"], [name="cf-turnstile-response"]')];
+    if (frames.some((src) => /recaptcha|hcaptcha|challenges\\.cloudflare|arkoselabs|funcaptcha/.test(src)) && response.some((el) => !el.value)) return true;
+    if (!/(sign ?up|register|create.?account|join)/i.test(document.title + " " + location.pathname)) return false;
+    const asks = fields.some((el) => ["text", "email", "tel", ""].includes(el.type) &&
+      /user|name|nick|handle|birth|country/i.test([el.name, el.id, el.placeholder, el.autocomplete].join(" ")));
+    const buttons = [...document.querySelectorAll("button, input[type=submit], [role=button]")].filter(shown);
+    return asks && buttons.some((el) => /^(create (my )?account|sign ?up|register|join|next|continue)\\b/i.test((el.textContent || el.value || "").trim()));
+  };
   const refused =
     [...document.querySelectorAll("[role=alert], [aria-live], [data-error], [class*=error i], [id*=error i], [class*=invalid i]")].some((el) => says(el, 300)) ||
     [...document.querySelectorAll("p, span, div, h1, h2, h3, h4, li")].some((el) => leaf(el) && says(el, 200));
-  if (!password) return {url: location.href, site, hasPassword: false, password: "", username: "", signup: false, refused};
+  if (!password) return {url: location.href, site, hasPassword: false, password: "", username: "", signup: false, refused, signupStep: signupStep()};
   const form = password.form || password.closest("form");
   const inputs = [...(form || document).querySelectorAll("input")];
   const user = inputs.find((el) => el !== password && ["text", "email", "tel", ""].includes(el.type) &&
@@ -266,7 +287,8 @@ async function formAfterSubmit(tabId: number): Promise<VaultForm | undefined> {
   const deadline = Date.now() + SUBMIT_SETTLE_MS;
   let form = await probeVaultForm(tabId).catch(() => undefined);
   // undefined: the page is between documents (it navigated), so keep looking.
-  while ((form === undefined || form.hasPassword) && Date.now() < deadline) {
+  // A sign-up step left showing may still be on its way to the next page: wait it out too.
+  while ((form === undefined || form.hasPassword || form.signupStep) && Date.now() < deadline) {
     // A refusal named beside the form is final: no need to wait out a slow site's silence.
     if (form?.hasPassword && form.refused) return form;
     await new Promise((resolve) => setTimeout(resolve, 250));
@@ -275,10 +297,16 @@ async function formAfterSubmit(tabId: number): Promise<VaultForm | undefined> {
   return form;
 }
 
-export function vaultSubmissionSucceeded(after: VaultForm | undefined): boolean {
+export function vaultSubmissionSucceeded(
+  after: VaultForm | undefined,
+  candidate?: Pick<VaultForm, "signup">,
+): boolean {
   // A form gone with an error left in its place (a bounce to a code step that names a refusal) is
   // not a success: saving then would keep a password the site never took.
-  return Boolean(after && !after.hasPassword && !after.refused);
+  if (!after || after.hasPassword || after.refused) return false;
+  // Step 1 of a multi-step sign-up: the account is not made yet. Not saved, and kept for the
+  // final step's submit.
+  return !(candidate?.signup && after.signupStep);
 }
 
 /**
@@ -347,10 +375,11 @@ export async function finishVaultCapture(
     tab: tabId,
     hasPassword: after?.hasPassword,
     refused: after?.refused,
+    signupStep: after?.signupStep,
   });
-  if (!vaultSubmissionSucceeded(after)) {
+  if (!vaultSubmissionSucceeded(after, candidate)) {
     // Only discard when the site explicitly refused the login; a non-submit click (e.g. checkbox)
-    // leaves the password form intact so the real submit right after it can still save.
+    // or an unfinished sign-up step keeps it, so the real final submit can still save.
     if (after?.refused) forgetVaultCandidate(tabId);
     return undefined;
   }

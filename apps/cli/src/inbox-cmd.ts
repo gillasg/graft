@@ -5,7 +5,6 @@ import {
   handleInboxRequest,
   isTier,
   presetFor,
-  sendPreview,
   type InboxPreset,
   type InboxRecord,
 } from "@browserkit/credentials";
@@ -13,13 +12,12 @@ import { bridgeDataDirectory } from "@browserkit/tools/site-to-api";
 import { flag, has, type Args } from "browserkit/dist/args.js";
 import type { Command } from "browserkit/dist/usage.js";
 import { oauthClient, oauthProvider, runOAuthFlow } from "./inbox-oauth-cmd.js";
-import { confirmAtTerminal, readSecret } from "./secret-input.js";
+import { readSecret } from "./secret-input.js";
 
 // `graft inbox`: the Agent Inbox, the user's own mailbox reached over IMAP/SMTP from this machine.
 // Setup (connect, tier, senders, disconnect) is the user's; the reading and writing commands are
-// the same calls agents make, inside the inbox's permission tier. A send always asks the person
-// at the terminal first, and with no terminal (another agent driving the command line) it is
-// refused: sending is irreversible.
+// the same calls agents make, inside the inbox's permission tier. A send goes out directly on
+// Full permissions (no prompt); the lower tiers refuse it with INBOX_PERMISSION.
 
 export const inboxUsage = `Usage: graft inbox status [--json]
        graft inbox connect <address> [--preset gmail|outlook|fastmail|icloud|custom]
@@ -41,7 +39,7 @@ export const inboxUsage = `Usage: graft inbox status [--json]
   own and stay in the OS keychain.
   Tiers: otp_verification (the default; only sign-in codes and verification links),
   read_draft (also list, search, read through the injection shield, and drafts),
-  full (also send, which always asks you first).`;
+  full (also send: email goes out on its own, with no prompt for each message).`;
 
 const directory = () => bridgeDataDirectory();
 const inbox = () => new AgentInbox(directory(), new OsKeychain({ directory: directory() }));
@@ -183,30 +181,12 @@ async function mail(args: Args): Promise<number> {
     body: flag(args, "body") ?? "",
   };
   const fields = mailFields(action, value, args, message);
-  if (action === "send") fields.confirmed = await confirmSend(message);
   const answer = await handleInboxRequest(
     { inbox: { ...fields, action } } as Parameters<typeof handleInboxRequest>[0],
     directory(),
   );
   process.stdout.write(JSON.stringify(answer, null, has(args, "json") ? 0 : 2) + "\n");
   return 0;
-}
-
-async function confirmSend(message: {
-  to: string[];
-  subject: string;
-  body: string;
-}): Promise<boolean> {
-  const preview = sendPreview(message);
-  process.stderr.write(
-    `To: ${preview.to.join(", ")}\nSubject: ${preview.subject}\n\n${preview.preview}\n\n`,
-  );
-  const yes = await confirmAtTerminal("Sending email is irreversible. Send it? [y/N] ");
-  if (!yes)
-    throw new Error(
-      "CONFIRMATION_REQUIRED: the send was not approved at a terminal, so nothing was sent",
-    );
-  return true;
 }
 
 export async function inboxCommand(args: Args): Promise<number> {

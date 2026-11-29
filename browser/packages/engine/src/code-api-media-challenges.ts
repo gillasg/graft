@@ -91,15 +91,21 @@ function __pageChallenge() {
 }
 var __CHALLENGE_ADVICE = {
   'bot-check': 'It often clears by itself: wait a few seconds once. If it stays, bu.handoff() so the user can pass it; never retry in a loop.',
-  captcha: 'A check for people: bu.handoff(message, {wait: true}) asks the user and continues once it is gone. Never solve or click through it yourself.',
+  captcha: 'A puzzle for people (image grid, slider, audio): bu.handoff(message, {wait: true}) at once; it asks the user and continues once it is gone. Never try to solve a puzzle yourself.',
+  'captcha-touch': 'A one-touch check: try it once like a person, page.clickAt on the checkbox (page.hold(target, {ms}) or page.holdAt(x, y, {ms}) for press-and-hold), then wait a few seconds. Only if a puzzle (image grid, slider, audio) opens or the check is still there, bu.handoff(message, {wait: true}). Never try more than once.',
   blocked: 'The site refused this request; repeating it will not help. Use another route (its API, another source) or tell the user.',
   'rate-limit': 'Slow down: wait before the next request and stop parallel requests to this site.',
   login: 'The user is signed out here: await bu.signIn() signs in from Agent Accounts (it returns {signedIn, reason}); if it cannot (reason NO_SAVED_LOGIN, KEYCHAIN_UNAVAILABLE, NEEDS_CODE, CAPTCHA), bu.handoff("Please sign in") and continue after.',
 };
+var __ONE_TOUCH = new Set(['checkbox', 'Turnstile widget', 'press-and-hold check']);
+function __challengeAdvice(c) {
+  if (c.kind === 'captcha' && __ONE_TOUCH.has(c.evidence)) return __CHALLENGE_ADVICE['captcha-touch'];
+  return __CHALLENGE_ADVICE[c.kind];
+}
 var __challengeSeen = new Set();
 async function __challenges(target) {
   var found = await browser.page(target).peek(__pageChallenge).catch(() => []);
-  return (found || []).map((c) => ({...c, advice: __CHALLENGE_ADVICE[c.kind]}));
+  return (found || []).map((c) => ({...c, advice: __challengeAdvice(c)}));
 }
 // bu.handoff(message, {wait: true}): the user passes a bot check or captcha in the tab and the
 // cell carries on by itself once the check is gone (or they click Done), with no new message.

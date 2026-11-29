@@ -23,6 +23,25 @@ test("a failed signup keeps the password form and is not offered for saving", ()
   assert.equal(vaultSubmissionSucceeded(undefined), false);
 });
 
+test("a multi-step sign-up waits for its last step; a code step or a login saves at once", () => {
+  const candidate = { signup: true };
+  // (a) Step 1 done, step 2 (username, captcha, Create account) still showing: not yet.
+  const step2 = { ...form("https://huggingface.co/join", false), signupStep: true };
+  assert.equal(vaultSubmissionSucceeded(step2, candidate), false);
+  assert.equal(step2.refused, undefined, "an unfinished step is not a refusal, so it stays armed");
+  // (b) The last step went through.
+  const done = { ...form("https://huggingface.co/welcome", false), signupStep: false };
+  assert.equal(vaultSubmissionSucceeded(done, candidate), true);
+  // (c) A sign-up that lands on an email code screen: the account exists, so it saves.
+  assert.equal(
+    vaultSubmissionSucceeded({ ...form("https://example.com/join/verify", false) }, candidate),
+    true,
+  );
+  // (d) A normal login is never held back by a sign-up step.
+  assert.equal(vaultSubmissionSucceeded(step2, { signup: false }), true);
+  assert.equal(vaultSubmissionSucceeded({ ...step2, refused: true }, candidate), false);
+});
+
 test("Chrome's suggestions open from the empty username, else the password", async () => {
   const { chromeField } = await import("../packages/engine/dist/native-browser-signin-chrome.js");
   const screen = (fields) => ({

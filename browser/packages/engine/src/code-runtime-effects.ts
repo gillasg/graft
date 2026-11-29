@@ -146,11 +146,7 @@ function signUpEffects(host: EffectHost): Effect<Cell>[] {
       name: "secret.inbox",
       match: isInboxCall,
       run: (cell, value) =>
-        inboxCall(
-          value as { inbox: Record<string, unknown> },
-          (ask) => host.callCore(cell, ask),
-          (request) => host.handoff(cell, request),
-        ),
+        inboxCall(value as { inbox: Record<string, unknown> }, (ask) => host.callCore(cell, ask)),
     },
   ];
 }

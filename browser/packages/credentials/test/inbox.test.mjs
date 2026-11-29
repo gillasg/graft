@@ -128,7 +128,7 @@ test("Tier 1 (OTP & verification) finds the site's code and link, refuses everyt
     assert.equal(await inbox.waitCode({ host: "gitlab.com", waitMs: 0 }), undefined);
     for (const action of ["list", "search", "read", "draft", "send"]) {
       const request = {
-        inbox: { action, id: "1", to: ["a@b.co"], subject: "s", body: "b", confirmed: true },
+        inbox: { action, id: "1", to: ["a@b.co"], subject: "s", body: "b" },
       };
       await assert.rejects(handleInboxRequest(request, directory, store), (error) =>
         error.message.startsWith(INBOX_PERMISSION),
@@ -232,7 +232,6 @@ test("Tier 2 (Read & draft) searches through the shield, drafts, and refuses sen
             to: ["alice@corp.dev"],
             subject: "s",
             body: "b",
-            confirmed: true,
           },
         },
         directory,
@@ -278,7 +277,7 @@ test("watch returns only mail that arrived since the last check", async () => {
   }
 });
 
-test("Tier 3 (Full) sends only with the user's go-ahead, and send is irreversible", async () => {
+test("Tier 3 (Full) sends directly with no confirmation, and send is irreversible", async () => {
   const { server, directory, store } = await setup("full");
   try {
     const status = await handleInboxRequest({ inbox: { action: "status" } }, directory, store);
@@ -290,23 +289,14 @@ test("Tier 3 (Full) sends only with the user's go-ahead, and send is irreversibl
       subject: "Hello",
       body: "Hi Bob.\n.\nBye",
     };
-    await assert.rejects(
-      handleInboxRequest({ inbox: request }, directory, store),
-      /CONFIRMATION_REQUIRED/,
-    );
-    assert.equal(server.state.sent.length, 0);
-    const sent = await handleInboxRequest(
-      { inbox: { ...request, confirmed: true } },
-      directory,
-      store,
-    );
+    const sent = await handleInboxRequest({ inbox: request }, directory, store);
     assert.deepEqual(sent, { sent: true, to: ["bob@corp.dev"] });
     assert.equal(server.state.sent.length, 1);
     assert.equal(server.state.sent[0].to[0], "<bob@corp.dev>");
     assert.match(server.state.sent[0].raw, /^Subject: Hello$/m);
     await assert.rejects(
       handleInboxRequest(
-        { inbox: { ...request, subject: "x\r\nBcc: all@corp.dev", confirmed: true } },
+        { inbox: { ...request, subject: "x\r\nBcc: all@corp.dev" } },
         directory,
         store,
       ),
@@ -360,4 +350,24 @@ test("the shield drops hidden text and keeps what a person sees", () => {
     html: "",
   });
   assert.equal(shielded.text, "<untrusted-email>\nplain  body\n</untrusted-email>");
+});
+
+test("preheader spacers (&zwnj;&nbsp;) and common named entities never reach previews", async () => {
+  const spacer = "&zwnj;&nbsp;&zwnj;&nbsp;&zwj;&shy;&lrm;&rlm;&ensp;&emsp;&thinsp;".repeat(8);
+  const html = `<div>Your order shipped${spacer}</div><p>Tom&rsquo;s &ldquo;Box&rdquo; &mdash; 3&ndash;5 days&hellip; &bull; &copy; &reg; &trade; &middot;</p>`;
+  const text = htmlToVisibleText(html);
+  assert.doesNotMatch(text, /&[a-z]+;/i);
+  assert.doesNotMatch(text, /[​-‏­]/);
+  assert.equal(text, "Your order shipped\nTom’s “Box” — 3–5 days… • © ® ™ ·");
+  const shielded = shieldMessage({ from: "a", subject: "s", text: "", html });
+  assert.doesNotMatch(shielded.text, /&zwnj;|&nbsp;|‌/);
+  const { server, inbox } = await setup("read_draft");
+  try {
+    server.add(mailMessage({ from: "shop@corp.dev", subject: "Shipped", text: "", html }));
+    const [message] = await inbox.listMessages({});
+    assert.ok(message.preview.startsWith("Your order shipped\nTom’s"), message.preview);
+    assert.doesNotMatch(message.preview, /&[a-z]+;|[​-‏­]/i);
+  } finally {
+    await server.close();
+  }
 });
