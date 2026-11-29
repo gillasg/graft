@@ -63,11 +63,13 @@ try, or a choice that is theirs. Before a click that opens a passkey or 2FA prom
 blocks on, start it first with `{start: true}` (help('signin')).
 
 A bot wall or captcha (Cloudflare, DataDome, reCAPTCHA, hCaptcha and the like) logs a
-`[warn] challenge:` line when the page opens. Try passing it yourself first: click a checkbox with
-`page.clickAt`, hold a press-and-hold check with `page.hold(target, {ms})` or
-`page.holdAt(x, y, {ms})`, or inspect an image/text/slider puzzle with `page.widgetShot({selector?})`
-and try solving it a few times (up to 3 tries). Only if it still does not clear after a few tries,
-call `await bu.handoff("Please finish the check", {wait: true})`, which returns once the page is
-clear. "Just a moment" / "Checking your browser" pages clear by themselves: wait, never click or
-reload. To reuse the signed-in session from a script, `browserkit session export <site>` or
+`[warn] challenge:` line when the page opens. Try passing it yourself first (up to 3 tries): click
+a checkbox with `page.clickAt`, hold a press-and-hold check with `page.hold(target, {ms})` or
+`page.holdAt(x, y, {ms})`, or inspect a puzzle with `page.widgetShot({selector?})` or
+`page.screenshot()` and solve it with clicks, drags, or typing — and also try refreshing for an
+easier puzzle, switching to an audio/accessibility challenge, or taking an alternate route (such as
+Google sign-in) if the page offers one. Only if it still does not clear, call
+`await bu.handoff("Please finish the check", {wait: true})`, which returns once the page is clear.
+"Just a moment" / "Checking your browser" pages clear by themselves: wait, never click or reload.
+To reuse the signed-in session from a script, `browserkit session export <site>` or
 `browserkit cookies export <site>` saves the cookies, mapped site or not. `help('gated')`.
