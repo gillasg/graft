@@ -80,12 +80,14 @@ not block, `bu.handoff(message, {wait: false})` registers it and returns at once
 user's "Waiting on you" list (`graft attention`, the side panel), a routine's webhook gets one
 `handoff.requested` ping, and it clears by itself when the user finishes it.
 
-A bot wall (Cloudflare, DataDome and the like) logs a `[warn] challenge:` line when the page opens.
-Try its checkbox once (`page.clickAt` on it). A press-and-hold check gets one try with
-`page.hold(target, {ms})` or `page.holdAt(x, y, {ms})`; if the check is still there,
-`await bu.handoff("Please finish the check", {wait: true})` returns once the page is clear. Never
-try more than once. "Just a moment" / "Checking your browser" pages clear by themselves: wait,
-never click or reload. `page.widgetShot({selector?})` crops one widget (default: the visible check
-frame) to look at it. To reuse the signed-in session from a script, `browserkit session export
-<site>` or `browserkit cookies export <site>` saves the cookies, mapped site or not.
-`help('gated')`.
+A bot wall or captcha (Cloudflare, DataDome, reCAPTCHA, hCaptcha and the like) logs a
+`[warn] challenge:` line when the page opens. Try passing it yourself first (up to 3 tries): click
+a checkbox with `page.clickAt`, hold a press-and-hold check with `page.hold(target, {ms})` or
+`page.holdAt(x, y, {ms})`, or inspect a puzzle with `page.widgetShot({selector?})` or
+`page.screenshot()` and solve it with clicks, drags, or typing — and also try refreshing for an
+easier puzzle, switching to an audio/accessibility challenge, or taking an alternate route (such as
+Google sign-in) if the page offers one. Only if it still does not clear, call
+`await bu.handoff("Please finish the check", {wait: true})`, which returns once the page is clear.
+"Just a moment" / "Checking your browser" pages clear by themselves: wait, never click or reload.
+To reuse the signed-in session from a script, `browserkit session export <site>` or
+`browserkit cookies export <site>` saves the cookies, mapped site or not. `help('gated')`.
