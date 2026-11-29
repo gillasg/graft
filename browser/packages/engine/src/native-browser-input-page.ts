@@ -23,7 +23,17 @@ function coveringElement(this: HTMLElement): string {
   const fields = [...layer.querySelectorAll("input,textarea,select,[role=combobox]")]
     .slice(0, 5)
     .map((el) => `"${label(el) || el.getAttribute("name") || "field"}"`);
-  const parts = [`covered by ${role} "${label(layer)}"`];
+  const name = label(layer);
+  // A layer with no name and no text (Medium's and Chess.com's `div ""`) is a backdrop or a
+  // loading screen: say so, and how to get past it, instead of naming nothing.
+  if (!name && !fields.length) {
+    const style = getComputedStyle(layer);
+    const clear =
+      Number(style.opacity) < 0.05 ||
+      /^(transparent|rgba\(0, 0, 0, 0\))$/.test(style.backgroundColor);
+    return `covered by an unnamed ${clear ? "invisible " : ""}${role} layer (a backdrop or loading screen) that stayed for the whole step: press Escape (page.keyboard.press("Escape")) or bu.clear() to close it, or click with {force: true}`;
+  }
+  const parts = [`covered by ${role} "${name}"`];
   if (fields.length) parts.push(`its fields: ${fields.join(", ")}`);
   parts.push("act inside it (bu.state() shows its ids) or close it first");
   return parts.join("; ");

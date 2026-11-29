@@ -183,6 +183,14 @@ test(
         assert.equal(checkClicks.count, 1, "never a second click");
       });
 
+      // Batch 4 (AniList): CAPTCHA twice with no click, because the "Login" div was never clicked.
+      await t.test("a div Login beside a passed Turnstile signs in, not CAPTCHA", async () => {
+        checkClicks.count = 0;
+        const { result: answer } = await signIn(at("/signin/div-submit"));
+        assert.equal(answer.signedIn, true, JSON.stringify(answer));
+        assert.equal(checkClicks.count, 0, "a passed check is not clicked");
+      });
+
       await t.test("a puzzle on the page is never clicked", async () => {
         checkClicks.count = 0;
         const { result: answer } = await signIn(at("/signin/puzzle"));

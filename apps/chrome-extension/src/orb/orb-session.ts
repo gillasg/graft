@@ -78,10 +78,13 @@ export class OrbSession {
   }
 
   async model(): Promise<{ model: { provider: string; id: string }; thinkingLevel: string }> {
-    const result = await command(this.requireCatalog(), {
-      operation: "chat.model-catalog",
-      payload: {},
-    });
+    // Bounded: a daemon that keeps answering pings but never this (its model list stuck on a
+    // provider call) held the box on "Thinking" for minutes with no chat and no error.
+    const result = await command(
+      this.requireCatalog(),
+      { operation: "chat.model-catalog", payload: {} },
+      MODEL_WAIT_MS,
+    );
     if (result.kind !== "chat.model-catalog") throw new Error("Pi did not return its models.");
     return pickModel(result.catalog);
   }
@@ -97,7 +100,7 @@ export class OrbSession {
   ): Promise<void> {
     await this.ensureCatalog();
     const [{ model, thinkingLevel }, ...captured] = await Promise.all([
-      this.modelChoice ?? this.model(),
+      this.chooseModel(),
       ...tabIds.map((tabId) => this.page(tabId)),
     ]);
     const pages = captured
@@ -123,6 +126,17 @@ export class OrbSession {
     this.chatId = result.chat.chatId;
     created?.(result.chat.chatId);
     await this.follow(result.chat.chatId);
+  }
+
+  /** The model chosen ahead, or a fresh pick when that one failed or never answered. */
+  private async chooseModel(): ReturnType<OrbSession["model"]> {
+    const ahead = this.modelChoice;
+    if (ahead) {
+      const chosen = await ahead.catch(() => undefined);
+      if (chosen) return chosen;
+      this.modelChoice = undefined;
+    }
+    return this.model();
   }
 
   /** Follows another chat (the switcher), or none (a new chat to compose). */
@@ -251,6 +265,7 @@ export function withTarget(
 
 const CAPTURE_WAIT_MS = 4_000;
 const SEND_WAIT_MS = 45_000;
+export const MODEL_WAIT_MS = 15_000;
 
 /** The work's answer, or undefined once `ms` passed without one. */
 export function withinMs<T>(ms: number, work: Promise<T>): Promise<T | undefined> {

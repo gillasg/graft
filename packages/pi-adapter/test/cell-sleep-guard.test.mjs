@@ -54,3 +54,13 @@ test("waits that fill the deadline are refused; a short wait is not", () => {
   assert.ok(!sleepsPastDeadline(30_000, 60_000));
   assert.ok(!sleepsPastDeadline(0, 60_000));
 });
+
+// Batch 4 (Quora, Discogs): under a second of the run left was raised to a 1 s cell, and the
+// cell's own 4 s of waits were then refused as if the cell were too long. A short deadline that
+// comes from the run's budget says so, and says to answer, not to split the cell.
+test("a deadline cut short by the run's budget says to answer, not to split", () => {
+  const message = cellSleepRefusal(5_000, 4_000, true);
+  assert.match(message, /time budget left/);
+  assert.match(message, /Answer with what you have/);
+  assert.doesNotMatch(cellSleepRefusal(60_000, 70_000), /time budget/);
+});

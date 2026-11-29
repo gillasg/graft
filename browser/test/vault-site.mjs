@@ -57,6 +57,22 @@ const BAD_CODE_STEP = `
   <form><label>Code <input name="code" autocomplete="one-time-code"></label>
   <button type="submit">Verify</button></form>`;
 
+// Cloudflare's dashboard and Backloggd: the sign-up takes five seconds before the page moves on.
+const slowerScript = slowScript(5000);
+
+// A Turnstile check already passed: its frame stays on the form with its answer filled in.
+const PASSED_TURNSTILE = `
+  <iframe title="Widget containing a Cloudflare security challenge" src="/vault/challenges.cloudflare.com/widget" width="300" height="65"></iframe>
+  <input type="hidden" name="cf-turnstile-response" value="passed-token">`;
+
+// Discogs: login.X hands the new account to accounts.X through a blank page that draws the
+// "check your email" wall a moment later.
+const HOP = `<!doctype html><meta charset="utf-8"><title>Loading</title><main></main>
+  <script>setTimeout(() => {
+    document.title = "Email Verification Pending";
+    document.querySelector("main").innerHTML = "<h2>Check your email</h2><p>We sent a verification link to you. Open it to finish setting up your account.</p>";
+  }, 1200);</script>`;
+
 const PAGES = {
   "/vault/instant": html(
     "Create account",
@@ -198,6 +214,17 @@ const PAGES = {
     ),
   ),
   "/vault/done": html("Welcome", "<p>Welcome.</p>"),
+  "/vault/slower": html("Create account", form("password", PASSED_TURNSTILE) + slowerScript),
+  "/vault/challenges.cloudflare.com/widget": html("Widget", "<p>Success!</p>"),
+  "/vault/hop-signup": html(
+    "Create account",
+    form("password") +
+      `<script>document.getElementById("form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        setTimeout(() => { location.href = "/vault/hop"; }, 1500);
+      });</script>`,
+  ),
+  "/vault/hop": HOP,
   "/vault/popups": html(
     "Links",
     `<a id="blank" href="/vault/popup-one" target="_blank">next</a>

@@ -30,7 +30,7 @@ export async function stepFailure(step: BrowserStep, error: unknown): Promise<un
     code === "STALE_REF"
       ? "; call bu.state() again for fresh ids"
       : code === "TARGET_LOST"
-        ? "; the tab was closed or moved, so use browser.tabs() and attach a live one"
+        ? "; the tab was closed or moved: find it with browser.tabs() and take it back with browser.attachTab(id), or open the page again with browser.openTab(url) (there is no browser.attach)"
         : "";
   const base = detail.startsWith(code) ? detail : `${code}: ${detail}`;
   const text = `${base}${where}${action}${fix}`;

@@ -49,3 +49,34 @@ test("a 1–999 ms cell timeout is raised to 1000 and the cell still runs", asyn
     listener({ type: "agent_end" });
   }
 });
+
+// Batch 4 (Quora, Discogs): the raised 1 s cell then refused its own waits as "too long".
+test("waits refused in a cell the run's budget cut short say the run is out of time", async () => {
+  const chatId = "chat-clamp-sleep";
+  let now = 2_000_000;
+  let listener = () => undefined;
+  const session = {
+    subscribe(fn) {
+      listener = fn;
+      return () => undefined;
+    },
+    steer() {},
+    abort() {},
+    setActiveToolsByName() {},
+    agent: { streamFunction() {} },
+  };
+  watchBudget(session, { maxMinutes: 10 }, chatId, () => now);
+  now = 2_000_000 + 564_500;
+  const tool = createBrowserCodeTool(chatId, async () => JSON.stringify({ output: "ran" }));
+  try {
+    const result = await tool.execute("call-clamp-sleep", {
+      code: "await page.waitForTimeout(1000); await page.waitForTimeout(3000);",
+    });
+    const text = JSON.stringify(result.content);
+    assert.match(text, /time budget left/);
+    assert.doesNotMatch(text, /Split the work/);
+    assert.equal(result.isError, true);
+  } finally {
+    listener({ type: "agent_end" });
+  }
+});

@@ -226,6 +226,24 @@ test(
         await noWrites();
       });
 
+      // Batch 4 (Cloudflare, Backloggd): a passed Turnstile and a five-second redirect lost the save.
+      await sub("a slow sign-up past a passed Turnstile is saved", async () => {
+        await vault.reset();
+        const { stdout } = await cell(fillAndSubmit(url("/vault/slower")));
+        assert.match(stdout, /saved to Agent Accounts/, stdout);
+        assert.deepEqual(await savedLogins(), [
+          { username: NEW.username, password: NEW.password, host: "127.0.0.1" },
+        ]);
+      });
+
+      // Batch 4 (Discogs): login.X → accounts.X through a blank page, then "check your email".
+      await sub("a verify wall drawn after a redirect hop is not saved", async () => {
+        await vault.reset();
+        const { stdout } = await cell(fillAndSubmit(url("/vault/hop-signup")));
+        assert.match(stdout, /not saved yet/, stdout);
+        await noWrites();
+      });
+
       await sub("a captcha left on the page is not saved", async () => {
         await vault.reset();
         const { stdout } = await cell(fillAndSubmit(url("/vault/fastly")));

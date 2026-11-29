@@ -75,8 +75,13 @@ const SCAN = `(() => {
   const scope = field ? field.form || field.getRootNode() : document;
   const buttons = [...scope.querySelectorAll("button, input[type=submit], [role=button]")].filter(shown);
   const label = (el) => (el.innerText || el.value || el.getAttribute("aria-label") || "").trim();
+  const SUBMIT_WORDS = /^(sign ?in|log ?in|continue|next|submit|verify|sign on|proceed)$/i;
+  // AniList's "Login" is a plain <div class="submit">: no button role, so Enter on the password
+  // did nothing and its already-passed Turnstile took the blame as "CAPTCHA".
+  const styled = () => [...scope.querySelectorAll("div, span, a")].filter(shown).find((el) =>
+    /submit|login|log-in|sign-?in|btn|button/i.test(String(el.className || "")) && SUBMIT_WORDS.test(label(el)));
   const submit = buttons.find((el) => field && field.form && el.type === "submit") ||
-    buttons.find((el) => /^(sign ?in|log ?in|continue|next|submit|verify|sign on|proceed)$/i.test(label(el)));
+    buttons.find((el) => SUBMIT_WORDS.test(label(el))) || (field ? styled() : undefined);
   for (const [name, el] of [["user", user], ["password", password], ["code", code], ["submit", submit]])
     if (el) el.setAttribute(mark, name);
   codeBoxes.forEach((el, index) => el.setAttribute(mark, "code-" + index));
@@ -87,7 +92,7 @@ const SCAN = `(() => {
   // Any challenge widget, even one that stays quiet until the form is sent: only used to explain
   // a submit that had no effect, never to stop before trying.
   const challenge = one('iframe[src*="recaptcha"][src*="bframe"], iframe[src*="arkoselabs"], iframe[src*="funcaptcha"]') ? "a puzzle (image, slider or audio)"
-    : /just a moment|attention required|checking your browser/i.test(document.title) || one('iframe[src*="challenges.cloudflare"], [name="cf-turnstile-response"], .cf-turnstile') ? "a Cloudflare Turnstile one-touch check"
+    : /just a moment|attention required|checking your browser/i.test(document.title) || (one('iframe[src*="challenges.cloudflare"], [name="cf-turnstile-response"], .cf-turnstile') && !all('[name="cf-turnstile-response"]').some((el) => el.value)) ? "a Cloudflare Turnstile one-touch check"
     : one('iframe[src*="hcaptcha"], [name="h-captcha-response"], .h-captcha') ? "an hCaptcha check"
     : one('[name="g-recaptcha-response"], .g-recaptcha, iframe[src*="recaptcha"]') ? "a reCAPTCHA checkbox" : "";
   return { user: Boolean(user), userValue: user ? user.value : "", password: Boolean(password),

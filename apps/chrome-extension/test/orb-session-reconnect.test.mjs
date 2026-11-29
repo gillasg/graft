@@ -114,3 +114,27 @@ test("a prompt after a daemon restart connects again and creates its chat", asyn
   assert.equal(create.payload.initialSubmit.text, "hello");
   assert.equal(create.payload.initialSubmit.browserContexts, undefined);
 });
+
+// Batch 4 (codepen.io): the pill sat on "Thinking" for minutes with no chat. The daemon answered
+// pings but never the model list, and that request waited ten minutes. It is now bounded, and a
+// prompt picks the model again instead of waiting on a stuck early pick.
+test("a model list that never answers fails the send instead of holding it", async (t) => {
+  const { OrbSession, MODEL_WAIT_MS } = await load(t);
+  assert.ok(MODEL_WAIT_MS <= 20_000, "the model list is bounded");
+  globalThis.WebSocket = { OPEN: 1 };
+  globalThis.chrome = { runtime: { sendMessage: async () => null } };
+  const log = [];
+  globalThis.__connect = () => {
+    const client = fakeClient("stuck", log);
+    client.waitFor = (_predicate, _after, timeoutMs) =>
+      timeoutMs === undefined
+        ? new Promise(() => {})
+        : Promise.reject(new Error("The local Chat request timed out."));
+    return { kind: "connected", client };
+  };
+  const session = new OrbSession(5, { event() {}, snapshot() {}, closed() {} });
+  await session.connect();
+  await assert.rejects(session.start("hello", [5]), /timed out/);
+  const asks = log.filter(([, operation]) => operation === "chat.model-catalog").length;
+  assert.equal(asks, 2, "the stuck early pick was retried once, then the error surfaced");
+});

@@ -59,6 +59,15 @@ export function signinRoutes(seen) {
           widget(true) +
           `<iframe src="/signin/plain?k=recaptcha-bframe" width="400" height="400"></iframe>`,
       ),
+      // AniList: a Vue form whose "Login" is a <div class="submit">, beside a Turnstile that
+      // already passed by itself (its answer is filled in, and no frame is in the page's DOM).
+      "/signin/div-submit": html(
+        "Sign in",
+        `<form onsubmit="event.preventDefault()"><input placeholder="Email" type="text">
+        <input placeholder="Password" type="password">
+        <div class="submit" style="cursor:pointer;padding:8px" onclick="const f = this.closest('form'); location.href = '/signin/check?email=' + encodeURIComponent(f.querySelector('[placeholder=Email]').value) + '&password=' + encodeURIComponent(f.querySelector('[type=password]').value)">Login</div>
+        <input type="hidden" name="cf-turnstile-response" value="passed-token"></form>`,
+      ),
       "/signin/plain": html("Nothing here", "<p>No form on this page.</p>"),
       "/signin/account": html("Account", `<p>Signed in</p>`),
     };

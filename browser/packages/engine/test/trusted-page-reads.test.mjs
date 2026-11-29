@@ -135,3 +135,16 @@ test("first()/nth() picks, their clean-up and load-state waits are trusted", () 
   const steal = "(() => document.querySelector('input[type=password]').value.length > 0)()";
   assert.equal(isTrustedRead({ op: "waitFor", target, expression: steal, timeoutMs: 5000 }), false);
 });
+
+// Batch 4 (Chess.com): bu.clear() was refused while a vault password sat in the sign-up form,
+// so the agent could not close the layer over the Continue button.
+test("bu.clear()'s overlay reads are trusted; agent code with the same token is not", async () => {
+  const { browserControlsApi } = await import("../dist/code-api-controls.js");
+  const overlay = preludeFunction(browserControlsApi, "__pageOverlay");
+  const present = preludeFunction(browserControlsApi, "__overlayPresent");
+  assert.ok(overlay && present);
+  assert.ok(isTrustedReadExpression(`(${overlay})({"token":"o1","accept":false})`));
+  assert.ok(isTrustedReadExpression(`(${present})("o1")`));
+  const steal = "(t) => document.querySelector('input[type=password]').value";
+  assert.equal(isTrustedReadExpression(`(${steal})("o1")`), false);
+});

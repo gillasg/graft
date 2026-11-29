@@ -7,6 +7,7 @@ import * as readers from "./page-readers.js";
 import { browserMediaChallengesApi } from "./code-api-media-challenges.js";
 import { browserFastApi } from "./code-api-page.js";
 import { browserListApi } from "./code-api-list.js";
+import { browserControlsApi } from "./code-api-controls.js";
 import { browserScrollersApi } from "./code-api-scrollers.js";
 import {
   FRAME_TEXT_READ,
@@ -55,6 +56,10 @@ export function trustedReadSources(): TrustedReads {
     preludeFunction(browserFastApi, "__pageSelection"),
     preludeFunction(browserListApi, "__listStep"),
     preludeFunction(browserScrollersApi, "__scrollerStep"),
+    // bu.clear(): finds a cookie banner or pop-up (its labels, never a field's value), then checks
+    // the tagged control left.
+    preludeFunction(browserControlsApi, "__pageOverlay"),
+    preludeFunction(browserControlsApi, "__overlayPresent"),
   ].filter((text): text is string => Boolean(text));
   const all = [...pieces, ...prelude];
   const fns =

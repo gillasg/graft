@@ -98,7 +98,13 @@ export function sleepsPastDeadline(sleepMs: number, timeoutMs: number): boolean 
   return sleepMs > 0 && sleepMs >= timeoutMs * HEADROOM;
 }
 
-export function cellSleepRefusal(timeoutMs: number, sleepMs: number): string {
-  const seconds = (ms: number) => Math.round(ms / 1000);
+/**
+ * Why a cell was not run. `runBudget`: the deadline is short because the run's own time is
+ * nearly used up, not because the cell is long, so the advice is to answer, not to split.
+ */
+export function cellSleepRefusal(timeoutMs: number, sleepMs: number, runBudget = false): string {
+  const seconds = (ms: number) => Math.max(1, Math.round(ms / 1000));
+  if (runBudget)
+    return `BLOCKED: this run has only ~${seconds(timeoutMs)} s of its time budget left, and this cell's fixed waits add up to ~${seconds(sleepMs)} s. Answer with what you have, or run one short step without fixed waits.`;
   return `BLOCKED: this cell's fixed waits add up to ~${seconds(sleepMs)} s, leaving no room in its ${seconds(timeoutMs)} s deadline. Split the work into shorter cells (the REPL keeps variables), wait for a real condition with page.waitFor, or use browser.job for a long sweep.`;
 }
