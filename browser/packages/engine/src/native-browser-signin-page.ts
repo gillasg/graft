@@ -106,10 +106,13 @@ const FOCUS = (name: string) => `(() => {
   return active === el;
 })()`;
 
+// A disabled button swallows a click without a sound (npm keeps Sign In disabled until its own
+// state catches up with the fields), so it reports "disabled" and the submit waits, then uses Enter.
 const CLICK = `(() => {
   ${DEEP}
   const el = one('[${MARK}="submit"]');
   if (!el) return false;
+  if (el.disabled || el.getAttribute("aria-disabled") === "true") return "disabled";
   el.click();
   return true;
 })()`;
@@ -190,7 +193,9 @@ export async function typeInto(tabId: number, field: string, value: string): Pro
 
 /** Presses the form's button, or Enter in the field when there is none. */
 export async function submitForm(tabId: number): Promise<void> {
-  if (await evaluateForm(tabId, CLICK).catch(() => false)) return;
+  if (await clickSubmit(tabId)) return;
+  // Enter goes to the field that has focus: the password, when there is one.
+  await evaluateForm(tabId, FOCUS("password")).catch(() => false);
   await withBrowserDebugger(tabId, async (debuggee) => {
     for (const type of ["keyDown", "keyUp"] as const)
       await send(
@@ -206,6 +211,20 @@ export async function submitForm(tabId: number): Promise<void> {
         { label: "submitForm" },
       );
   });
+}
+
+/** Clicks the form's button, waiting up to 2 s for a disabled one to turn on. */
+export async function clickSubmit(
+  tabId: number,
+  evaluate: (tabId: number, code: string) => Promise<unknown> = evaluateForm,
+  waitMs = 2000,
+): Promise<boolean> {
+  for (const until = Date.now() + waitMs; ;) {
+    const clicked = await evaluate(tabId, CLICK).catch(() => false);
+    if (clicked !== "disabled") return clicked === true;
+    if (Date.now() >= until) return false;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
 }
 
 const CENTER = (name: string) => `(() => {

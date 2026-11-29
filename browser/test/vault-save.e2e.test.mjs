@@ -243,9 +243,14 @@ test(
           const read = await page.read();
           const challenges = await page.challenges();
           const stolen = await page.evaluate(() => document.querySelector("input[type=password]").value).then(() => "read", (e) => String(e.message).split(":")[0]);
-          await page.getByLabel("I agree to the terms").click();
+          // Graft's own locator reads still run (PyPI: boundingBox on the captcha was refused).
+          const terms = page.getByLabel("I agree to the terms");
+          const box = await terms.boundingBox();
+          const located = { box: Boolean(box && box.width > 0), visible: await terms.isVisible(), count: await page.locator("input[type=password]").count(), frames: Array.isArray(await page.frames().map((f) => f.url)) };
+          const typed = await page.locator("input[type=password]").inputValue().then(() => "read", (e) => String(e.message).split(":")[0]);
+          await terms.click();
           await page.getByRole("button", { name: "Continue" }).click();
-          console.log("SIGNUP " + JSON.stringify({ filled: made.filled, state: state.includes("I agree"), read: String(read.text ?? "").includes("Create account"), challenges: challenges.map((c) => c.provider), stolen, title: await page.title() }));`);
+          console.log("SIGNUP " + JSON.stringify({ filled: made.filled, state: state.includes("I agree"), read: String(read.text ?? "").includes("Create account"), challenges: challenges.map((c) => c.provider), stolen, located, typed, title: await page.title() }));`);
         const found = /SIGNUP (.*)/.exec(stdout);
         assert.ok(found, stdout);
         const answer = JSON.parse(found[1]);
@@ -255,6 +260,12 @@ test(
         assert.deepEqual(answer.challenges, ["hCaptcha"], stdout);
         assert.notEqual(answer.stolen, "read", "agent code never reads the vault password");
         assert.match(answer.stolen, /SECRET_ON_PAGE|CHROME_ERROR/, stdout);
+        assert.deepEqual(
+          answer.located,
+          { box: true, visible: true, count: 1, frames: true },
+          stdout,
+        );
+        assert.match(answer.typed, /SECRET_ON_PAGE|CHROME_ERROR/, "inputValue stays refused");
         assert.equal(answer.title, "Welcome", stdout);
       });
 

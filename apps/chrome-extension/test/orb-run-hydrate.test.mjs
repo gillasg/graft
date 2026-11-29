@@ -130,4 +130,13 @@ test("a wide answer table scrolls in its strip and the box never outgrows the vi
     mode: "pointer",
   });
   assert.ok(place.left >= 16 && place.left + 468 <= 500 - 16 + 0.5);
+  // The working pill docks 20px above the bottom edge, centred, wherever the pointer was.
+  const working = orb.framePlace({
+    at: { x: 640, y: 360 },
+    width: 240,
+    height: 32,
+    viewport: { width: 1280, height: 720 },
+    mode: "working",
+  });
+  assert.deepEqual(working, { left: 520, top: 720 - 32 - 20, origin: "50% 100%" });
 });

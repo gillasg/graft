@@ -155,7 +155,7 @@ export function summarize(
 ): ChatResult {
   const snapshot = raw as Snapshot;
   const trace = traceOf(snapshot.entries);
-  const error = endingError(snapshot.entries);
+  const error = withLastStep(endingError(snapshot.entries), trace);
   return {
     chatId,
     prompt,
@@ -213,6 +213,27 @@ function endingError(entries: Entry[]): string | undefined {
   const reason = last?.message?.stopReason;
   if (reason !== "error" && reason !== "aborted") return undefined;
   return last?.message?.errorMessage ?? "The chat ended with an error.";
+}
+
+/**
+ * A bare "Request aborted" says nothing about where the run was: an aborted or timed-out run
+ * names its last step and the blocker that step hit, in one line.
+ */
+export function withLastStep(error: string | undefined, trace: TraceStep[]): string | undefined {
+  if (error === undefined || !/abort|cancel|timed? ?out/i.test(error)) return error;
+  const last = trace.at(-1);
+  if (!last) return error;
+  const lines = last.summary
+    .split("\n")
+    .slice(1)
+    .map((line) => line.trim());
+  const blocker =
+    lines.find((line) => /^error:/i.test(line)) ??
+    lines.find((line) => /^\[warn\]/.test(line)) ??
+    lines.find(Boolean);
+  const where = `${trace.length} step${trace.length === 1 ? "" : "s"}, last ${last.tool}`;
+  const what = blocker ? `: ${blocker.slice(0, 200)}` : " (still running)";
+  return `${error.replace(/\.$/, "")}. Stopped after ${where}${what}`;
 }
 
 function answerOf(entries: Entry[]): string {

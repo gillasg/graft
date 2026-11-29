@@ -524,7 +524,7 @@ export class OrbOverlay {
       width,
       height,
       viewport: { width: innerWidth, height: innerHeight },
-      mode: this.layout === "teach" ? "teach" : this.keyboard ? "keyboard" : "pointer",
+      mode: dockedLayout(this.layout) ? this.layout : this.keyboard ? "keyboard" : "pointer",
     });
     const frameW = width + FRAME_PAD * 2;
     const frameH = height + FRAME_PAD * 2;
@@ -657,14 +657,14 @@ export function boxWidth(layout: OrbLayout, keyboard: boolean, measured?: number
 /**
  * Where the box sits. Pointer: 6px beside the pointer, flipped left or up when it would overflow.
  * Keyboard: centred horizontally in the upper third (top at 22vh), no pointer offset. Teach: a
- * pill at the bottom centre, clear of the page's middle. Always whole, 16px inside the viewport.
+ * pill and the working pill at the bottom centre, clear of the page's middle. Always whole, 16px inside the viewport.
  */
 export function framePlace(input: {
   at: Point;
   width: number;
   height: number;
   viewport: { width: number; height: number };
-  mode: "pointer" | "keyboard" | "teach";
+  mode: "pointer" | "keyboard" | "teach" | "working";
 }): { left: number; top: number; origin: string } {
   const { at, width, height, viewport, mode } = input;
   const maxLeft = Math.max(EDGE, viewport.width - width - EDGE);
@@ -675,10 +675,12 @@ export function framePlace(input: {
       top: clampSize(Math.round(viewport.height * 0.22), EDGE, maxTop),
       origin: "50% 0",
     };
-  if (mode === "teach")
+  // Teach and the working pill sit at the bottom centre, so headings, logos and forms in the
+  // page's middle stay clear while the agent works (the working line 20px above the edge).
+  if (mode === "teach" || mode === "working")
     return {
       left: clampSize((viewport.width - width) / 2, EDGE, maxLeft),
-      top: clampSize(viewport.height - height - 24, EDGE, maxTop),
+      top: clampSize(viewport.height - height - (mode === "working" ? 20 : 24), EDGE, maxTop),
       origin: "50% 100%",
     };
   const right = at.x + POINTER_GAP + width <= viewport.width - EDGE;
@@ -690,6 +692,11 @@ export function framePlace(input: {
     top: clampSize(top, EDGE, maxTop),
     origin: `${right ? "0" : "100%"} ${below ? "0" : "100%"}`,
   };
+}
+
+/** Layouts docked at the bottom edge instead of beside the pointer. */
+function dockedLayout(layout: OrbLayout): layout is "teach" | "working" {
+  return layout === "teach" || layout === "working";
 }
 
 function clampSize(value: number, min: number, max: number): number {

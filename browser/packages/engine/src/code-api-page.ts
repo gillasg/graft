@@ -373,7 +373,7 @@ async function __step(step, readOnly = false) {
   }
   if (step.target) await __learnOn(step.target, action ? step : undefined);
   var before = step.target && __tabs.get(__key(step.target))?.url;
-  var result = await __call(step);
+  var result = await __pastConsent(step, () => __call(step));
   __logDialogWarn(result);
   // An evaluate that only read the page leaves it clean: no final observation, no log line.
   if (step.op === 'evaluate' && result.data && result.data.changed === false) {

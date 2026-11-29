@@ -446,7 +446,7 @@ var browser = Object.freeze({
     [Symbol.for('nodejs.util.inspect.custom')]() { return {target,url:String(this.url),title:String(this.title)}; },
     waitForEvent: (event, options = {}) => __event(target,event,options),
     expect: async (event, action, options = {}) => {var wait=__event(target,event,options);await wait.ready;try {await action();return await wait;}catch(error){await wait.dispose().catch(()=>{});throw error;}},
-    frames: async () => (await __step({op:'frames',target,action:'list'})).data.map(info=>__framePage(target,info)),
+    frames: () => __listPromise(__step({op:'frames',target,action:'list'}).then((r) => (Array.isArray(r.data) ? r.data : []).map(info=>__framePage(target,info))), 'page.frames'),
     // Files from the workspace, or image/file URLs (saved to the workspace first). The selector can be
     // the file input, or the upload button or drop zone it belongs to; leave it out for the page's only one.
     upload: async (selector, files) => {
@@ -733,7 +733,8 @@ var browser = Object.freeze({
       har: (filter = {}) => __call({network:'har', target, ...filter}),
       save: async (name = 'network.har', filter = {}) => (await artifact(name, JSON.stringify(await __call({network:'har', target, ...filter}))), {saved: name}),
       clear: () => __call({network:'clear', target}),
-      stop: () => __call({network:'stop', target}),
+      // The requests it recorded come back as an array (stop's own fields kept on it).
+      stop: () => __listPromise(__networkStop(target), 'page.network.stop'),
     }),
     fetchJson: async (url, init = {}) => {
       var result = await browser.page(target).evaluate(async ({url, init}) => {
