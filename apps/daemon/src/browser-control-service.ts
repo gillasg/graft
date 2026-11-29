@@ -15,7 +15,11 @@ import {
 } from "@graft/protocol";
 import { executeBrowserBatch } from "./browser-batch.js";
 import { isWriteStep } from "./browser-step-write.js";
-import { BrowserCodeCells, type BrowserCodeCellInput } from "./browser-code-cells.js";
+import {
+  BrowserCodeCells,
+  type WaitingOnUser,
+  type BrowserCodeCellInput,
+} from "./browser-code-cells.js";
 import type { SiteScriptService } from "./site-script-service.js";
 import { CdpService } from "./cdp-service.js";
 import { BrowserRealmServer } from "@browserkit/engine/code-realm-server";
@@ -76,6 +80,10 @@ export class BrowserControlService {
   /** Browser-code cells that have not finished. `graft update` waits for these. */
   activeCellCount(): number {
     return this.cells.activeCount();
+  }
+  /** Chats whose open cell waits on the user (a hand-off), with what it asked. */
+  waitingChats(): Map<string, WaitingOnUser> {
+    return this.cells.waitingChats();
   }
   resyncScripts(clientId: string): void {
     const socket = this.executors.get(clientId);

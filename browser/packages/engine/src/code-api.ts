@@ -664,7 +664,8 @@ var browser = Object.freeze({
           console.log('[ok] network capture started now (it was off, so nothing earlier was recorded); repeat the action or reload, then list again');
           reply = incremental ? {entries: [], cursor: 0} : [];
         }
-        var entries = incremental ? (reply && reply.entries) || [] : reply;
+        // Always a list, so net.slice / net.filter work even when the host answered with {entries}.
+        var entries = incremental || !Array.isArray(reply) ? (reply && Array.isArray(reply.entries) ? reply.entries : []) : reply;
         if (!entries.length && !quiet) {
           var state = await __call({network:'state', target}).catch(() => ({}));
           var note = state.note;

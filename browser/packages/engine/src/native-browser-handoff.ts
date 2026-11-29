@@ -185,7 +185,13 @@ async function waitOnUser(
   typed.delete(tabId);
   guardAgentTab(tabId, true);
   handoffActive(tabId, true);
-  showAgentNeeds(tabId, message, spotlight, meta, startedAt);
+  // The cursor's pill needs the page; the card, the chat and the notification do not, so a tab
+  // the debugger cannot reach (another extension holds it, a challenge page) still hands off.
+  try {
+    showAgentNeeds(tabId, message, spotlight, meta, startedAt);
+  } catch (error) {
+    engineDebug("handoff", "no-pill", { tab: tabId, error: String(error) });
+  }
   const follow = followNavigation(tabId, message, spotlight, meta);
   chrome.webNavigation.onCommitted.addListener(follow);
   if (!(await sidePanelOpen(tab.windowId)))

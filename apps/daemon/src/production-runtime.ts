@@ -153,6 +153,7 @@ function bindChatService(
 ): void {
   service.setStoppedListener((chatId) => browserControl.tidyChat(chatId));
   bindChatLabels(browserControl, store);
+  service.useWaiting(() => browserControl.waitingChats());
   service.setExternalContextReader(() =>
     outsideContextAnswer(dataRoot, () => readOpenTabs(browserControl)),
   );

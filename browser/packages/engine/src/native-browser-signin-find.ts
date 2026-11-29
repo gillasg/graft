@@ -83,6 +83,7 @@ interface Scanned {
   password?: boolean;
   code?: boolean;
   captcha?: boolean;
+  challenge?: string;
   url?: string;
   foreign?: string;
 }
@@ -114,6 +115,8 @@ export async function scanDeep<T extends Scanned>(
     const found = (await evaluateIn(tabId, frame, expression).catch(() => undefined)) as
       T | undefined;
     if (!found || typeof found !== "object" || !hasFields(found)) continue;
+    // A challenge widget sits beside the form's frame, in the top page.
+    if (top.challenge && !found.challenge) found.challenge = top.challenge;
     const host = hostOf(frame.url);
     if (siteOfHost(host) !== topSite) return { ...found, foreign: host };
     formFrames.set(tabId, frame);

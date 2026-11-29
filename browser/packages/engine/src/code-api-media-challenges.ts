@@ -71,13 +71,13 @@ function __pageChallenge() {
   var found = [], add = (kind, provider, evidence) => found.push({kind, provider, evidence: String(evidence).slice(0, 100)});
   if (/just a moment|attention required|checking your browser/i.test(title) || has('#challenge-form,#cf-challenge-running,#challenge-stage') ||
       (short && /verify you are human|checking if the site connection is secure/i.test(body))) add('bot-check', 'Cloudflare', title || 'challenge page');
-  else if (frame(/challenges\\.cloudflare\\.com/)) add('captcha', 'Cloudflare Turnstile', 'Turnstile widget');
   if (frame(/captcha-delivery\\.com/)) add('captcha', 'DataDome', 'DataDome check');
   if (has('#px-captcha') || (short && /press (&|and) hold/i.test(body))) add('captcha', 'PerimeterX', 'press-and-hold check');
-  if (has('input[name="g-recaptcha-response"],textarea[name="g-recaptcha-response"],input[name="h-captcha-response"],textarea[name="h-captcha-response"],input[name="cf-turnstile-response"]') || has('[role=checkbox][aria-label*="verify" i],[role=checkbox][aria-label*="robot" i]')) add('captcha', 'reCAPTCHA', 'checkbox');
-  if (frame(/recaptcha\\/(api2|enterprise)\\/bframe/)) add('captcha', 'reCAPTCHA', 'image challenge open');
-  else if (frame(/recaptcha\\/(api2|enterprise)\\/anchor/)) add('captcha', 'reCAPTCHA', 'checkbox');
-  if (frame(/hcaptcha\\.com/)) add('captcha', 'hCaptcha', 'hCaptcha widget');
+  var bframe = frame(/recaptcha\\/(api2|enterprise)\\/bframe/);
+  if (bframe) add('captcha', 'reCAPTCHA', 'image challenge open');
+  else if (has('[name="g-recaptcha-response"]') || frame(/recaptcha\\/(api2|enterprise)\\/anchor/) || has('[role=checkbox][aria-label*="robot" i]')) add('captcha', 'reCAPTCHA', 'checkbox');
+  if (frame(/hcaptcha\\.com/) || has('[name="h-captcha-response"]')) add('captcha', 'hCaptcha', 'hCaptcha widget');
+  if (!found.some((c) => c.provider === 'Cloudflare') && (frame(/challenges\\.cloudflare\\.com/) || has('[name="cf-turnstile-response"]'))) add('captcha', 'Cloudflare Turnstile', 'Turnstile widget');
   if (frame(/arkoselabs|funcaptcha/)) add('captcha', 'Arkose', 'puzzle');
   if (location.pathname.startsWith('/sorry/') || /unusual traffic from your computer/i.test(body)) add('bot-check', 'Google', 'unusual traffic page');
   if (/access denied/i.test(title) && /reference ?#|edgesuite/i.test(body)) add('blocked', 'Akamai', 'Access Denied with a reference number');
@@ -87,7 +87,8 @@ function __pageChallenge() {
   else if (short && /too many requests|rate limit(ed)?|error 429/i.test(head)) add('rate-limit', location.hostname, title || body.slice(0, 80));
   var password = [...document.querySelectorAll('input[type=password]')].some(shown);
   if (password && (/(log|sign)[-_]?in|auth|session/i.test(location.pathname + location.search) || /sign in|log in|login/i.test(title))) add('login', location.hostname, 'sign-in form');
-  return found;
+  var seen = new Set();
+  return found.filter((c) => { var key = c.kind + '|' + c.provider; if (seen.has(key)) return false; seen.add(key); return true; });
 }
 var __CHALLENGE_ADVICE = {
   'bot-check': 'It often clears by itself: wait a few seconds once. If it stays, bu.handoff() so the user can pass it; never retry in a loop.',

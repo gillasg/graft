@@ -60,6 +60,7 @@ import {
   tryRung0,
   type Rung0Outcome,
 } from "./rung0-replay.js";
+import type { WaitingOnUser as ChatWaiting } from "./browser-code-cells.js";
 export class ChatService {
   private readonly store: ChatStore & ThreadCoordinationStore;
   private readonly pi: PiSessionPort;
@@ -187,6 +188,15 @@ export class ChatService {
     return this.threadSupport.findDetachedFork(input);
   }
   getChat = (chatId: ChatId): ChatRecord | undefined => this.store.getChat(chatId);
+  private waitingLookup: () => ReadonlyMap<string, ChatWaiting> = () => new Map();
+  /** Where chats paused on a person (a hand-off) come from: the browser's open cells. */
+  useWaiting(lookup: () => ReadonlyMap<string, ChatWaiting>): void {
+    this.waitingLookup = lookup;
+  }
+  /** Chats waiting on the user right now, by chat id. */
+  waitingChats(): ReadonlyMap<string, ChatWaiting> {
+    return this.waitingLookup();
+  }
   listChats(
     limit = 50,
     includeArchived = false,

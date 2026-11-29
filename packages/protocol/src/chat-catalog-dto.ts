@@ -27,6 +27,15 @@ export const ChatSummarySchema = z
   .strict();
 export const ChatCatalogItemSchema = ChatSummarySchema.extend({
   matchExcerpt: z.string().max(240).optional(),
+  /** Set while the chat's run waits on the user (a hand-off): what it asked and since when. */
+  waiting: z
+    .object({
+      kind: z.literal("handoff"),
+      message: z.string().max(500),
+      since: z.string().datetime(),
+    })
+    .strict()
+    .optional(),
 }).strict();
 export const EffectivePiResourcesSchema = z
   .object({

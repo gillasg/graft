@@ -174,6 +174,14 @@ const PAGES = {
       });
       </script>`,
   ),
+  // A sign-up the agent finishes after bu.newPassword(): terms to tick, an hCaptcha widget, submit.
+  "/vault/signup-terms": html(
+    "Create account",
+    form("password", "", "new-password").replace(
+      '<button type="submit">',
+      '<label><input id="terms" type="checkbox"> I agree to the terms</label><textarea name="h-captcha-response" hidden></textarea><button type="submit">',
+    ),
+  ),
   "/vault/done": html("Welcome", "<p>Welcome.</p>"),
   "/vault/popups": html(
     "Links",

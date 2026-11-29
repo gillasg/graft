@@ -39,6 +39,10 @@ export function signinRoutes(seen) {
         `<iframe src="http://localhost:${port}/signin/frame-form" width="500" height="300"></iframe>`,
       ),
       "/signin/dead": html("Sign in", `<form onsubmit="event.preventDefault()">${fields}</form>`),
+      "/signin/captcha": html(
+        "Sign in",
+        `<form onsubmit="event.preventDefault()">${fields}</form><div class="cf-turnstile"><input type="hidden" name="cf-turnstile-response"></div>`,
+      ),
       "/signin/plain": html("Nothing here", "<p>No form on this page.</p>"),
       "/signin/account": html("Account", `<p>Signed in</p>`),
     };

@@ -233,6 +233,31 @@ test(
         ]);
       });
 
+      await sub("after bu.newPassword the agent still reads and finishes its sign-up", async () => {
+        await vault.reset();
+        const { stdout } = await cell(`
+          page = await browser.openTab(${JSON.stringify(url("/vault/signup-terms"))}, { newTab: true });
+          await page.getByLabel("Email").fill(${JSON.stringify(NEW.username)});
+          const made = await bu.newPassword();
+          const state = await bu.state();
+          const read = await page.read();
+          const challenges = await page.challenges();
+          const stolen = await page.evaluate(() => document.querySelector("input[type=password]").value).then(() => "read", (e) => String(e.message).split(":")[0]);
+          await page.getByLabel("I agree to the terms").click();
+          await page.getByRole("button", { name: "Continue" }).click();
+          console.log("SIGNUP " + JSON.stringify({ filled: made.filled, state: state.includes("I agree"), read: String(read.text ?? "").includes("Create account"), challenges: challenges.map((c) => c.provider), stolen, title: await page.title() }));`);
+        const found = /SIGNUP (.*)/.exec(stdout);
+        assert.ok(found, stdout);
+        const answer = JSON.parse(found[1]);
+        assert.equal(answer.filled, 1, stdout);
+        assert.equal(answer.state, true, stdout);
+        assert.equal(answer.read, true, stdout);
+        assert.deepEqual(answer.challenges, ["hCaptcha"], stdout);
+        assert.notEqual(answer.stolen, "read", "agent code never reads the vault password");
+        assert.match(answer.stolen, /SECRET_ON_PAGE|CHROME_ERROR/, stdout);
+        assert.equal(answer.title, "Welcome", stdout);
+      });
+
       await sub("a button that does not say submit still saves", async () => {
         await vault.reset();
         const { stdout } = await cell(

@@ -37,6 +37,26 @@ interface Pending {
   opened: Map<number, BrowserTargetKey>;
   /** Set when a 1–999 ms timeout was raised to the schema minimum. */
   timeoutWarn?: string;
+  chatId: string;
+  /** While the cell waits on the user (a hand-off): what it asked and since when. */
+  waitingOn?: WaitingOnUser;
+}
+
+/** A chat paused on a person: `graft chats --json` shows it instead of a silent hang. */
+export interface WaitingOnUser {
+  kind: "handoff";
+  message: string;
+  since: string;
+}
+
+/** The message of the hand-off a cell's steps show running, if any. */
+function handoffMessage(steps: Record<string, unknown>[]): string {
+  for (const step of [...steps].reverse()) {
+    const action = step.action as { op?: unknown; message?: unknown } | undefined;
+    if (action?.op === "handoff" && typeof action.message === "string")
+      return action.message.slice(0, 500);
+  }
+  return "";
 }
 
 const LINK_GRACE_MS = 60_000;
@@ -46,6 +66,23 @@ const ACK_MS = 10_000;
 const PARTIAL_WAIT_MS = 3_000;
 /** A cancelled cell's realm is reset only if it is still busy this long after the cancel. */
 export const CANCEL_RESET_MS = 1_000;
+
+function noteWaiting(cell: Pending, waiting: boolean, steps: Record<string, unknown>[]): void {
+  if (!waiting) {
+    delete cell.waitingOn;
+    return;
+  }
+  cell.waitingOn ??= { kind: "handoff", message: "", since: new Date().toISOString() };
+  cell.waitingOn.message = handoffMessage(steps) || cell.waitingOn.message;
+}
+
+/** A cell stopped while it waited on the user keeps what it was waiting for in its error. */
+export function cancelledMessage(waiting: WaitingOnUser | undefined): string {
+  const base = "RUN_RESET: browser workflow cancelled; runtime reset";
+  if (!waiting) return base;
+  const asked = waiting.message ? ` ("${waiting.message.slice(0, 200)}")` : "";
+  return `${base}; it was stopped while waiting on the user's hand-off${asked} since ${waiting.since}`;
+}
 
 function startedStage(stage: BrowserCodeStage): boolean {
   return stage === "evaluating" || stage === "result-sent";
@@ -105,6 +142,14 @@ export class BrowserCodeCells {
     return this.cells.size;
   }
 
+  /** What each chat's open cell is waiting on the user for, by chat. */
+  waitingChats(): Map<string, WaitingOnUser> {
+    const waiting = new Map<string, WaitingOnUser>();
+    for (const cell of this.cells.values())
+      if (cell.waitingOn) waiting.set(cell.chatId, cell.waitingOn);
+    return waiting;
+  }
+
   run(
     socket: WebSocket,
     clientInstanceId: string,
@@ -123,9 +168,10 @@ export class BrowserCodeCells {
       // A cancelled cell answers at once, so the next cell in the session is not held. Its realm
       // is interrupted now and reset only if it is still busy (no result) after CANCEL_RESET_MS.
       const abort = () => {
+        const waiting = this.cells.get(cellId)?.waitingOn;
         cancel(false);
         this.resetIfBusy(cellId, () => cancel(true));
-        finish(undefined, new Error("RUN_RESET: browser workflow cancelled; runtime reset"));
+        finish(undefined, new Error(cancelledMessage(waiting)));
       };
       const close = () => {
         const cell = this.cells.get(cellId);
@@ -165,6 +211,7 @@ export class BrowserCodeCells {
         input,
         finish,
         waiting: clock.waiting,
+        chatId,
         stage: "sent",
         opened: new Map(),
         ...(bounded.warn ? { timeoutWarn: bounded.warn } : {}),
@@ -257,7 +304,10 @@ export class BrowserCodeCells {
       if (cell?.socket !== socket) return;
       // Any word from the browser about this cell proves it arrived.
       cell.stage = progress.data.stage ?? (cell.stage === "sent" ? "received" : cell.stage);
-      if (progress.data.waitingForUser !== undefined) cell.waiting(progress.data.waitingForUser);
+      if (progress.data.waitingForUser !== undefined) {
+        cell.waiting(progress.data.waitingForUser);
+        noteWaiting(cell, progress.data.waitingForUser, progress.data.steps);
+      }
       rememberOpened(cell.opened, progress.data.steps);
       cell.input.onProgress(progress.data.steps);
       return;

@@ -329,9 +329,13 @@ async function sendListed(
         chats: service.listChats(request.payload.limit, request.payload.includeArchived, filter),
         searchWarnings: 0,
       };
+  const waiting = service.waitingChats();
   completeCommand(socket, request, {
     kind: "chat.listed",
-    chats: catalog.chats.map((chat) => ChatCatalogItemSchema.parse(chat)),
+    chats: catalog.chats.map((chat) => {
+      const paused = waiting.get(chat.chatId);
+      return ChatCatalogItemSchema.parse(paused ? { ...chat, waiting: paused } : chat);
+    }),
     ...(query && catalog.searchWarnings ? { searchWarnings: catalog.searchWarnings } : {}),
   });
 }

@@ -155,6 +155,13 @@ test(
         },
       );
 
+      await t.test("a form a captcha holds back is CAPTCHA, not SUBMIT_NO_EFFECT", async () => {
+        const { result: answer } = await signIn(at("/signin/captcha"));
+        assert.equal(answer.signedIn, false);
+        assert.equal(answer.reason, "CAPTCHA", JSON.stringify(answer));
+        assert.match(answer.detail, /Turnstile/);
+      });
+
       await t.test("the page handle stays bound after a failed sign-in", async () => {
         for (const path of ["/signin/plain", "/signin/dead"]) {
           const { result: answer, extra } = await signIn(

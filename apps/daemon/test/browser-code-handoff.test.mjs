@@ -1,3 +1,4 @@
+/* global AbortController */
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test, { mock } from "node:test";
@@ -130,4 +131,36 @@ test("a run the browser acknowledged keeps its full deadline", async () => {
   } finally {
     mock.timers.reset();
   }
+});
+
+test("a chat waiting on a hand-off says so, and keeps it when it is stopped", async () => {
+  const cells = new BrowserCodeCells(() => undefined);
+  const socket = fakeSocket();
+  const stop = new AbortController();
+  const run = cells.run(
+    socket,
+    chatId,
+    chatId,
+    toolCallId,
+    [],
+    {
+      code: "await bu.handoff('Pass the check')",
+      timeoutMs: 1000,
+      onCall: async () => undefined,
+      onProgress: () => undefined,
+    },
+    stop.signal,
+  );
+  const cellId = socket.sent[0].cellId;
+  const steps = [
+    { index: 0, action: { op: "handoff", message: "Pass the check" }, disposition: "running" },
+  ];
+  cells.handle({ kind: "browser.code.progress", cellId, steps, waitingForUser: true }, socket);
+  const waiting = cells.waitingChats().get(chatId);
+  assert.equal(waiting?.kind, "handoff");
+  assert.equal(waiting?.message, "Pass the check");
+  assert.ok(!Number.isNaN(Date.parse(waiting.since)));
+  stop.abort();
+  await assert.rejects(run, /RUN_RESET.*waiting on the user's hand-off \("Pass the check"\)/);
+  assert.equal(cells.waitingChats().size, 0);
 });

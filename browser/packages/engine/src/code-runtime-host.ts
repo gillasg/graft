@@ -622,7 +622,8 @@ async function handoff(cell: Cell, request: object): Promise<unknown> {
   try {
     const outcome = await handOffToUser(target.tabId, text, () => !cell.done, box, meta);
     Object.assign(entry, { disposition: outcome === "done" ? "completed" : "failed" });
-    if (outcome === "done") await saveUserLogin(cell, target);
+    // The user already answered: a detached debugger while saving their login never fails it.
+    if (outcome === "done") await saveUserLogin(cell, target).catch(() => undefined);
     return answeredHandoff(target.tabId, outcome);
   } catch (error) {
     Object.assign(entry, { disposition: "failed", code: describe(error) });
