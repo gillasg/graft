@@ -92,8 +92,8 @@ function __pageChallenge() {
 }
 var __CHALLENGE_ADVICE = {
   'bot-check': 'It often clears by itself: wait a few seconds once. If it stays, bu.handoff() so the user can pass it; never retry in a loop.',
-  captcha: 'A puzzle for people (image grid, slider, audio): bu.handoff(message, {wait: true}) at once; it asks the user and continues once it is gone. Never try to solve a puzzle yourself.',
-  'captcha-touch': 'A one-touch check: try it once like a person, page.clickAt on the checkbox (page.hold(target, {ms}) or page.holdAt(x, y, {ms}) for press-and-hold), then wait a few seconds. Only if a puzzle (image grid, slider, audio) opens or the check is still there, bu.handoff(message, {wait: true}). Never try more than once.',
+  captcha: 'A check or puzzle (image grid, slider, distorted text, audio): look at it with page.widgetShot() and try to solve it yourself a few times (up to 3 tries) using page.clickAt, page.drag or typing. Only if it still does not clear after a few tries, call bu.handoff(message, {wait: true}) so the user can finish it and continue once it is gone.',
+  'captcha-touch': 'A one-touch check: try it like a person with page.clickAt on the checkbox (page.hold(target, {ms}) or page.holdAt(x, y, {ms}) for press-and-hold), then wait a few seconds. If a puzzle opens or the check stays, look at it with page.widgetShot() and try solving it a few times (up to 3 tries) before calling bu.handoff(message, {wait: true}).',
   blocked: 'The site refused this request; repeating it will not help. Use another route (its API, another source) or tell the user.',
   'rate-limit': 'Slow down: wait before the next request and stop parallel requests to this site.',
   login: 'The user is signed out here: await bu.signIn() signs in from Agent Accounts (it returns {signedIn, reason}); if it cannot (reason NO_SAVED_LOGIN, KEYCHAIN_UNAVAILABLE, NEEDS_CODE, CAPTCHA), bu.handoff("Please sign in") and continue after.',
