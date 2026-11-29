@@ -31,7 +31,10 @@ if (action === "store") {
   state.items[key] = secret;
   if (service === "graft-agent-vault") {
     const [, host, username] = account.split("|");
-    state.writes.push({ kind: "create", item: { login: { username, password: secret, uris: [{ uri: "https://" + host }] } } });
+    const password = secret.startsWith("graft-b64:")
+      ? Buffer.from(secret.slice("graft-b64:".length), "base64").toString("utf8")
+      : secret;
+    state.writes.push({ kind: "create", item: { login: { username, password, uris: [{ uri: "https://" + host }] } } });
   }
   writeFileSync(path, JSON.stringify(state));
 } else if (action === "clear") {

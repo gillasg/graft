@@ -22,6 +22,25 @@ export interface KeychainItem {
   account: string;
 }
 
+/**
+ * Both `secret-tool store` (which rewrites backslash escapes such as `\s` from a pipe) and macOS
+ * `security` (`-i` splits commands on newlines; `find-generic-password -w` switches to hex output
+ * for non-ASCII UTF-8 or newlines) corrupt raw secrets. Encoding to pure ASCII base64 behind this
+ * marker makes round-trips lossless on both OSes while reading legacy pre-marker values as-is.
+ */
+export const KEYCHAIN_B64 = "graft-b64:";
+export const LINUX_B64 = KEYCHAIN_B64;
+
+export function linuxEncode(secret: string): string {
+  return KEYCHAIN_B64 + Buffer.from(secret, "utf8").toString("base64");
+}
+
+export function linuxDecode(stored: string): string {
+  return stored.startsWith(KEYCHAIN_B64)
+    ? Buffer.from(stored.slice(KEYCHAIN_B64.length), "base64").toString("utf8")
+    : stored;
+}
+
 /** macOS `security -i` takes double-quoted words: a backslash or quote inside is escaped. */
 export function quoteSecurity(value: string): string {
   return '"' + value.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
@@ -36,7 +55,7 @@ export function macSet(item: KeychainItem, secret: string): KeychainCall {
     "-a",
     item.account,
     "-w",
-    secret,
+    linuxEncode(secret),
   ];
   return { command: "security", args: ["-i"], input: words.map(quoteSecurity).join(" ") + "\n" };
 }
@@ -56,23 +75,6 @@ export function macDelete(item: KeychainItem): KeychainCall {
 }
 
 export const macProbe: KeychainCall = { command: "security", args: ["default-keychain"] };
-
-/**
- * `secret-tool store` rewrites backslash escapes in what it reads from a pipe (`\s` becomes a
- * space), so Linux values are stored as base64 behind this marker and decoded on the way out.
- * A value saved before the marker existed is returned as it was.
- */
-export const LINUX_B64 = "graft-b64:";
-
-export function linuxEncode(secret: string): string {
-  return LINUX_B64 + Buffer.from(secret, "utf8").toString("base64");
-}
-
-export function linuxDecode(stored: string): string {
-  return stored.startsWith(LINUX_B64)
-    ? Buffer.from(stored.slice(LINUX_B64.length), "base64").toString("utf8")
-    : stored;
-}
 
 export function linuxSet(item: KeychainItem, secret: string, label: string): KeychainCall {
   return {
@@ -140,7 +142,7 @@ export function psString(value: string): string {
 
 /** `security find-generic-password -w` prints the secret and a newline. */
 export function parseMacSecret(stdout: string): string {
-  return stdout.replace(/\r?\n$/, "");
+  return linuxDecode(stdout.replace(/\r?\n$/, ""));
 }
 
 const UNAVAILABLE =
