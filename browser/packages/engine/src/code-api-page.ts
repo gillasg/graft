@@ -19,7 +19,7 @@ function __putTab(tab) {
 var __hostCall = __call;
 var __binding = 0;
 // The requests whose target is nested one level down instead of on the request itself.
-var __targetCalls = ['signIn', 'fillCode', 'fillProfile', 'newPassword', 'verifyLink', 'inbox', 'handoff', 'media', 'quiet'];
+var __targetCalls = ['signIn', 'saveAccount', 'fillCode', 'fillProfile', 'newPassword', 'verifyLink', 'inbox', 'handoff', 'media', 'quiet'];
 // One binder for every request: a tab id, a p1 label, a listed tab, a page, or a target key.
 async function __bindRequest(request) {
   if (!request || typeof request !== 'object') return request;
@@ -623,9 +623,11 @@ var bu = Object.freeze({
     __handedOff = true;
     var spotlight = options.selector ? await browser.page(target).locator(options.selector).boundingBox().catch(() => null) : null;
     var request = {message: String(message ?? '').slice(0, 500), target, ...meta, ...(spotlight ? {spotlight} : {})};
-    if (options.start) {
+    // {wait: false}: the same as {start: true}; the hand-off stays on the "Waiting on you" list
+    // (graft attention, the side panel) until the user finishes it, and the cell goes on.
+    if (options.start || options.wait === false) {
       await __call({handoff: {...request, start: true}});
-      return Object.freeze({wait: () => bu.handoff(message, {target}), cancel: () => __call({handoff: {target, cancel: true}})});
+      return Object.freeze({waiting: true, wait: () => bu.handoff(message, {target}), cancel: () => __call({handoff: {target, cancel: true}})});
     }
     var outcome = await __call({handoff: request});
     __states.delete(__key(target));
@@ -636,9 +638,19 @@ var bu = Object.freeze({
   signIn: async (options = {}) => {
     var target = options.target || __lastTarget;
     if (!target) throw Error('Use bu.use(attachedTarget) or browser.page(target) first');
-    var result = await __call({signIn: {target, ...(options.account ? {account: String(options.account)} : {})}});
+    var result = await __call({signIn: {target, ...(options.account ? {account: String(options.account)} : {}), ...(options.method ? {method: String(options.method)} : {})}});
     __states.delete(__key(target));
     return result;
+  },
+  // "Continue with Google" with the Google account this Chrome profile is signed into; recorded
+  // in Agent Accounts as a Google sign-in (no password).
+  signInWithGoogle: async (options = {}) => bu.signIn({...options, method: 'google'}),
+  // Records how this site signs the account in: 'password', 'email-otp', 'magic-link', 'google'
+  // or 'phone-only'. No password is ever passed here.
+  saveAccount: async (options = {}) => {
+    var target = options.target || __lastTarget;
+    if (!target) throw Error('Use bu.use(attachedTarget) or browser.page(target) first');
+    return __call({saveAccount: {target, method: options.method, account: options.account}});
   },
   // A code the site just sent to the user's Gmail or phone (Google Messages), typed and submitted.
   fillCode: async (options = {}) => {

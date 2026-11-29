@@ -112,3 +112,4 @@ export { FormsSettings, fieldLabel, type FormField } from "./forms-settings.js";
 export { PasswordManagerSettings } from "./password-manager-settings.js";
 export type { SignInChange, SignInState } from "./sign-in-types.js";
 export { piSlashCommandsKey, showThinkingKey, useAgentFlag } from "./agent-tab-view.js";
+export { WaitingOnYou, type WaitingItem, type WaitingProps } from "./side-panel-waiting.js";

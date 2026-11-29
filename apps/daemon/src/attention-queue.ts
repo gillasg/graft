@@ -1,0 +1,167 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { mkdir, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+// "Waiting on you": every chat, routine or scheduled sweep paused on the user (a sign-in, a check,
+// a go-ahead), kept by the daemon instead of an opaque error or a silent hang. The browsers report
+// each tab's pending hand-off; this queue turns them into entries with a stable id, writes them to
+// attention.json (so `graft attention` reads them even while the daemon is busy), clears an entry
+// the moment its hand-off ends (the user finished the check, clicked Done, or dismissed it) and,
+// once per new entry, tells listeners: the routine hand-off ping and the event log.
+
+export const ATTENTION_FILE = "attention.json";
+
+export interface AttentionEntry {
+  id: string;
+  state: "waiting";
+  message: string;
+  /** auth, captcha, cliff-edge, or handoff for a plain hand-off. */
+  kind: string;
+  since: string;
+  tabId: number;
+  url: string;
+  clientInstanceId: string;
+  chatId?: string;
+  routineId?: string;
+  routineTitle?: string;
+}
+
+/** A tab's pending hand-off as a browser's inventory reports it. */
+export interface PendingTab {
+  clientInstanceId: string;
+  tabId: number;
+  url: string;
+  handoff: {
+    message: string;
+    startedAt: number;
+    kind?: string | undefined;
+    chatId?: string | undefined;
+  };
+}
+
+export interface AttentionRoutine {
+  routineId: string;
+  title: string;
+}
+
+export interface AttentionDeps {
+  directory: string;
+  /** The routine whose run uses this chat, if any. */
+  routineFor?: (chatId: string) => AttentionRoutine | undefined;
+  /** A chat's open cell waiting on the user: the chat a tab row does not name. */
+  waitingChat?: (message: string) => string | undefined;
+  write?: (path: string, text: string) => Promise<void>;
+}
+
+export function attentionId(
+  tab: Pick<PendingTab, "clientInstanceId" | "tabId" | "handoff">,
+): string {
+  const key = `${tab.clientInstanceId}|${tab.tabId}|${tab.handoff.startedAt}`;
+  return "w" + createHash("sha256").update(key).digest("hex").slice(0, 10);
+}
+
+async function writeAtomic(path: string, text: string): Promise<void> {
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, text, { mode: 0o600 });
+  await rename(temporary, path);
+}
+
+export class AttentionQueue {
+  #entries = new Map<string, AttentionEntry>();
+  #listeners = new Set<(entry: AttentionEntry) => void>();
+  /** Ids already announced: an entry answered by hand that a browser still reports is not new. */
+  #announced = new Set<string>();
+  #writing: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly deps: AttentionDeps) {}
+
+  list(): AttentionEntry[] {
+    return [...this.#entries.values()].sort((a, b) => a.since.localeCompare(b.since));
+  }
+
+  get(id: string): AttentionEntry | undefined {
+    return this.#entries.get(id);
+  }
+
+  /** Called once for each entry that newly starts waiting. */
+  onRequested(listener: (entry: AttentionEntry) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /** Brings the queue in line with what the browsers report now; returns the new entries. */
+  sync(tabs: readonly PendingTab[]): AttentionEntry[] {
+    const next = new Map<string, AttentionEntry>();
+    const added: AttentionEntry[] = [];
+    for (const tab of tabs) {
+      const id = attentionId(tab);
+      const entry = this.#entries.get(id) ?? this.#entry(id, tab);
+      next.set(id, entry);
+      if (!this.#entries.has(id)) added.push(entry);
+    }
+    const changed = added.length > 0 || next.size !== this.#entries.size;
+    this.#entries = next;
+    if (changed) void this.#save();
+    const fresh = added.filter((entry) => !this.#announced.has(entry.id));
+    for (const entry of fresh) {
+      this.#announced.add(entry.id);
+      for (const listener of this.#listeners) listener(entry);
+    }
+    if (this.#announced.size > 500)
+      this.#announced = new Set([...this.#announced].filter((id) => next.has(id)));
+    return fresh;
+  }
+
+  /** Ends an entry by hand (the CLI or the side panel answered it); true when it was waiting. */
+  drop(id: string): boolean {
+    const had = this.#entries.delete(id);
+    if (had) void this.#save();
+    return had;
+  }
+
+  #entry(id: string, tab: PendingTab): AttentionEntry {
+    const chatId = tab.handoff.chatId ?? this.deps.waitingChat?.(tab.handoff.message);
+    const routine = chatId ? this.deps.routineFor?.(chatId) : undefined;
+    return {
+      id,
+      state: "waiting",
+      message: tab.handoff.message.slice(0, 500),
+      kind: tab.handoff.kind ?? "handoff",
+      since: new Date(tab.handoff.startedAt).toISOString(),
+      tabId: tab.tabId,
+      url: tab.url.slice(0, 2000),
+      clientInstanceId: tab.clientInstanceId,
+      ...(chatId ? { chatId } : {}),
+      ...(routine ? { routineId: routine.routineId, routineTitle: routine.title } : {}),
+    };
+  }
+
+  #save(): Promise<unknown> {
+    const text = JSON.stringify({ version: 1, entries: this.list() }, null, 2) + "\n";
+    const path = join(this.deps.directory, ATTENTION_FILE);
+    const write = this.deps.write ?? writeAtomic;
+    this.#writing = this.#writing
+      .then(() => mkdir(this.deps.directory, { recursive: true }))
+      .then(() => write(path, text))
+      .catch(() => undefined);
+    return this.#writing;
+  }
+
+  /** Waits for the last write (tests, shutdown). */
+  flushed(): Promise<unknown> {
+    return this.#writing;
+  }
+}
+
+/** The queue as the daemon last wrote it: `graft attention` with no daemon running reads this. */
+export function readAttentionFile(directory: string): AttentionEntry[] {
+  try {
+    const value = JSON.parse(readFileSync(join(directory, ATTENTION_FILE), "utf8")) as {
+      entries?: unknown;
+    };
+    return Array.isArray(value.entries) ? (value.entries as AttentionEntry[]) : [];
+  } catch {
+    return [];
+  }
+}

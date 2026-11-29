@@ -27,6 +27,12 @@ const STREAMS: { name: string; kind?: GraftEventKind; description: string }[] = 
     kind: "webhook",
     description: "A routine with a webhook trigger fired (the POST is sent as well).",
   },
+  {
+    name: "graft/handoff.requested",
+    kind: "handoff",
+    description:
+      "A routine or chat is waiting on the user (a sign-in, a check): ping them once; it resumes when solved.",
+  },
 ];
 const PAYLOAD_SCHEMA = {
   type: "object",
@@ -217,6 +223,8 @@ function toEvent(name: string, record: GraftEventRecord): Json {
 function matches(query: Subscription, record: GraftEventRecord): boolean {
   const kind = STREAMS.find((stream) => stream.name === query.name)?.kind;
   if (kind && record.kind !== kind) return false;
+  // Routine firings only: a hand-off has its own stream.
+  if (!kind && record.kind === "handoff") return false;
   if (query.filter.routineId && record.routineId !== query.filter.routineId) return false;
   return !query.filter.site || record.site === query.filter.site;
 }

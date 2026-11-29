@@ -22,7 +22,7 @@ test("help('effects') names every effect's call, its needs and its errors", () =
   for (const doc of EFFECTS) assert.ok(help.includes(`${doc.call}: ${doc.does}.`), doc.name);
   assert.match(
     help,
-    /bu\.signIn\(\{account\?\}\): .*Needs a tab this chat may use, on an allowed site\. May raise INVALID_TARGET, TAB_DEAD, SITE_BLOCKED, SIGNED_OUT/,
+    /bu\.signIn\(\{account\?, method\?\}\) \/ bu\.signInWithGoogle\(\{account\?\}\): .*Needs a tab this chat may use, on an allowed site\. May raise INVALID_TARGET, TAB_DEAD, SITE_BLOCKED, SIGNED_OUT/,
   );
 });
 

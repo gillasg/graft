@@ -21,8 +21,9 @@ import { inspect, runTasks, type RunOptions } from "./run.js";
 import { nextDay, searchGraft } from "./search.js";
 import type { ChatResult } from "./results.js";
 import { settingsCommand } from "./settings.js";
-import { signinCommandSpec } from "./signin.js";
+import { accountsCommandSpec, signinCommandSpec } from "./signin.js";
 import { inboxCommandSpec } from "./inbox-cmd.js";
+import { attentionCommand } from "./attention-cmd.js";
 import { setupCommands } from "./setup.js";
 import { loginCommands } from "./model-login-cmd.js";
 import { doctorCommand } from "./doctor.js";
@@ -688,6 +689,8 @@ export function graftCommands(host: DaemonHost): Command[] {
     overrides.set(command.name, command);
   overrides.set("signin", signinCommandSpec);
   overrides.set("inbox", inboxCommandSpec);
+  overrides.set("attention", attentionCommand(host));
+  overrides.set("accounts", accountsCommandSpec);
   for (const command of mcpCommands(BROWSERKIT_COMMANDS.find((item) => item.name === "map")))
     overrides.set(command.name, command);
   overrides.set("cdp", {

@@ -13,12 +13,37 @@ import type { SecretStore } from "./keychain/index.js";
 
 export type VaultSource = "agent" | "granted";
 
+/**
+ * How a site signs this account in, so bu.signIn() takes the right path at once: a password form,
+ * a code or a link mailed to the Agent Inbox, Google's "Continue with Google", or a phone the agent
+ * cannot reach (handed to the user). Entries saved before this field existed are "password".
+ */
+export type AuthMethod = "password" | "email-otp" | "magic-link" | "google" | "phone-only";
+export const AUTH_METHODS: readonly AuthMethod[] = [
+  "password",
+  "email-otp",
+  "magic-link",
+  "google",
+  "phone-only",
+];
+
+export function isAuthMethod(value: unknown): value is AuthMethod {
+  return AUTH_METHODS.includes(value as AuthMethod);
+}
+
+/** Methods that sign in with no password in the keychain. */
+export function passwordless(method: AuthMethod): boolean {
+  return method !== "password";
+}
+
 export interface VaultEntry {
   profile: string;
   host: string;
   username: string;
   source: VaultSource;
   hasTotp: boolean;
+  /** How the site signs this account in ("password" when an old entry has none). */
+  authMethod: AuthMethod;
   updatedAt: string;
 }
 
@@ -29,6 +54,14 @@ export interface VaultLogin {
   username: string;
   password: string;
   hasTotp: boolean;
+  authMethod: AuthMethod;
+}
+
+/** A site's saved sign-in method with no secret: what bu.signIn() reads before anything else. */
+export interface VaultMethod {
+  id: string;
+  username: string;
+  authMethod: AuthMethod;
 }
 
 export const VAULT_SERVICE = "graft-agent-vault";
@@ -63,6 +96,16 @@ export interface GrantInput {
   username: string;
   password: string;
   totp?: string;
+}
+
+export interface MethodInput {
+  profile?: string;
+  /** The site's address or host. */
+  host: string;
+  /** The account's email or username (for Google, the Google account's email). */
+  username: string;
+  authMethod: AuthMethod;
+  source?: VaultSource;
 }
 
 export class AgentVault {
@@ -100,7 +143,46 @@ export class AgentVault {
       username,
       source: "granted",
       hasTotp: Boolean(input.totp),
+      authMethod: "password",
     });
+  }
+
+  /**
+   * Records how a site signs an account in. A passwordless method needs no keychain item; a
+   * password one keeps the password already saved (it is never asked for here).
+   */
+  async setMethod(input: MethodInput): Promise<VaultEntry> {
+    const host = exactHost(input.host);
+    const username = input.username.trim();
+    if (!host) throw new Error("INVALID_HOST: give the site's address, like github.com");
+    if (!username) throw new Error("INVALID_LOGIN: the account's email or username");
+    if (!isAuthMethod(input.authMethod))
+      throw new Error(`INVALID_AUTH_METHOD: one of ${AUTH_METHODS.join(", ")}`);
+    const profile = profileKey(input.profile);
+    const kept = (await this.#read()).find((entry) => same(entry, profile, host, username));
+    return this.#upsert({
+      profile,
+      host,
+      username: kept?.username ?? username,
+      source: kept?.source ?? input.source ?? "agent",
+      hasTotp: kept?.hasTotp ?? false,
+      authMethod: input.authMethod,
+    });
+  }
+
+  /** The sign-in methods saved for exactly this host and profile, newest first. No secrets. */
+  async methods(browser: string | undefined, pageUrl: string): Promise<VaultMethod[]> {
+    const host = exactHost(pageUrl);
+    const profile = profileKey(browser);
+    if (!host) return [];
+    return (await this.#read())
+      .filter((entry) => entry.profile === profile && entry.host === host)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map((entry) => ({
+        id: account(profile, host, entry.username),
+        username: entry.username,
+        authMethod: entry.authMethod,
+      }));
   }
 
   /** A login the agent made (a sign-up): saved without the model ever seeing the password. */
@@ -126,6 +208,8 @@ export class AgentVault {
       // A password change on a granted account keeps it the user's grant.
       source: kept?.source ?? "agent",
       hasTotp: kept?.hasTotp ?? false,
+      // A password just saved means the site signs in with one.
+      authMethod: "password",
     });
   }
 
@@ -168,6 +252,7 @@ export class AgentVault {
           username: entry.username,
           password,
           hasTotp: entry.hasTotp,
+          authMethod: entry.authMethod,
         });
     }
     return logins;
@@ -205,7 +290,7 @@ export class AgentVault {
       const value = JSON.parse(await readFile(join(this.directory, INDEX), "utf8")) as {
         entries?: unknown;
       };
-      return Array.isArray(value.entries) ? value.entries.filter(isEntry) : [];
+      return Array.isArray(value.entries) ? value.entries.filter(isEntry).map(withMethod) : [];
     } catch {
       return [];
     }
@@ -214,6 +299,11 @@ export class AgentVault {
   async #write(entries: VaultEntry[]): Promise<void> {
     await writeIndex(this.directory, INDEX, { version: 1, entries });
   }
+}
+
+/** Entries saved before sign-in methods were recorded sign in with a password. */
+function withMethod(entry: VaultEntry): VaultEntry {
+  return isAuthMethod(entry.authMethod) ? entry : { ...entry, authMethod: "password" };
 }
 
 function isEntry(value: unknown): value is VaultEntry {

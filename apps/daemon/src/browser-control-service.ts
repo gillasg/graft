@@ -1,6 +1,7 @@
 import { sendBrowserRequest, type BrowserPending } from "./browser-operation-pending.js";
 import { requiresBrowserActions, requiresBrowserRuntime } from "./browser-capabilities.js";
 import { randomUUID } from "node:crypto";
+import type { PendingTab } from "./attention-queue.js";
 import { WebSocket } from "ws";
 import {
   BrowserExecutorRequestSchema,
@@ -119,6 +120,23 @@ export class BrowserControlService {
   /** Pins a chat to the browser it was typed in, unless it already has one (graft run --browser). */
   claimChat(chatId: string, clientInstanceId: string): void {
     if (!this.pins.has(chatId)) this.pins.set(chatId, clientInstanceId);
+  }
+  /** Each tab with a pending hand-off, with its browser: the "Waiting on you" queue's input. */
+  pendingTabs(): PendingTab[] {
+    return [...this.executors.keys()].flatMap((clientInstanceId) =>
+      (this.inventories?.get(clientInstanceId)?.tabs ?? []).flatMap((tab) =>
+        tab.handoff
+          ? [{ clientInstanceId, tabId: tab.target.tabId, url: tab.url, handoff: tab.handoff }]
+          : [],
+      ),
+    );
+  }
+  /** Answers a pending hand-off for the user; false when that browser is not connected. */
+  answerHandoff(clientInstanceId: string, tabId: number, answer: "done" | "cancelled"): boolean {
+    const socket = this.executors.get(clientInstanceId);
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify({ kind: "browser.code.handoff-answer", tabId, answer }));
+    return true;
   }
   /** Hand-offs the browsers report pending, oldest first ("Waiting on you" in status). */
   pendingHandoffs(): { message: string; startedAt: number }[] {

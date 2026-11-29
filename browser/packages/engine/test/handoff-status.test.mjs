@@ -189,3 +189,31 @@ test("a tab the debugger cannot attach to still gets the hand-off card and its a
     chrome.scripting.executeScript = run0;
   }
 });
+
+test("Core answers a hand-off for the user (graft attention resolve), and the run resumes", async () => {
+  const { handleHandoffAnswer, waitingList } = await import("../dist/native-browser-handoff.js");
+  const run = handOffToUser(1, "Please sign in", () => true, undefined, { kind: "auth" });
+  await pendingSoon(1);
+  assert.equal(handoffFor(1).kind, "auth");
+  const [row] = await waitingList();
+  assert.deepEqual(
+    { tabId: row.tabId, message: row.message, kind: row.kind, site: row.site },
+    { tabId: 1, message: "Please sign in", kind: "auth", site: "login.test" },
+  );
+  assert.equal(handleHandoffAnswer({ kind: "something-else" }), false);
+  assert.equal(
+    handleHandoffAnswer({ kind: "browser.code.handoff-answer", tabId: 1, answer: "done" }),
+    true,
+  );
+  assert.equal(await run, "done");
+  assert.equal(handoffFor(1), undefined);
+  // A tab with nothing pending is ignored, not answered ahead of time.
+  assert.equal(
+    handleHandoffAnswer({ kind: "browser.code.handoff-answer", tabId: 2, answer: "done" }),
+    true,
+  );
+  const later = handOffToUser(2, "Next", () => true);
+  await pendingSoon(2);
+  onMessage.fire({ kind: "graft.handoff.answer", tabId: 2, answer: "cancelled" }, { id: "self" });
+  assert.equal(await later, "cancelled");
+});

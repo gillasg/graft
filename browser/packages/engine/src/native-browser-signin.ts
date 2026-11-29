@@ -15,6 +15,13 @@ import { chromeFill, inFront } from "./native-browser-signin-chrome.js";
 import { chooserShown, passAccountChooser } from "./native-browser-signin-chooser.js";
 import { agentInboxCode } from "./native-browser-signin-extras.js";
 import { showAgentCaption } from "./native-browser-cursor.js";
+import { clickOneTouchInTab, type OneTouchOutcome } from "./native-browser-signin-check.js";
+import {
+  chooseMethod,
+  savedMethods,
+  signInByMethod,
+  type AuthMethod,
+} from "./native-browser-signin-method.js";
 import {
   forgetFormFrame,
   markSubmit,
@@ -34,6 +41,10 @@ export interface SignInResult {
   site: string;
   provider?: string;
   account?: string;
+  /** The sign-in method used (Agent Accounts remembers it per site). */
+  method?: AuthMethod;
+  /** A one-touch check was clicked once on the way: whether it let the form through. */
+  check?: OneTouchOutcome;
   /** Why it stopped short: the agent decides what to do next (often bu.handoff). */
   reason?:
     /** The OS keychain cannot be reached (a headless box): hand the sign-in to the user. */
@@ -52,7 +63,15 @@ export interface SignInResult {
     /** The site wants approval on the user's phone or app, and none came within a minute. */
     | "APPROVE_ON_DEVICE"
     /** A boost or site script runs on this page and could read the password: nothing was typed. */
-    | "PAGE_SCRIPTS";
+    | "PAGE_SCRIPTS"
+    /** The site signs in only with a phone the agent cannot reach: hand it to the user. */
+    | "PHONE_ONLY"
+    /** Google sign-in: no Google button here, Google wants a password, or it never finished. */
+    | "NO_GOOGLE_BUTTON"
+    | "GOOGLE_SIGN_IN_NEEDED"
+    | "GOOGLE_NO_EFFECT"
+    /** A magic-link site: no sign-in link arrived in the Agent Inbox. */
+    | "NO_VERIFY_LINK";
   accounts?: string[];
   detail?: string;
 }
@@ -82,13 +101,15 @@ interface Attempt {
   inbox: Inbox;
   /** The account the agent asked for, used to pick it on an account chooser. */
   account?: string | undefined;
+  /** Set once the one-touch check got its one click: never a second. */
+  check?: OneTouchOutcome;
 }
 const MAX_STAGES = 4;
 const APPROVE_WAIT_MS = 60_000;
 
 export async function signInToPage(
   tabId: number,
-  options: { account?: unknown },
+  options: { account?: unknown; method?: unknown },
   ask: Ask,
 ): Promise<SignInResult> {
   try {
@@ -100,7 +121,7 @@ export async function signInToPage(
 
 async function signInOnce(
   tabId: number,
-  options: { account?: unknown },
+  options: { account?: unknown; method?: unknown },
   ask: Ask,
 ): Promise<SignInResult> {
   const tab = await chrome.tabs.get(tabId);
@@ -108,6 +129,12 @@ async function signInOnce(
   const site = siteOf(url);
   if (!site) throw new Error("INVALID_TARGET: sign-in needs an http(s) page");
   const account = typeof options.account === "string" ? options.account : undefined;
+  // The site's saved method first: a passwordless site never hunts for a password field.
+  const method = chooseMethod(await savedMethods(ask, url), account, options.method);
+  if (method && method.authMethod !== "password") {
+    const done = await signInByMethod(tabId, method, { site, url, ask });
+    if (done) return done;
+  }
   // Texts already in Google Messages before signing in, so only a code sent now counts.
   const inbox: Inbox = { since: Date.now(), before: await messagesSnapshot() };
   const answer = (await ask({ credential: "login", url, ...(account ? { account } : {}) })) as
@@ -231,7 +258,8 @@ async function fill(tabId: number, attempt: Attempt, base: Base): Promise<SignIn
     if (!next || sameForm(fields, next)) break;
     fields = next;
   }
-  return outcome(tabId, fields, base, mark);
+  const result = await outcome(tabId, fields, base, mark, attempt);
+  return attempt.check && attempt.check !== "none" ? { ...result, check: attempt.check } : result;
 }
 
 /** One screen of a sign-in: username, then password, then a one-time code, as the site asks. */
@@ -241,7 +269,7 @@ async function step(
   attempt: Attempt,
   login: Login,
 ): Promise<SignInResult["reason"] | undefined> {
-  if (fields.captcha) return "CAPTCHA";
+  if (fields.captcha && !(await passCheck(tabId, attempt))) return "CAPTCHA";
   if (fields.foreign) return "FOREIGN_FORM";
   if (fields.covered) await clearCover(tabId);
   if (fields.code) return enterCode(tabId, attempt, fields.codeBoxes ?? 0);
@@ -259,7 +287,7 @@ async function chromeStep(
   attempt: Attempt,
   base: Base,
 ): Promise<SignInResult["reason"] | undefined> {
-  if (fields.captcha) return "CAPTCHA";
+  if (fields.captcha && !(await passCheck(tabId, attempt))) return "CAPTCHA";
   if (fields.foreign) return "FOREIGN_FORM";
   if (fields.covered) await clearCover(tabId);
   if (fields.code) return enterCode(tabId, attempt, fields.codeBoxes ?? 0);
@@ -271,6 +299,16 @@ async function chromeStep(
   if (user && !base.account) base.account = user;
   if (!filled.submitted) await submitForm(tabId);
   return undefined;
+}
+
+/**
+ * One human-like click on a one-touch check (Turnstile, a reCAPTCHA checkbox) holding the form
+ * back; true once it passed. Only ever once per sign-in, and never on a puzzle.
+ */
+async function passCheck(tabId: number, attempt: Attempt): Promise<boolean> {
+  if (attempt.check) return attempt.check === "passed";
+  attempt.check = await clickOneTouchInTab(tabId).catch((): OneTouchOutcome => "none");
+  return attempt.check === "passed";
 }
 
 /** The saved authenticator code, else one the site just sent to the user's email or phone. */
@@ -339,21 +377,38 @@ async function enterCode(
 }
 
 /** What a challenge that swallowed the submit needs from the agent. */
-export function captchaDetail(challenge: string): string {
-  return /puzzle/.test(challenge)
-    ? `the page shows ${challenge}; bu.handoff(message, {wait: true}) so the user can pass it, then bu.signIn() again`
-    : `the page shows ${challenge}; click it once like a person (page.clickAt), then bu.signIn() again, or bu.handoff(message, {wait: true}) if it stays`;
+export function captchaDetail(challenge: string, check?: OneTouchOutcome): string {
+  if (/puzzle/.test(challenge) || check === "puzzle")
+    return `the page shows ${challenge}; bu.handoff(message, {wait: true}) so the user can pass it, then bu.signIn() again`;
+  if (check && check !== "none")
+    return `the page shows ${challenge}; bu.signIn() already clicked it once and it did not clear: bu.handoff(message, {wait: true}), then bu.signIn() again`;
+  return `the page shows ${challenge}; click it once like a person (page.clickAt), then bu.signIn() again, or bu.handoff(message, {wait: true}) if it stays`;
 }
 
 const NO_EFFECT = "the form didn't react; check for a captcha or a disabled button";
+
+/** A submit a one-touch check swallowed: one click on it, then the same submit once more. */
+async function resubmitPastCheck(
+  tabId: number,
+  now: SignInFields | undefined,
+  mark: SubmitMark | undefined,
+  attempt: Attempt,
+): Promise<SignInFields | undefined> {
+  if (!now?.password || !now.challenge || attempt.check || !mark) return now;
+  if (await submitReacted(tabId, mark)) return now;
+  if (!(await passCheck(tabId, attempt))) return now;
+  await submitForm(tabId);
+  return (await waitForChange(tabId, now)) ?? (await scanFields(tabId)) ?? now;
+}
 
 async function outcome(
   tabId: number,
   last: SignInFields | undefined,
   base: Base,
   mark: SubmitMark | undefined,
+  attempt: Attempt,
 ): Promise<SignInResult> {
-  const now = (await scanFields(tabId)) ?? last;
+  const now = await resubmitPastCheck(tabId, (await scanFields(tabId)) ?? last, mark, attempt);
   if (now?.captcha) return { ...base, signedIn: false, reason: "CAPTCHA" };
   if (now?.approve) return { ...base, signedIn: false, reason: "APPROVE_ON_DEVICE" };
   if (now?.code) return { ...base, signedIn: false, reason: "NEEDS_CODE" };
@@ -363,7 +418,12 @@ async function outcome(
     await keepEmail(tabId, now.userValue);
     if (reacted) return { ...base, signedIn: false, reason: "SAVED_LOGIN_REJECTED" };
     return now.challenge
-      ? { ...base, signedIn: false, reason: "CAPTCHA", detail: captchaDetail(now.challenge) }
+      ? {
+          ...base,
+          signedIn: false,
+          reason: "CAPTCHA",
+          detail: captchaDetail(now.challenge, attempt.check),
+        }
       : { ...base, signedIn: false, reason: "SUBMIT_NO_EFFECT", detail: NO_EFFECT };
   }
   return { ...base, signedIn: true };

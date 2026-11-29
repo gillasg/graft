@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import WebSocket from "ws";
-import { SIGNIN, fakeVaultFor, signinRoutes } from "./signin-site.mjs";
+import { SIGNIN, checkClicks, fakeVaultFor, signinRoutes } from "./signin-site.mjs";
 import { chromePort } from "./helpers/chrome-port.mjs";
 
 const chromePath =
@@ -83,7 +83,7 @@ test(
         { stdio: "ignore" },
       );
       await connectExtension(profile, env);
-      const signIn = async (url, after = "") => {
+      const signIn = async (url, after = "", before = "") => {
         const { stdout } = await run(
           process.execPath,
           [
@@ -95,6 +95,7 @@ test(
             "60000",
             `page = await browser.openTab(${JSON.stringify(url)}, { newTab: true });
             await page.waitForTimeout(500);
+            ${before}
             const result = await bu.signIn();
             console.log("SIGNIN " + JSON.stringify(result));
             ${after}
@@ -162,6 +163,34 @@ test(
         assert.match(answer.detail, /Turnstile/);
       });
 
+      await t.test(
+        "a one-touch check holding the form gets one click, and the sign-in goes through",
+        async () => {
+          checkClicks.count = 0;
+          const { result: answer } = await signIn(at("/signin/turnstile"));
+          assert.equal(answer.signedIn, true, JSON.stringify(answer));
+          assert.equal(answer.check, "passed");
+          assert.equal(checkClicks.count, 1);
+        },
+      );
+
+      await t.test("a check that stays is clicked once, then CAPTCHA says hand off", async () => {
+        checkClicks.count = 0;
+        const { result: answer } = await signIn(at("/signin/turnstile-stuck"));
+        assert.equal(answer.reason, "CAPTCHA", JSON.stringify(answer));
+        assert.equal(answer.check, "waiting");
+        assert.match(answer.detail, /already clicked it once/);
+        assert.equal(checkClicks.count, 1, "never a second click");
+      });
+
+      await t.test("a puzzle on the page is never clicked", async () => {
+        checkClicks.count = 0;
+        const { result: answer } = await signIn(at("/signin/puzzle"));
+        assert.equal(answer.signedIn, false);
+        assert.equal(answer.reason, "CAPTCHA", JSON.stringify(answer));
+        assert.equal(checkClicks.count, 0);
+      });
+
       await t.test("the page handle stays bound after a failed sign-in", async () => {
         for (const path of ["/signin/plain", "/signin/dead"]) {
           const { result: answer, extra } = await signIn(
@@ -172,6 +201,24 @@ test(
           assert.equal(extra, path);
         }
       });
+
+      await t.test(
+        "a site saved as phone-only hands off at once; nothing is typed or sent",
+        async () => {
+          seen.length = 0;
+          const { result: answer, extra } = await signIn(
+            at("/signin/shadow"),
+            `var extra = await bu.saveAccount({method: "password", account: ${JSON.stringify(SIGNIN.username)}});`,
+            `var saved = await bu.saveAccount({method: "phone-only", account: ${JSON.stringify(SIGNIN.username)}});
+            if (!saved.saved) throw new Error("not saved " + JSON.stringify(saved));`,
+          );
+          assert.equal(answer.signedIn, false);
+          assert.equal(answer.reason, "PHONE_ONLY", JSON.stringify(answer));
+          assert.equal(answer.method, "phone-only");
+          assert.deepEqual(seen, [], "no login reached the site");
+          assert.equal(extra.method, "password", "the method can be changed back");
+        },
+      );
     } finally {
       chrome?.kill();
       bridge.kill();

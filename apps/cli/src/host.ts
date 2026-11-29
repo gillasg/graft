@@ -99,6 +99,14 @@ export class DaemonHost {
     };
   }
 
+  async waiting(body: {
+    action: "list" | "resolve";
+    id?: string;
+    answer?: "done" | "cancelled";
+  }): Promise<Json> {
+    return (await this.connect()).attentionQueue(body);
+  }
+
   async film(action: "arm" | "disarm" | "read" | "clear"): Promise<Json> {
     return (await this.connect()).film(action);
   }

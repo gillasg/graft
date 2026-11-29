@@ -1,6 +1,6 @@
 import { hostOf } from "./match.js";
 import { KeychainUnavailable, OsKeychain, type SecretStore } from "./keychain/index.js";
-import { AgentVault } from "./vault.js";
+import { AgentVault, isAuthMethod, type AuthMethod, type VaultMethod } from "./vault.js";
 import { AgentInbox } from "./inbox/service.js";
 
 export { hostOf, sameSite } from "./match.js";
@@ -36,7 +36,11 @@ export type CredentialRequest =
   /** A one-time code the site being signed into just mailed to the Agent Inbox. */
   | { credential: "inbox-code"; url: string; since?: number; waitMs?: number }
   /** A verification link on the site's own domain, mailed to the Agent Inbox just now. */
-  | { credential: "inbox-link"; url: string; since?: number; waitMs?: number };
+  | { credential: "inbox-link"; url: string; since?: number; waitMs?: number }
+  /** How this site signs its saved accounts in (no secrets): bu.signIn() reads it first. */
+  | { credential: "methods"; url: string }
+  /** Record how this site signs an account in (a passwordless one keeps no password). */
+  | { credential: "save-method"; url: string; username: string; authMethod: AuthMethod };
 
 export type CredentialError = "KEYCHAIN_UNAVAILABLE" | "NO_SAVED_LOGIN";
 
@@ -47,7 +51,16 @@ export interface LoginAnswer {
   logins: { id: string; name: string; username: string; password: string; hasTotp: boolean }[];
 }
 
-const KINDS = new Set(["login", "totp", "save", "manager", "inbox-code", "inbox-link"]);
+const KINDS = new Set([
+  "login",
+  "totp",
+  "save",
+  "manager",
+  "inbox-code",
+  "inbox-link",
+  "methods",
+  "save-method",
+]);
 
 export function isCredentialRequest(value: unknown): value is CredentialRequest {
   const request = value as { credential?: unknown; url?: unknown } | null;
@@ -64,7 +77,8 @@ export type CredentialAnswer =
   | { code: string | null }
   | { url: string | null }
   | { saved: boolean; provider: string | null; error?: CredentialError }
-  | { provider: string | null };
+  | { provider: string | null }
+  | { methods: VaultMethod[] };
 
 export async function handleCredentialRequest(
   request: CredentialRequest,
@@ -89,6 +103,10 @@ export async function handleCredentialRequest(
     case "inbox-code":
     case "inbox-link":
       return inboxAnswer(new AgentInbox(directory, secrets), request, host);
+    case "methods":
+      return { methods: await vault.methods(browser, request.url).catch(() => []) };
+    case "save-method":
+      return saveMethod(vault, request, browser);
     default:
       return loginAnswer(vault, secrets, request, browser);
   }
@@ -140,6 +158,22 @@ async function saveLogin(
       error: "KEYCHAIN_UNAVAILABLE",
     };
   }
+}
+
+async function saveMethod(
+  vault: AgentVault,
+  request: Extract<CredentialRequest, { credential: "save-method" }>,
+  browser: string | undefined,
+): Promise<{ saved: boolean; provider: string | null; error?: CredentialError }> {
+  if (!isAuthMethod(request.authMethod) || !request.username?.trim())
+    return { saved: false, provider: AGENT_PASSWORD_MANAGER };
+  await vault.setMethod({
+    ...(browser ? { profile: browser } : {}),
+    host: request.url,
+    username: request.username,
+    authMethod: request.authMethod,
+  });
+  return { saved: true, provider: AGENT_PASSWORD_MANAGER };
 }
 
 async function inboxAnswer(

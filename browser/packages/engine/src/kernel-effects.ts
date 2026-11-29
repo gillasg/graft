@@ -24,8 +24,8 @@ export const EFFECTS = [
   },
   {
     name: "secret.signIn",
-    call: "bu.signIn({account?})",
-    does: "signs in from Agent Accounts (OS keychain); the model never sees the password",
+    call: "bu.signIn({account?, method?}) / bu.signInWithGoogle({account?})",
+    does: "signs in from Agent Accounts (OS keychain) by the site's saved method (password, email code or link, Google, phone hand-off), clicking a one-touch check once; the model never sees the password",
     needs: ["tab"],
     errors: ["SIGNED_OUT", "PROTECTED_UI"],
   },
@@ -42,6 +42,13 @@ export const EFFECTS = [
     does: "types a strong new password made in the engine into a sign-up form and saves it to Agent Accounts after the submit",
     needs: ["tab"],
     errors: ["INVALID_TARGET"],
+  },
+  {
+    name: "secret.saveAccount",
+    call: "bu.saveAccount({method, account})",
+    does: "records how the current site signs an account in (password, email-otp, magic-link, google or phone-only) in Agent Accounts; never a password",
+    needs: ["tab"],
+    errors: ["INVALID_TARGET", "INVALID_INPUT"],
   },
   {
     name: "secret.verifyLink",

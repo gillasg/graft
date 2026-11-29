@@ -11,6 +11,7 @@ import { notePreviewActivity } from "./native-browser-preview.js";
 import { fillCodeOnPage, signInToPage } from "./native-browser-signin.js";
 import { newPasswordOnPage, openVerifyLinkOnPage } from "./native-browser-signin-extras.js";
 import { inboxCall, isInboxCall } from "./native-browser-inbox.js";
+import { saveAccountMethod } from "./native-browser-signin-method.js";
 import { fillProfileOnPage } from "./native-browser-profile.js";
 import { parsePageCall, preparePageCall, runPageCall } from "./native-browser-page-call.js";
 import { vaultFor } from "./native-browser-seal.js";
@@ -83,8 +84,10 @@ function secretEffects(host: EffectHost): Effect<Cell>[] {
       tab: inner("signIn"),
       run: async (cell, value, tabId = 0) => {
         void notePreviewActivity(cell.run.chatId, tabId);
-        const account = (value.signIn as { account?: unknown }).account;
-        const result = await signInToPage(tabId, { account }, (ask) => host.callCore(cell, ask));
+        const { account, method } = value.signIn as { account?: unknown; method?: unknown };
+        const result = await signInToPage(tabId, { account, method }, (ask) =>
+          host.callCore(cell, ask),
+        );
         if (result.signedIn === true) {
           cell.steps.push({
             internal: true,
@@ -132,6 +135,15 @@ function signUpEffects(host: EffectHost): Effect<Cell>[] {
       match: has("newPassword"),
       tab: inner("newPassword"),
       run: async (_, __, tabId = 0) => newPasswordOnPage(tabId),
+    },
+    {
+      name: "secret.saveAccount",
+      match: has("saveAccount"),
+      tab: inner("saveAccount"),
+      run: async (cell, value, tabId = 0) =>
+        saveAccountMethod(tabId, value.saveAccount as Record<string, unknown>, (ask) =>
+          host.callCore(cell, ask),
+        ),
     },
     {
       name: "secret.verifyLink",

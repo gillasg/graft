@@ -8,8 +8,14 @@ import { handoffActive } from "./native-browser-control.js";
 import { noteUserLogin } from "./native-browser-vault.js";
 import { hideHandoffAsk, showHandoffAsk } from "./native-browser-ask.js";
 import { showAgentBadge, showAgentNeeds, tabRecording } from "./native-browser-cursor.js";
-import { beginHandoff, endHandoff, handoffFor } from "./native-browser-handoff-state.js";
+import {
+  beginHandoff,
+  endHandoff,
+  handoffFor,
+  pendingHandoffs,
+} from "./native-browser-handoff-state.js";
 import { refreshInventoryTab } from "./native-inventory-client.js";
+import { browserSessionOwner } from "./native-browser-session.js";
 
 export { handoffFor };
 
@@ -43,6 +49,12 @@ onEngineInstall(() => {
       answers.set(tabId, "done");
     }
   });
+  // The side panel's "Waiting on you" list: every hand-off pending in this browser.
+  chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (sender.id !== chrome.runtime.id || message?.kind !== "graft.handoff.pending") return;
+    void waitingList().then(reply, () => reply([]));
+    return true;
+  });
   // A closed tab ends its hand-off as cancelled; the wait loop picks the answer up.
   chrome.tabs.onRemoved.addListener((tabId) => {
     if (!handoffFor(tabId)) return;
@@ -50,6 +62,43 @@ onEngineInstall(() => {
     endHandoff(tabId);
   });
 });
+
+/**
+ * Core answers a hand-off for the user: `graft attention resolve <id>` or Done in another surface
+ * marks it done (or dismissed), and the waiting cell resumes as if the card's button was clicked.
+ */
+export function handleHandoffAnswer(candidate: unknown): boolean {
+  const frame = candidate as { kind?: unknown; tabId?: unknown; answer?: unknown } | null;
+  if (frame?.kind !== "browser.code.handoff-answer") return false;
+  const tabId = Number(frame.tabId);
+  if (!Number.isSafeInteger(tabId) || !handoffFor(tabId)) return true;
+  if (frame.answer === "done" || frame.answer === "cancelled") answers.set(tabId, frame.answer);
+  return true;
+}
+
+/** The pending hand-offs with their page's site, oldest first. */
+export async function waitingList(): Promise<
+  { tabId: number; message: string; startedAt: number; kind?: string; site: string }[]
+> {
+  const rows = [];
+  for (const item of pendingHandoffs().sort((a, b) => a.startedAt - b.startedAt)) {
+    const tab = await chrome.tabs.get(item.tabId).catch(() => undefined);
+    let site = "";
+    try {
+      site = new URL(tab?.url ?? "").hostname.replace(/^www\./, "");
+    } catch {
+      site = "";
+    }
+    rows.push({
+      tabId: item.tabId,
+      message: item.message.slice(0, 300),
+      startedAt: item.startedAt,
+      ...(item.kind ? { kind: item.kind } : {}),
+      site,
+    });
+  }
+  return rows;
+}
 
 // What the user typed into the cursor's ask instead of acting in the tab, kept for the hand-off's
 // caller (bu.handoff returns it) until it is taken.
@@ -135,7 +184,11 @@ export async function handOffToUser(
   if (!tab) throw new Error("TARGET_LOST");
   // One record per tab, cleared in the single finally below: continue, timeout, cancel and tab
   // close all leave through it.
-  const status = beginHandoff(tabId, message);
+  const owner = browserSessionOwner(tabId);
+  const status = beginHandoff(tabId, message, Date.now(), {
+    ...(meta.kind ? { kind: meta.kind } : {}),
+    ...(owner ? { chatId: owner } : {}),
+  });
   publish(tabId);
   try {
     return await waitOnUser(tabId, tab, message, active, status.startedAt, spotlight, meta);

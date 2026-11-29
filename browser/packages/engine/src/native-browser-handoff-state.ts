@@ -9,8 +9,14 @@ export function beginHandoff(
   tabId: number,
   message: string,
   startedAt = Date.now(),
+  extra: { kind?: string; chatId?: string } = {},
 ): HandoffStatus {
-  const status = { message: message.slice(0, 2000), startedAt };
+  const status: HandoffStatus = {
+    message: message.slice(0, 2000),
+    startedAt,
+    ...(extra.kind ? { kind: extra.kind.slice(0, 40) } : {}),
+    ...(extra.chatId ? { chatId: extra.chatId.slice(0, 200) } : {}),
+  };
   pending.set(tabId, status);
   return status;
 }
