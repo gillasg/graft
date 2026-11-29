@@ -14,6 +14,8 @@ export interface SignInFields {
   code: boolean;
   submit: boolean;
   captcha: boolean;
+  /** A challenge widget on the page, named (empty when none): why a submit may have done nothing. */
+  challenge?: string;
   url: string;
   /** One-character boxes the one-time code is split across (0 when it is one field). */
   codeBoxes?: number;
@@ -79,8 +81,14 @@ const SCAN = `(() => {
     if (el) el.setAttribute(mark, name);
   codeBoxes.forEach((el, index) => el.setAttribute(mark, "code-" + index));
   const captcha = Boolean(one('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], iframe[src*="arkoselabs"]'));
+  // Any challenge widget, even one that stays quiet until the form is sent: only used to explain
+  // a submit that had no effect, never to stop before trying.
+  const challenge = one('iframe[src*="recaptcha"][src*="bframe"], iframe[src*="arkoselabs"], iframe[src*="funcaptcha"]') ? "a puzzle (image, slider or audio)"
+    : /just a moment|attention required|checking your browser/i.test(document.title) || one('iframe[src*="challenges.cloudflare"], [name="cf-turnstile-response"], .cf-turnstile') ? "a Cloudflare Turnstile one-touch check"
+    : one('iframe[src*="hcaptcha"], [name="h-captcha-response"], .h-captcha') ? "an hCaptcha check"
+    : one('[name="g-recaptcha-response"], .g-recaptcha, iframe[src*="recaptcha"]') ? "a reCAPTCHA checkbox" : "";
   return { user: Boolean(user), userValue: user ? user.value : "", password: Boolean(password),
-    code: Boolean(code) || codeBoxes.length > 0, submit: Boolean(submit), captcha, url: location.href,
+    code: Boolean(code) || codeBoxes.length > 0, submit: Boolean(submit), captcha, challenge, url: location.href,
     codeBoxes: codeBoxes.length, foreign, approve, covered, passwordFilled: Boolean(password && password.value),
     autofill: [user, password].some((el) => { try { return Boolean(el && el.matches(":-webkit-autofill")); } catch { return false; } }) };
 })()`;

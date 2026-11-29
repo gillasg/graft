@@ -158,3 +158,34 @@ test("the tab list and the inventory row carry the pending hand-off", async () =
   await run;
   assert.equal(tabStatus(1).handoff, undefined);
 });
+
+test("a tab the debugger cannot attach to still gets the hand-off card and its answer", async () => {
+  const attach = chrome.debugger.attach;
+  const send = chrome.debugger.sendCommand;
+  const run0 = chrome.scripting.executeScript;
+  const shown = [];
+  chrome.debugger.attach = async () => {
+    throw new Error("Another debugger is already attached to the tab");
+  };
+  chrome.debugger.sendCommand = async () => {
+    throw new Error("DEBUGGER_DETACHED");
+  };
+  chrome.scripting.executeScript = async (details) => {
+    if (details.func?.name === "showAsk") shown.push(details.target.tabId);
+    return [];
+  };
+  try {
+    const run = handOffToUser(5, "Pass the Cloudflare check", () => true, undefined, {
+      kind: "captcha",
+    });
+    await pendingSoon(5);
+    for (let i = 0; i < 100 && !shown.length; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(shown, [5], "the card is shown without the debugger");
+    onMessage.fire({ kind: "graft.handoff.answer", tabId: 5, answer: "done" }, { id: "self" });
+    assert.equal(await run, "done");
+  } finally {
+    chrome.debugger.attach = attach;
+    chrome.debugger.sendCommand = send;
+    chrome.scripting.executeScript = run0;
+  }
+});

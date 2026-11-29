@@ -5,6 +5,7 @@ import { withBrowserDebugger } from "./native-browser-session.js";
 import { onEngineInstall } from "./native-engine-install.js";
 import { rememberSecrets } from "./native-browser-secrets.js";
 import { SessionMap } from "./native-session-map.js";
+import { isTrustedRead } from "./trusted-page-reads.js";
 
 // A password the agent did not type (a password-manager sign-in, Chrome's autofill or a person)
 // stays hidden: the probe reads those field values in the extension's isolated world and remembers
@@ -256,6 +257,8 @@ export async function guardPageCode(step: BrowserStep): Promise<boolean> {
   const state = await checkedProbe(tabId);
   hidePasswordValues(state);
   if (vaultFilled.get(tabId)) {
+    // Graft's own reads still run (password values come back removed); agent code does not.
+    if (state.filled && isTrustedRead(step)) return false;
     if (state.filled)
       throw new BrowserActionError(
         "SECRET_ON_PAGE",

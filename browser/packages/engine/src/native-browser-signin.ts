@@ -338,6 +338,13 @@ async function enterCode(
   return undefined;
 }
 
+/** What a challenge that swallowed the submit needs from the agent. */
+export function captchaDetail(challenge: string): string {
+  return /puzzle/.test(challenge)
+    ? `the page shows ${challenge}; bu.handoff(message, {wait: true}) so the user can pass it, then bu.signIn() again`
+    : `the page shows ${challenge}; click it once like a person (page.clickAt), then bu.signIn() again, or bu.handoff(message, {wait: true}) if it stays`;
+}
+
 const NO_EFFECT = "the form didn't react; check for a captcha or a disabled button";
 
 async function outcome(
@@ -354,8 +361,9 @@ async function outcome(
     const reacted = !mark || (await submitReacted(tabId, mark));
     await clearPasswords(tabId);
     await keepEmail(tabId, now.userValue);
-    return reacted
-      ? { ...base, signedIn: false, reason: "SAVED_LOGIN_REJECTED" }
+    if (reacted) return { ...base, signedIn: false, reason: "SAVED_LOGIN_REJECTED" };
+    return now.challenge
+      ? { ...base, signedIn: false, reason: "CAPTCHA", detail: captchaDetail(now.challenge) }
       : { ...base, signedIn: false, reason: "SUBMIT_NO_EFFECT", detail: NO_EFFECT };
   }
   return { ...base, signedIn: true };

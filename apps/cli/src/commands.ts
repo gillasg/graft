@@ -210,7 +210,7 @@ function printChats(result: unknown, json: boolean): number {
     content?: { text?: string }[];
     isError?: boolean;
   };
-  let chats: { chatId: string; title: string; origin?: string }[];
+  let chats: { chatId: string; title: string; origin?: string; waiting?: { message: string } }[];
   if (Array.isArray(value.chats)) chats = value.chats as typeof chats;
   else {
     const text = (value.content ?? []).map((part) => part.text ?? "").join("");
@@ -225,7 +225,9 @@ function printChats(result: unknown, json: boolean): number {
     return 0;
   }
   for (const chat of chats)
-    process.stdout.write(`${chat.chatId}  ${chat.origin ?? "unknown"}  ${chat.title}\n`);
+    process.stdout.write(
+      `${chat.chatId}  ${chat.origin ?? "unknown"}  ${chat.title}${chat.waiting ? `  [waiting on you: ${chat.waiting.message || "hand-off"}]` : ""}\n`,
+    );
   return 0;
 }
 
