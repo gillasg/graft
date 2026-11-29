@@ -657,7 +657,7 @@ export function boxWidth(layout: OrbLayout, keyboard: boolean, measured?: number
 /**
  * Where the box sits. Pointer: 6px beside the pointer, flipped left or up when it would overflow.
  * Keyboard: centred horizontally in the upper third (top at 22vh), no pointer offset. Teach: a
- * pill and the working pill at the bottom centre, clear of the page's middle. Always whole, 16px inside the viewport.
+ * pill at the bottom centre; the working pill in the bottom-right corner. Always whole, 16px inside the viewport.
  */
 export function framePlace(input: {
   at: Point;
@@ -675,12 +675,19 @@ export function framePlace(input: {
       top: clampSize(Math.round(viewport.height * 0.22), EDGE, maxTop),
       origin: "50% 0",
     };
-  // Teach and the working pill sit at the bottom centre, so headings, logos and forms in the
-  // page's middle stay clear while the agent works (the working line 20px above the edge).
-  if (mode === "teach" || mode === "working")
+  // The working pill parks in the bottom-right corner, 18px in: centred headings and centred
+  // submit buttons (Cloudflare's Continue) both stay uncovered while the agent works.
+  if (mode === "working")
+    return {
+      left: clampSize(viewport.width - width - WORKING_INSET, EDGE, maxLeft),
+      top: clampSize(viewport.height - height - WORKING_INSET, EDGE, maxTop),
+      origin: "100% 100%",
+    };
+  // Teach sits at the bottom centre, clear of the page's middle.
+  if (mode === "teach")
     return {
       left: clampSize((viewport.width - width) / 2, EDGE, maxLeft),
-      top: clampSize(viewport.height - height - (mode === "working" ? 20 : 24), EDGE, maxTop),
+      top: clampSize(viewport.height - height - 24, EDGE, maxTop),
       origin: "50% 100%",
     };
   const right = at.x + POINTER_GAP + width <= viewport.width - EDGE;
@@ -693,6 +700,8 @@ export function framePlace(input: {
     origin: `${right ? "0" : "100%"} ${below ? "0" : "100%"}`,
   };
 }
+
+const WORKING_INSET = 18;
 
 /** Layouts docked at the bottom edge instead of beside the pointer. */
 function dockedLayout(layout: OrbLayout): layout is "teach" | "working" {

@@ -15,7 +15,11 @@ import { chromeFill, inFront } from "./native-browser-signin-chrome.js";
 import { chooserShown, passAccountChooser } from "./native-browser-signin-chooser.js";
 import { agentInboxCode } from "./native-browser-signin-extras.js";
 import { showAgentCaption } from "./native-browser-cursor.js";
-import { clickOneTouchInTab, type OneTouchOutcome } from "./native-browser-signin-check.js";
+import {
+  clickOneTouchInTab,
+  oneTouchShown,
+  type OneTouchOutcome,
+} from "./native-browser-signin-check.js";
 import {
   chooseMethod,
   savedMethods,
@@ -213,6 +217,24 @@ function hasForm(fields: SignInFields | undefined): fields is SignInFields {
   return Boolean(fields && (fields.user || fields.password || fields.code));
 }
 
+const FORM_WAIT_MS = 8_000;
+
+/**
+ * A page still drawing its form (an app that renders after load), or a Cloudflare / reCAPTCHA
+ * one-touch check standing in front of it (AniList): the check gets its one human-like click,
+ * then the form gets a few seconds to appear. Only a check that blocks the form is clicked here.
+ */
+async function formBehindCheck(tabId: number, attempt: Attempt): Promise<SignInFields | undefined> {
+  const deadline = Date.now() + FORM_WAIT_MS;
+  while (Date.now() < deadline) {
+    if (!attempt.check && (await oneTouchShown(tabId))) await passCheck(tabId, attempt);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const fields = await scanFields(tabId);
+    if (hasForm(fields)) return fields;
+  }
+  return undefined;
+}
+
 /** The sign-in form, after getting past an account chooser when one stands in front of it. */
 async function openForm(
   tabId: number,
@@ -236,7 +258,13 @@ async function openForm(
     // Picking the account signed straight in (the session was still good).
     if (!(await chooserShown(tabId))) return { ...base, signedIn: true };
   }
-  return { ...base, signedIn: false, reason: "NO_SIGN_IN_FORM" };
+  return (
+    (await formBehindCheck(tabId, attempt)) ?? {
+      ...base,
+      signedIn: false,
+      reason: "NO_SIGN_IN_FORM",
+    }
+  );
 }
 
 async function fill(tabId: number, attempt: Attempt, base: Base): Promise<SignInResult> {
@@ -378,11 +406,15 @@ async function enterCode(
 
 /** What a challenge that swallowed the submit needs from the agent. */
 export function captchaDetail(challenge: string, check?: OneTouchOutcome): string {
+  // Same rule as the challenge notes: the agent tries a check itself (up to 3 tries) before it
+  // hands off; this line never sends it straight to the user.
+  const tries =
+    "try passing it yourself first (up to 3 tries: page.widgetShot() or page.screenshot() to see it, then clicks, drags or typing; a refresh or an audio challenge for an easier one), then bu.signIn() again; only if it still stays, bu.handoff(message, {wait: true})";
   if (/puzzle/.test(challenge) || check === "puzzle")
-    return `the page shows ${challenge}; bu.handoff(message, {wait: true}) so the user can pass it, then bu.signIn() again`;
+    return `the page shows ${challenge}; ${tries}`;
   if (check && check !== "none")
-    return `the page shows ${challenge}; bu.signIn() already clicked it once and it did not clear: bu.handoff(message, {wait: true}), then bu.signIn() again`;
-  return `the page shows ${challenge}; click it once like a person (page.clickAt), then bu.signIn() again, or bu.handoff(message, {wait: true}) if it stays`;
+    return `the page shows ${challenge}; bu.signIn() already clicked it once and it did not clear: ${tries}`;
+  return `the page shows ${challenge}; click it once like a person (page.clickAt) and ${tries}`;
 }
 
 const NO_EFFECT = "the form didn't react; check for a captcha or a disabled button";

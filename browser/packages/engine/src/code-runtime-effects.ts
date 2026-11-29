@@ -10,6 +10,7 @@ import { toOffscreen } from "./code-offscreen-host.js";
 import { notePreviewActivity } from "./native-browser-preview.js";
 import { fillCodeOnPage, signInToPage } from "./native-browser-signin.js";
 import { newPasswordOnPage, openVerifyLinkOnPage } from "./native-browser-signin-extras.js";
+import { finishVerifiedSignup } from "./native-browser-vault.js";
 import { inboxCall, isInboxCall } from "./native-browser-inbox.js";
 import { saveAccountMethod } from "./native-browser-signin-method.js";
 import { fillProfileOnPage } from "./native-browser-profile.js";
@@ -108,7 +109,11 @@ function secretEffects(host: EffectHost): Effect<Cell>[] {
           fields?: unknown;
         };
         const result = value.fillCode
-          ? await fillCodeOnPage(tabId, request, (ask) => host.callCore(cell, ask))
+          ? await withVerifiedSave(
+              tabId,
+              fillCodeOnPage(tabId, request, (ask) => host.callCore(cell, ask)),
+              (ask) => host.callCore(cell, ask),
+            )
           : await fillProfileOnPage(tabId, request, (ask) => host.callCore(cell, ask));
         const filled = isObject(result)
           ? result.filled === true || (Array.isArray(result.filled) && result.filled.length > 0)
@@ -149,10 +154,14 @@ function signUpEffects(host: EffectHost): Effect<Cell>[] {
       name: "secret.verifyLink",
       match: has("verifyLink"),
       tab: inner("verifyLink"),
-      run: async (cell, value, tabId = 0) =>
-        openVerifyLinkOnPage(tabId, value.verifyLink as { waitMs?: unknown }, (ask) =>
-          host.callCore(cell, ask),
-        ),
+      run: async (cell, value, tabId = 0) => {
+        const ask = (request: unknown) => host.callCore(cell, request);
+        return withVerifiedSave(
+          tabId,
+          openVerifyLinkOnPage(tabId, value.verifyLink as { waitMs?: unknown }, ask),
+          ask,
+        );
+      },
     },
     {
       name: "secret.inbox",
@@ -453,4 +462,20 @@ async function resetCall(cell: Cell): Promise<unknown> {
     chatId: cell.run.chatId,
   }).catch(() => undefined);
   return resetChatTabs(cell.run.chatId);
+}
+
+/**
+ * A sign-up held back on its email check is saved once the code went in or the link opened and
+ * the page moved past the check; `saved` on the result says how that went.
+ */
+async function withVerifiedSave<T>(
+  tabId: number,
+  work: Promise<T>,
+  ask: (request: unknown) => Promise<unknown>,
+): Promise<T> {
+  const result = await work;
+  const done = isObject(result) && (result.filled === true || result.opened === true);
+  if (!done) return result;
+  const outcome = await finishVerifiedSignup(tabId, ask).catch(() => undefined);
+  return outcome ? ({ ...(result as object), saved: outcome } as T) : result;
 }

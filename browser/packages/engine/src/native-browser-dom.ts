@@ -215,17 +215,20 @@ function findElements(query: Query): Element[] {
   const scopeElement = scopes[0];
   const scoped = scopeElement ? elements.filter((el) => scopeElement.contains(el)) : elements;
   const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+  // A label's trailing colon or required star ("Username:", "Email *") is punctuation.
+  const bareLabel = (value: string) => value.replace(/[\s:*]+$/, "");
+  const wanted = query.by === "label" ? bareLabel(normalize(query.value)) : normalize(query.value);
   const matches = (text: string) =>
     query.exact === false
-      ? normalize(text).toLowerCase().includes(normalize(query.value).toLowerCase())
-      : normalize(text) === normalize(query.value);
+      ? normalize(text).toLowerCase().includes(wanted.toLowerCase())
+      : normalize(text) === wanted || normalize(text) === normalize(query.value);
   return scoped.filter((el) => matchElement(el, query, matches)).slice(0, 101);
   function matchElement(el: Element, q: Query, match: (text: string) => boolean): boolean {
     if (q.by === "css") return el.matches(q.value);
     if (q.by === "placeholder") return match(el.getAttribute("placeholder") ?? "");
     if (q.by === "label") {
       const label = labelText(el);
-      return Boolean(label) && match(label);
+      return Boolean(label) && (match(label) || match(bareLabel(label)));
     }
     const text = (el as HTMLElement).innerText ?? el.textContent ?? "";
     return (

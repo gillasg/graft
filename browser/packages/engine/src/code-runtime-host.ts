@@ -44,6 +44,7 @@ import {
   captureTypedPassword,
   failedSave,
   finishVaultCapture,
+  VAULT_PENDING,
   MANAGER_DID_NOT_SAVE,
   retryVaultSave,
   SAVE_IN_CHROME,
@@ -479,6 +480,7 @@ async function vaultAfterSubmit(
   ).catch(() => undefined);
   engineDebug("vault", "after-submit-outcome", { tab: target.tabId, outcome });
   if (outcome === "saved") return addNote(result, VAULT_SAVED);
+  if (outcome === "pending") return addNote(result, VAULT_PENDING);
   if (outcome === "failed") return addNote(result, await askToUnlock(cell, target));
   if (outcome !== "unsaved") return;
   // Wait at most 20s for Chrome's save prompt so an away user does not hold the run until timeout.

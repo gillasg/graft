@@ -54,3 +54,26 @@ test("index, name and url matching stay as they were", () => {
   assert.equal(matchFrame(list, { url: "nowhere", index: 1 }).frameId, "A");
   assert.equal(matchFrame(list, "nowhere"), undefined);
 });
+
+// Batch 3 (BoardGameGeek): Playwright habit f.url() threw "f.url is not a function" on the frame
+// objects page.frames() returns; the text form f.url keeps working too.
+test("a frame's url and name read as text and as Playwright's url() call", () => {
+  const at = browserCapabilityApi.indexOf("function __textOrCall(");
+  const stop = browserCapabilityApi.indexOf("\nfunction ", at + 1);
+  const textOrCall = new Function(
+    `${browserCapabilityApi.slice(at, stop)}\nreturn __textOrCall;`,
+  )();
+  const url = textOrCall("https://challenges.cloudflare.com/x");
+  assert.equal(url(), "https://challenges.cloudflare.com/x");
+  assert.equal(`${url}`, "https://challenges.cloudflare.com/x");
+  assert.ok(url.includes("cloudflare"));
+  assert.ok(/^https?:/.test(url));
+  assert.equal(String(url).slice(0, 8), "https://");
+  assert.equal(JSON.stringify({ url }), '{"url":"https://challenges.cloudflare.com/x"}');
+  const named = [
+    { ...frame("A", textOrCall("https://sandbox.test/run")), name: textOrCall("preview") },
+  ];
+  assert.equal(matchFrame(named, "preview").frameId, "A");
+  assert.equal(matchFrame(named, { name: "preview" }).frameId, "A");
+  assert.equal(matchFrame(named, "sandbox").frameId, "A");
+});

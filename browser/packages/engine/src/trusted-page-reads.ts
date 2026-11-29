@@ -109,9 +109,31 @@ function isTrustedCall(expression: string, cached: TrustedReads): boolean {
   return false;
 }
 
+// page.waitForLoadState / waitForLoad: the document's load state, nothing from a field. Compared
+// with spaces removed, since the runtime and an extension bundle print them differently.
+const LOAD_STATE_CHECKS = new Set([
+  "(()=>document.readyState!=='loading')()",
+  "(()=>document.readyState==='complete')()",
+  "(function(){returndocument.readyState==='complete';})()",
+  "(function(){returndocument.readyState;})()",
+]);
+
+// The stamp first()/nth().fill() puts on the element it picked, taken off again afterwards.
+const UNSTAMP =
+  /^document\.querySelectorAll\("\[data-v-9e2f41c7=\\"[a-z0-9]{1,40}\\"\]"\)\.forEach\(\(el\) => el\.removeAttribute\("data-v-9e2f41c7"\)\)$/;
+
+/** A built-in wait or clean-up that reads no field value. */
+export function isTrustedHelperExpression(expression: string): boolean {
+  return LOAD_STATE_CHECKS.has(expression.replace(/\s+/g, "")) || UNSTAMP.test(expression);
+}
+
 /** A step that runs only a built-in read, never code the agent wrote. */
 export function isTrustedRead(step: BrowserStep): boolean {
   if (step.op === "frames")
     return step.action === "evaluate" && step.expression === FRAME_TEXT_READ;
-  return step.op === "evaluate" && isTrustedReadExpression(step.expression);
+  if (step.op === "waitFor") return isTrustedHelperExpression(step.expression);
+  return (
+    step.op === "evaluate" &&
+    (isTrustedReadExpression(step.expression) || isTrustedHelperExpression(step.expression))
+  );
 }

@@ -130,7 +130,8 @@ test("a wide answer table scrolls in its strip and the box never outgrows the vi
     mode: "pointer",
   });
   assert.ok(place.left >= 16 && place.left + 468 <= 500 - 16 + 0.5);
-  // The working pill docks 20px above the bottom edge, centred, wherever the pointer was.
+  // The working pill parks 18px inside the bottom-right corner, wherever the pointer was, so
+  // centred submit buttons (Cloudflare's Continue) stay uncovered.
   const working = orb.framePlace({
     at: { x: 640, y: 360 },
     width: 240,
@@ -138,5 +139,5 @@ test("a wide answer table scrolls in its strip and the box never outgrows the vi
     viewport: { width: 1280, height: 720 },
     mode: "working",
   });
-  assert.deepEqual(working, { left: 520, top: 720 - 32 - 20, origin: "50% 100%" });
+  assert.deepEqual(working, { left: 1280 - 240 - 18, top: 720 - 32 - 18, origin: "100% 100%" });
 });

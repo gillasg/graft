@@ -39,7 +39,20 @@ export class OrbSession {
   async connect(): Promise<void> {
     const result = await connectPage({ kind: "catalog" });
     if (result.kind !== "connected") throw new Error(connectionErrorMessage(result.code));
-    this.catalog = result.client;
+    const client = result.client;
+    this.catalog = client;
+    // A daemon restart closes this line too: the next send connects again instead of writing to
+    // a dead socket (the box then sat on "Thinking" and no chat started).
+    client.socket.addEventListener(
+      "close",
+      () => {
+        if (this.catalog === client) {
+          this.catalog = undefined;
+          this.modelChoice = undefined;
+        }
+      },
+      { once: true },
+    );
     // Chosen ahead, so sending does not wait for the model list.
     this.modelChoice = this.model();
     this.modelChoice.catch(() => (this.modelChoice = undefined));
@@ -82,6 +95,7 @@ export class OrbSession {
     tabIds: readonly number[] = [this.tabId],
     created?: (chatId: string) => void,
   ): Promise<void> {
+    await this.ensureCatalog();
     const [{ model, thinkingLevel }, ...captured] = await Promise.all([
       this.modelChoice ?? this.model(),
       ...tabIds.map((tabId) => this.page(tabId)),
@@ -89,18 +103,22 @@ export class OrbSession {
     const pages = captured
       .filter((page): page is PiBrowserContextRecord => Boolean(page))
       .map((page) => (page.target.tabId === this.tabId ? withTarget(page, this.target) : page));
-    const result = await command(this.requireCatalog(), {
-      operation: "chat.create",
-      payload: {
-        initialSubmit: {
-          text,
-          typedByUser: true,
-          model,
-          thinkingLevel,
-          ...(pages.length ? { browserContexts: pages } : {}),
+    const result = await command(
+      this.requireCatalog(),
+      {
+        operation: "chat.create",
+        payload: {
+          initialSubmit: {
+            text,
+            typedByUser: true,
+            model,
+            thinkingLevel,
+            ...(pages.length ? { browserContexts: pages } : {}),
+          },
         },
       },
-    });
+      SEND_WAIT_MS,
+    );
     if (result.kind !== "chat.created") throw new Error("The chat was not created.");
     this.chatId = result.chat.chatId;
     created?.(result.chat.chatId);
@@ -195,10 +213,21 @@ export class OrbSession {
     });
   }
 
+  /** A catalog line that is open, connecting again when the daemon restarted under it. */
+  private async ensureCatalog(): Promise<void> {
+    if (this.catalog?.socket.readyState === WebSocket.OPEN) return;
+    this.catalog?.close();
+    this.catalog = undefined;
+    await this.connect();
+  }
+
   private async page(tabId = this.tabId): Promise<PiBrowserContextRecord | undefined> {
-    const raw: unknown = await chrome.runtime
-      .sendMessage({ kind: "graft.native.capture-page", tabId })
-      .catch(() => null);
+    // The page is context, not the message: a capture that never answers (a busy or discarded
+    // tab) sends the prompt without it rather than holding it on "Thinking".
+    const raw: unknown = await withinMs(
+      CAPTURE_WAIT_MS,
+      chrome.runtime.sendMessage({ kind: "graft.native.capture-page", tabId }),
+    ).catch(() => null);
     const parsed = PiBrowserContextRecordSchema.safeParse(raw);
     return parsed.success ? parsed.data : undefined;
   }
@@ -220,9 +249,30 @@ export function withTarget(
   return { ...page, element: target.payload };
 }
 
+const CAPTURE_WAIT_MS = 4_000;
+const SEND_WAIT_MS = 45_000;
+
+/** The work's answer, or undefined once `ms` passed without one. */
+export function withinMs<T>(ms: number, work: Promise<T>): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const timer = globalThis.setTimeout(() => resolve(undefined), ms);
+    work.then(
+      (value) => {
+        globalThis.clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        globalThis.clearTimeout(timer);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+}
+
 async function command(
   client: UiClient,
   request: Omit<CommandRequest, "kind" | "requestId">,
+  timeoutMs?: number,
 ): Promise<CompletedResult> {
   const requestId = crypto.randomUUID();
   const after = client.send({ kind: "command", requestId, ...request } as CommandRequest);
@@ -231,6 +281,7 @@ async function command(
       (message.kind === "command.completed" || message.kind === "command.failed") &&
       message.requestId === requestId,
     after,
+    timeoutMs,
   );
   if (response.kind === "command.failed") throw new Error(response.message);
   if (response.kind !== "command.completed") throw new Error("Unexpected daemon response.");

@@ -97,3 +97,41 @@ test("page.read's frame text is trusted in a frame, other frame code is not", ()
     false,
   );
 });
+
+// Batch 3 (Docker Hub, PyPI): page.locator(css).first().fill() picks its element in the page and
+// page.waitForLoadState() waits on the load state; both were refused while the vault's new
+// password sat in the form, so the agent could not finish its own sign-up.
+test("first()/nth() picks, their clean-up and load-state waits are trusted", () => {
+  const src = browserPlaywrightApi;
+  const anonymous = (text) => text.replace(/(^|[(,]\s*)function\s+[\w$]+\s*\(/g, "$1function (");
+  const pieces = ["__resolveInPage", "__locatorRead", "__pickInPage"].map((name) =>
+    preludeFunction(src, name),
+  );
+  const read = new Function(
+    "browser",
+    "__spec",
+    pieces.join("\n") + "\nreturn (t, e, a) => __locatorRead(t, e, undefined, __pickInPage, a);",
+  )({ page: () => ({ inspect: (expression) => anonymous(expression) }) }, (element) => element);
+  const spec = { kind: "query", by: "css", value: 'input[type="email"]' };
+  const pick = read({ tabId: 1 }, spec, { index: 0, visibleFirst: true, nonce: "abc123" });
+  assert.ok(isTrustedReadExpression(pick), "the pick");
+  assert.equal(isTrustedReadExpression(pick.replace("return {x, y};", "return el.value;")), false);
+  const unstamp =
+    "document.querySelectorAll(" +
+    JSON.stringify('[data-v-9e2f41c7="abc123"]') +
+    ').forEach((el) => el.removeAttribute("data-v-9e2f41c7"))';
+  const target = { tabId: 1 };
+  assert.ok(isTrustedRead({ op: "evaluate", target, expression: unstamp }));
+  assert.equal(
+    isTrustedRead({ op: "evaluate", target, expression: unstamp.replace("removeAttribute", "x") }),
+    false,
+  );
+  for (const expression of [
+    "(() => document.readyState !== 'loading')()",
+    "(() => document.readyState === 'complete')()",
+  ]) {
+    assert.ok(isTrustedRead({ op: "waitFor", target, expression, timeoutMs: 5000 }), expression);
+  }
+  const steal = "(() => document.querySelector('input[type=password]').value.length > 0)()";
+  assert.equal(isTrustedRead({ op: "waitFor", target, expression: steal, timeoutMs: 5000 }), false);
+});

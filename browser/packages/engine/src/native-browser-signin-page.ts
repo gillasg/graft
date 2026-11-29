@@ -80,7 +80,10 @@ const SCAN = `(() => {
   for (const [name, el] of [["user", user], ["password", password], ["code", code], ["submit", submit]])
     if (el) el.setAttribute(mark, name);
   codeBoxes.forEach((el, index) => el.setAttribute(mark, "code-" + index));
-  const captcha = Boolean(one('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], iframe[src*="arkoselabs"]'));
+  // An invisible reCAPTCHA (only its corner badge shows: MyAnimeList) runs on submit by itself,
+  // so it holds nothing back; only a widget the user would see and answer counts.
+  const captcha = all('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], iframe[src*="arkoselabs"]')
+    .some((el) => !/[?&]size=invisible\b/.test(el.src) && shown(el));
   // Any challenge widget, even one that stays quiet until the form is sent: only used to explain
   // a submit that had no effect, never to stop before trying.
   const challenge = one('iframe[src*="recaptcha"][src*="bframe"], iframe[src*="arkoselabs"], iframe[src*="funcaptcha"]') ? "a puzzle (image, slider or audio)"

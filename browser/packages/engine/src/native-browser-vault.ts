@@ -5,6 +5,7 @@ import { onNode } from "./native-browser-dom.js";
 import { withBrowserDebugger } from "./native-browser-session.js";
 import { engineDebug } from "./native-debug-log.js";
 import { agentTyped } from "./native-browser-password-lock.js";
+import { linkedSiteOf } from "./native-browser-linked-site.js";
 import { rememberSecrets } from "./native-browser-secrets.js";
 import { SessionMap } from "./native-session-map.js";
 
@@ -30,11 +31,19 @@ export interface VaultForm {
    * the account does not exist yet. A code or email-check step is not this: the account is made.
    */
   signupStep?: boolean;
+  /** A captcha or bot-check page is still showing: the site has not taken the form. */
+  challenge?: boolean;
+  /** A sign-up waits on an emailed code or link: saved once that step goes through. */
+  pending?: boolean;
 }
 
 export interface VaultCandidate extends VaultForm {
   source: "agent" | "user";
   at: number;
+  /** The site this sign-up was reached from that signs in through this one (IMDb via Amazon). */
+  linkedFrom?: string;
+  /** The form went through to an email or code step: saved once bu.openVerifyLink/fillCode finish it. */
+  awaitingVerify?: boolean;
 }
 
 export type VaultAsk = (request: unknown) => Promise<unknown>;
@@ -101,14 +110,44 @@ const PROBE = `(() => {
     const buttons = [...document.querySelectorAll("button, input[type=submit], [role=button]")].filter(shown);
     return asks && buttons.some((el) => /^(create (my )?account|sign ?up|register|join|next|continue)\\b/i.test((el.textContent || el.value || "").trim()));
   };
+  // A bot check still on screen (a captcha widget, Fastly's or Cloudflare's challenge page): the
+  // site has not taken the form yet, whatever the URL says.
+  const challenge = () => {
+    if (/client challenge|just a moment|attention required|security check|captcha|are you (a )?(human|robot)/i.test(document.title)) return true;
+    const frames = [...document.querySelectorAll("iframe")].filter(shown).map((el) => el.src || "");
+    if (frames.some((src) => /recaptcha|hcaptcha|challenges\\.cloudflare|arkoselabs|funcaptcha|captcha/i.test(src))) {
+      const response = [...document.querySelectorAll('[name="g-recaptcha-response"], [name="h-captcha-response"], [name="cf-turnstile-response"]')];
+      if (!response.length || response.some((el) => !el.value)) return true;
+    }
+    const named = [...document.querySelectorAll("img, [aria-label], [role=group]")].filter(shown)
+      .some((el) => /captcha/i.test([el.getAttribute("alt"), el.getAttribute("aria-label")].join(" ")));
+    if (named) return true;
+    const HUMAN = /(verify (that )?you are (a )?human|enter the characters (seen|shown)|i.?m not a robot|complete the security check)/i;
+    return [...document.querySelectorAll("p, span, div, h1, h2, h3, label, legend")].some((el) => leaf(el) && shown(el) && ownText(el).length <= 200 && HUMAN.test(ownText(el)));
+  };
+  // A sign-up waiting on the user's email or phone: a code field, or a "check your email" wall.
+  // The account is not usable until that step is done.
+  const pending = () => {
+    const code = fields.some((el) => el.autocomplete === "one-time-code" || el.maxLength === 1 ||
+      /\\b(otp|code|pin|token|verif)/i.test([el.name, el.id, el.placeholder, el.getAttribute("aria-label")].join(" ")));
+    if (code) return true;
+    const WALL = /(check your (e-?mail|inbox)|confirm your e-?mail|verify your e-?mail|activate your account|(we.?ve|we have) sent (you )?an? (confirmation|verification|activation)|sent an? (confirmation|verification|activation) (e-?mail|link|code)|to finish creating your)/i;
+    return [...document.querySelectorAll("p, span, div, h1, h2, h3, h4, li")].some((el) => leaf(el) && shown(el) && ownText(el).length <= 300 && WALL.test(ownText(el)));
+  };
   const refused =
     [...document.querySelectorAll("[role=alert], [aria-live], [data-error], [class*=error i], [id*=error i], [class*=invalid i]")].some((el) => says(el, 300)) ||
     [...document.querySelectorAll("p, span, div, h1, h2, h3, h4, li")].some((el) => leaf(el) && says(el, 200));
-  if (!password) return {url: location.href, site, hasPassword: false, password: "", username: "", signup: false, refused, signupStep: signupStep()};
+  if (!password) return {url: location.href, site, hasPassword: false, password: "", username: "", signup: false, refused, signupStep: signupStep(), challenge: challenge(), pending: pending()};
   const form = password.form || password.closest("form");
   const inputs = [...(form || document).querySelectorAll("input")];
-  const user = inputs.find((el) => el !== password && ["text", "email", "tel", ""].includes(el.type) &&
-    (/username|email/.test(el.autocomplete) || el.type === "email" || /user|email|login|account|identifier|phone|mobile/i.test([el.name, el.id, el.placeholder].join(" "))));
+  // A sign-up with its own username field (npm: "Username" beside "Email address") signs in with
+  // that username, so it is kept over the email. Labels count: npm's field is just name="name".
+  const words = (el) => [el.name, el.id, el.placeholder, el.getAttribute("aria-label"), ...[...(el.labels || [])].map((l) => l.textContent)].join(" ");
+  const texty = (el) => el !== password && ["text", "email", "tel", ""].includes(el.type);
+  const named = inputs.find((el) => texty(el) && el.type !== "email" && el.value && !el.value.includes("@") &&
+    (el.autocomplete === "username" || /\\buser.?name\\b/i.test(words(el))));
+  const user = named || inputs.find((el) => texty(el) &&
+    (/username|email/.test(el.autocomplete) || el.type === "email" || /user|email|login|account|identifier|phone|mobile/i.test(words(el))));
   const signup = password.autocomplete === "new-password" ||
     inputs.some((el) => el !== password && el.type === "password" && el.autocomplete === "new-password") ||
     Boolean(/(sign ?up|register|create account|join)/i.test(document.title + " " + location.pathname));
@@ -176,16 +215,34 @@ function vaultFieldInfo(this: HTMLInputElement): VaultForm | null {
   if (this.type !== "password") return null;
   const form = this.form || this.closest("form");
   const inputs = [...(form || document).querySelectorAll("input")];
-  const user = inputs.find(
+  const words = (el: HTMLInputElement) =>
+    [
+      el.name,
+      el.id,
+      el.placeholder,
+      el.getAttribute("aria-label"),
+      ...[...(el.labels ?? [])].map((label) => label.textContent),
+    ].join(" ");
+  const texty = (el: HTMLInputElement) =>
+    el !== this && ["text", "email", "tel", ""].includes(el.type);
+  // A real username field (npm's "Username", name="name") is what the site signs in with.
+  const named = inputs.find(
     (el) =>
-      el !== this &&
-      ["text", "email", "tel", ""].includes(el.type) &&
-      (/username|email/.test(el.autocomplete) ||
-        el.type === "email" ||
-        /user|email|login|account|identifier|phone|mobile/i.test(
-          [el.name, el.id, el.placeholder].join(" "),
-        )),
+      texty(el) &&
+      el.type !== "email" &&
+      Boolean(el.value) &&
+      !el.value.includes("@") &&
+      (el.autocomplete === "username" || /\buser.?name\b/i.test(words(el))),
   );
+  const user =
+    named ??
+    inputs.find(
+      (el) =>
+        texty(el) &&
+        (/username|email/.test(el.autocomplete) ||
+          el.type === "email" ||
+          /user|email|login|account|identifier|phone|mobile/i.test(words(el))),
+    );
   const signup =
     this.autocomplete === "new-password" ||
     inputs.some(
@@ -237,7 +294,14 @@ export function rememberVaultCandidate(
   // A password a person typed is kept out of everything agent code reads from now on.
   if (source === "user") rememberSecrets([form.password]);
   const username = form.username || earlierIdentity(tabId, form.site);
-  candidates.set(tabId, { ...form, username, source, at: Date.now() });
+  const linkedFrom = linkedSiteOf(tabId, form.url);
+  candidates.set(tabId, {
+    ...form,
+    username,
+    source,
+    at: Date.now(),
+    ...(linkedFrom ? { linkedFrom } : {}),
+  });
 }
 
 export function forgetVaultCandidate(tabId: number): void {
@@ -303,17 +367,26 @@ export function vaultSubmissionSucceeded(
 ): boolean {
   // A form gone with an error left in its place (a bounce to a code step that names a refusal) is
   // not a success: saving then would keep a password the site never took.
-  if (!after || after.hasPassword || after.refused) return false;
-  // Step 1 of a multi-step sign-up: the account is not made yet. Not saved, and kept for the
-  // final step's submit.
-  return !(candidate?.signup && after.signupStep);
+  if (!after || after.hasPassword || after.refused || after.challenge) return false;
+  // Step 1 of a multi-step sign-up, or one still waiting on its email code or link: the account
+  // is not made yet. Not saved, and kept for the step that finishes it.
+  return !(candidate?.signup && (after.signupStep || after.pending));
+}
+
+/**
+ * After the emailed link opened or the code went in: the site confirmed the account. A sign-in
+ * form on the landing page is the site asking to log in with it, not a refusal.
+ */
+export function vaultVerifySucceeded(after: VaultForm | undefined): boolean {
+  if (!after || after.refused || after.challenge) return false;
+  return !after.pending || after.hasPassword;
 }
 
 /**
  * What happened to a login the agent typed: `unsaved` when no external password manager took
  * it, so only Chrome's own "Save password?" prompt (browser UI agent code cannot click) can keep it.
  */
-export type VaultOutcome = "saved" | "unsaved" | "skipped" | "failed";
+export type VaultOutcome = "saved" | "unsaved" | "skipped" | "failed" | "pending";
 
 // Logins a password manager failed to save (locked, or its CLI did not answer), kept until the
 // user unlocks it and Graft saves them again. Chrome's own prompt is off while a manager is set up,
@@ -354,6 +427,8 @@ export async function noteUserLogin(tabId: number): Promise<void> {
 /** What the kernel asks the user when no password manager saved a login the agent made. */
 export const SAVE_IN_CHROME =
   "Graft made a login the system keychain could not keep. Click Save in Chrome's password prompt (the key icon in the address bar reopens it), then Done.";
+export const VAULT_PENDING =
+  "the login is not saved yet: the site still waits on its email code or link; finish it with bu.fillCode or bu.openVerifyLink in this tab and it is saved then";
 export const VAULT_SAVED =
   "the login (the password you typed) was saved to Agent Accounts; nothing to check";
 export const UNSAVED_LOGIN_SAVED =
@@ -376,13 +451,49 @@ export async function finishVaultCapture(
     hasPassword: after?.hasPassword,
     refused: after?.refused,
     signupStep: after?.signupStep,
+    challenge: after?.challenge,
+    pending: after?.pending,
   });
   if (!vaultSubmissionSucceeded(after, candidate)) {
-    // Only discard when the site explicitly refused the login; a non-submit click (e.g. checkbox)
-    // or an unfinished sign-up step keeps it, so the real final submit can still save.
+    // Only discard when the site explicitly refused the login; a non-submit click (e.g. checkbox),
+    // a bot check or an unfinished sign-up step keeps it, so the real final step can still save.
     if (after?.refused) forgetVaultCandidate(tabId);
+    else if (candidate.signup && after?.pending && !after.hasPassword && !after.challenge) {
+      candidates.set(tabId, { ...candidate, awaitingVerify: true });
+      return "pending";
+    }
     return undefined;
   }
+  return commitCandidate(tabId, candidate, ask);
+}
+
+/**
+ * A sign-up held back for its email check: once bu.openVerifyLink or bu.fillCode finished it in
+ * this tab and the page moved past the check, the login is saved.
+ */
+export async function finishVerifiedSignup(
+  tabId: number,
+  ask: VaultAsk,
+): Promise<VaultOutcome | undefined> {
+  await candidates.ready;
+  const candidate = vaultCandidate(tabId);
+  if (!candidate?.awaitingVerify) return undefined;
+  const deadline = Date.now() + SUBMIT_SETTLE_MS * 2;
+  let after = await probeVaultForm(tabId).catch(() => undefined);
+  while (!vaultVerifySucceeded(after) && !after?.refused && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    after = await probeVaultForm(tabId).catch(() => undefined);
+  }
+  engineDebug("vault", "verify-after", { tab: tabId, pending: after?.pending });
+  if (!vaultVerifySucceeded(after)) return "pending";
+  return commitCandidate(tabId, candidate, ask);
+}
+
+async function commitCandidate(
+  tabId: number,
+  candidate: VaultCandidate,
+  ask: VaultAsk,
+): Promise<VaultOutcome> {
   candidates.delete(tabId);
   if (await neverSave(candidate.site || new URL(candidate.url).hostname)) return "skipped";
   const answer = await saveVaultCandidate(candidate, ask);
@@ -412,6 +523,7 @@ async function saveVaultCandidate(
       password: candidate.password,
       name: candidate.site || new URL(candidate.url).hostname,
       source: candidate.source,
+      ...(candidate.linkedFrom ? { linkedFrom: candidate.linkedFrom } : {}),
     })) as { saved?: boolean; provider?: string | null } | undefined;
     return { saved: Boolean(result?.saved), provider: result?.provider ?? null };
   } catch {

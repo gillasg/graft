@@ -30,21 +30,33 @@ function __matchFrame(list, match) {
   var hit = (key !== undefined && list.find((f) => f.frameKey === key)) || (id !== undefined && list.find((f) => f.frameId === id));
   if (hit || spec.frameKey !== undefined || spec.frameId !== undefined) return hit || undefined;
   if (spec.any !== undefined) {
-    var named = list.find((f) => (f.name || '') === spec.any);
+    var named = list.find((f) => String(f.name || '') === spec.any);
     if (named) return named;
     if (/^(about:)?srcdoc$/i.test(spec.any)) spec = {url: 'about:srcdoc', srcdoc: true};
     else return list.find((f) => String(f.url || '').includes(spec.any));
   }
-  var found = list.filter((f) => (!spec.name || f.name === spec.name) && (!spec.url || String(f.url || '').includes(spec.url)));
+  var found = list.filter((f) => (!spec.name || String(f.name || '') === spec.name) && (!spec.url || String(f.url || '').includes(spec.url)));
   if (!spec.name && !spec.url) return spec.index !== undefined ? list[spec.index] : undefined;
   if (spec.index !== undefined) return found[spec.index] || (found.length ? undefined : list[spec.index]);
   if (spec.srcdoc && found.length > 1) throw Error('FRAME_AMBIGUOUS: ' + found.length + ' about:srcdoc frames; pass one frameKey from page.frames() (' + found.map((f) => f.frameKey).join(', ') + ') or {url: "about:srcdoc", index}');
   return found[0];
 }
+// A frame's url and name read both ways: f.url as text (f.url.includes('x'), \`\${f.url}\`, JSON)
+// and Playwright's f.url() call. Calling a plain string threw "f.url is not a function".
+function __textOrCall(value) {
+  var text = String(value ?? '');
+  var read = () => text;
+  for (var method of ['includes', 'startsWith', 'endsWith', 'indexOf', 'match', 'split', 'slice', 'replace', 'toLowerCase', 'toUpperCase', 'trim', 'search', 'at'])
+    ((m) => { read[m] = (...args) => text[m](...args); })(method);
+  Object.defineProperty(read, 'length', {value: text.length});
+  read.toString = read.valueOf = read.toJSON = () => text;
+  read[Symbol.toPrimitive] = () => text;
+  return read;
+}
 function __framePage(target, info) {
   var scoped={frameId:info.frameId,frameKey:info.frameKey};
   var call=async(action,fields={})=>(await __step({op:'frames',target,action,...scoped,...fields})).data;
-  return Object.freeze({...info,
+  return Object.freeze({...info,url:__textOrCall(info.url),name:__textOrCall(info.name),
     evaluate:(fn,arg)=>call('evaluate',{expression:__expression(fn,arg)}),
     cdp:(method,params={})=>call('cdp',{method,params}),
     snapshot:()=>call('snapshot'),
