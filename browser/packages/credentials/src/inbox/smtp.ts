@@ -1,3 +1,4 @@
+import { xoauth2Token } from "./imap.js";
 import { MailSocket, type Endpoint } from "./socket.js";
 
 // A small SMTP submission client: EHLO, STARTTLS when the port asks for it, AUTH PLAIN, one
@@ -30,6 +31,13 @@ export class SmtpClient {
   async login(user: string, password: string): Promise<void> {
     const token = Buffer.from(`\0${user}\0${password}`, "utf8").toString("base64");
     const reply = await this.#command(`AUTH PLAIN ${token}`);
+    if (reply.code !== 235) throw new SmtpError(`SMTP_LOGIN_FAILED: ${reply.code}`);
+  }
+
+  /** OAuth 2.0 (XOAUTH2). A `334` challenge carries the error; an empty line ends it. */
+  async authenticateOAuth(user: string, accessToken: string): Promise<void> {
+    let reply = await this.#command(`AUTH XOAUTH2 ${xoauth2Token(user, accessToken)}`);
+    if (reply.code === 334) reply = await this.#command("");
     if (reply.code !== 235) throw new SmtpError(`SMTP_LOGIN_FAILED: ${reply.code}`);
   }
 

@@ -167,6 +167,17 @@ jobs:
           wait $root || status=1
           echo "::group::Root unit tests"; cat root-unit.log; echo "::endgroup::"
           exit $status
+      # A real keychain round trip (no stand-in): DPAPI on Windows, the login keychain on macOS.
+      # The time limit turns a keychain prompt nobody can answer into a failure, not a hang.
+      - name: Live OS keychain round trip
+        if: (matrix.os == 'windows-latest' && matrix.suite == 'browser') || (matrix.os == 'macos-26' && matrix.suite == 'all')
+        timeout-minutes: 3
+        shell: bash
+        env:
+          GRAFT_LIVE_KEYCHAIN_TEST: "1"
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then security default-keychain; fi
+          node --test browser/packages/credentials/test/keychain-live.test.mjs
       # The Claw & Primitive contract: deterministic, zero-LLM, loopback-only, Node alone (no
       # Chrome, no model calls), on every OS Graft ships to.
       - name: Claw & Primitive contract

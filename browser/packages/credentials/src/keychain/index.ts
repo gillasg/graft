@@ -18,6 +18,7 @@ import {
   type KeychainCall,
   type KeychainItem,
   type KeychainPlatform,
+  linuxDecode,
 } from "./backends.js";
 import { runCommand, type RunResult, type Runner } from "./runner.js";
 
@@ -99,7 +100,8 @@ export class OsKeychain implements SecretStore {
     const call = this.platform === "darwin" ? macGet(item) : linuxGet(item);
     const result = await this.#call(call, true);
     if (result.code !== 0) return undefined;
-    const value = this.platform === "darwin" ? parseMacSecret(result.stdout) : result.stdout;
+    const value =
+      this.platform === "darwin" ? parseMacSecret(result.stdout) : linuxDecode(result.stdout);
     return value || undefined;
   }
 

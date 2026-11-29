@@ -22,6 +22,25 @@ export interface KeychainItem {
   account: string;
 }
 
+/**
+ * Both `secret-tool store` (which rewrites backslash escapes such as `\s` from a pipe) and macOS
+ * `security` (`-i` splits commands on newlines; `find-generic-password -w` switches to hex output
+ * for non-ASCII UTF-8 or newlines) corrupt raw secrets. Encoding to pure ASCII base64 behind this
+ * marker makes round-trips lossless on both OSes while reading legacy pre-marker values as-is.
+ */
+export const KEYCHAIN_B64 = "graft-b64:";
+export const LINUX_B64 = KEYCHAIN_B64;
+
+export function linuxEncode(secret: string): string {
+  return KEYCHAIN_B64 + Buffer.from(secret, "utf8").toString("base64");
+}
+
+export function linuxDecode(stored: string): string {
+  return stored.startsWith(KEYCHAIN_B64)
+    ? Buffer.from(stored.slice(KEYCHAIN_B64.length), "base64").toString("utf8")
+    : stored;
+}
+
 /** macOS `security -i` takes double-quoted words: a backslash or quote inside is escaped. */
 export function quoteSecurity(value: string): string {
   return '"' + value.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
@@ -36,7 +55,7 @@ export function macSet(item: KeychainItem, secret: string): KeychainCall {
     "-a",
     item.account,
     "-w",
-    secret,
+    linuxEncode(secret),
   ];
   return { command: "security", args: ["-i"], input: words.map(quoteSecurity).join(" ") + "\n" };
 }
@@ -61,7 +80,7 @@ export function linuxSet(item: KeychainItem, secret: string, label: string): Key
   return {
     command: "secret-tool",
     args: ["store", "--label=" + label, "service", item.service, "account", item.account],
-    input: secret,
+    input: linuxEncode(secret),
   };
 }
 
@@ -123,7 +142,7 @@ export function psString(value: string): string {
 
 /** `security find-generic-password -w` prints the secret and a newline. */
 export function parseMacSecret(stdout: string): string {
-  return stdout.replace(/\r?\n$/, "");
+  return linuxDecode(stdout.replace(/\r?\n$/, ""));
 }
 
 const UNAVAILABLE =

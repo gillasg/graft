@@ -42,12 +42,25 @@ export class HomeSignIn {
       if (response.kind === "command.failed") throw new Error(response.message);
       if (response.kind !== "command.completed" || response.result.kind !== "settings.sign-in")
         throw new Error("Unexpected sign-in answer.");
-      this.state = response.result;
+      const { oauth, ...state } = response.result;
+      this.state = state;
       this.options.onChange();
+      if (oauth) await this.#finishOAuth(oauth);
     } catch (error) {
       this.options.onError(error instanceof Error ? error.message : String(error));
     }
   }
+
+  /** OAuth: the provider's sign-in opens in a tab; the daemon waits for it to come back. */
+  async #finishOAuth(oauth: { flowId: string; authUrl: string }): Promise<void> {
+    if (!/^https:\/\//.test(oauth.authUrl)) return;
+    openTab(oauth.authUrl);
+    await this.send({ action: "inbox_oauth_finish", flowId: oauth.flowId });
+  }
+}
+
+function openTab(url: string): void {
+  void chrome.tabs.create({ url });
 }
 
 function isCommandResponse(

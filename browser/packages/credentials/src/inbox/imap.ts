@@ -23,6 +23,14 @@ export function imapQuote(value: string): string {
   return '"' + value.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 }
 
+/** The SASL XOAUTH2 initial response for `user` and an OAuth access token. */
+export function xoauth2Token(user: string, accessToken: string): string {
+  if (/[\r\n\0\x01]/.test(user + accessToken)) throw new ImapError("INVALID_ARGUMENT");
+  return Buffer.from(`user=${user}\x01auth=Bearer ${accessToken}\x01\x01`, "utf8").toString(
+    "base64",
+  );
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** IMAP's SEARCH date: whole days, so callers filter the exact time from each message. */
@@ -52,6 +60,22 @@ export class ImapClient {
     // The server's words only: a login line is never echoed back.
     if (answer.status !== "OK")
       throw new ImapError("IMAP_LOGIN_FAILED: " + answer.detail.slice(0, 120));
+  }
+
+  /** OAuth 2.0 (XOAUTH2): the access token travels once, base64, and is never echoed back. */
+  async authenticateOAuth(user: string, accessToken: string): Promise<void> {
+    const tag = this.#next();
+    this.socket.write(`${tag} AUTHENTICATE XOAUTH2 ${xoauth2Token(user, accessToken)}\r\n`);
+    let line = await this.socket.line();
+    // A failed token gets a `+ <error JSON>` challenge; an empty line ends it with a tagged NO.
+    while (line.startsWith("+")) {
+      this.socket.write("\r\n");
+      line = await this.socket.line();
+    }
+    while (!line.startsWith(tag + " ")) line = await this.socket.line();
+    const [, status = "BAD", detail = ""] = line.match(/^\S+ (OK|NO|BAD)\s?(.*)$/i) ?? [];
+    if (status.toUpperCase() !== "OK")
+      throw new ImapError("IMAP_LOGIN_FAILED: " + detail.slice(0, 120));
   }
 
   async select(folder: string): Promise<void> {

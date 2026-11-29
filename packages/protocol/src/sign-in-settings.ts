@@ -20,6 +20,8 @@ export const SignInSettingsPayloadSchema = z
       "inbox_test",
       "inbox_configure",
       "inbox_disconnect",
+      "inbox_oauth_start",
+      "inbox_oauth_finish",
     ]),
     profile: Text(80).optional(),
     host: Text(300).optional(),
@@ -35,6 +37,11 @@ export const SignInSettingsPayloadSchema = z
     tier: SignInTierSchema.optional(),
     allow: z.array(Text(300)).max(200).optional(),
     block: z.array(Text(300)).max(200).optional(),
+    /** OAuth sign-in for the inbox: the provider, the user's own OAuth client, the pending flow. */
+    provider: z.enum(["google", "microsoft"]).optional(),
+    clientId: Text(500).optional(),
+    clientSecret: Text(500).optional(),
+    flowId: Text(100).optional(),
   })
   .strict();
 
@@ -67,6 +74,7 @@ const InboxSchema = z
     block: z.array(Text(300)).max(200),
     imapHost: Text(300),
     smtpHost: Text(300),
+    auth: z.enum(["password", "oauth"]).optional(),
     lastCheck: z
       .object({ ok: z.boolean(), at: Text(40), detail: Text(300).optional() })
       .strict()
@@ -82,6 +90,11 @@ export const SignInSettingsResultSchema = z
       .strict(),
     accounts: z.array(AccountSchema).max(500),
     inboxes: z.array(InboxSchema).max(20),
+    /** A started OAuth sign-in: the page opens `authUrl`, then sends inbox_oauth_finish. */
+    oauth: z
+      .object({ flowId: Text(100), authUrl: Text(4000) })
+      .strict()
+      .optional(),
     /** What went wrong with the last change, in words the page can show. */
     error: Text(300).optional(),
   })

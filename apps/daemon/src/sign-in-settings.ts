@@ -7,6 +7,7 @@ import {
 } from "@browserkit/credentials";
 import type { SignInSettingsPayload, SignInSettingsResult } from "@graft/protocol";
 import { browserkitHome } from "@browserkit/tools/host";
+import { finishInboxOAuth, startInboxOAuth } from "./inbox-oauth-flows.js";
 import { forgetPasswordManagerStatus } from "./password-manager-status.js";
 
 // Manage → Sign-in. The user grants and revokes the accounts Graft may sign in with, and connects
@@ -20,20 +21,27 @@ export async function applySignInSettings(
   const directory = options.directory ?? browserkitHome();
   const store = options.store ?? new OsKeychain({ directory });
   let error: string | undefined;
+  let oauth: SignInSettingsResult["oauth"];
   try {
-    await applyChange(change, new AgentVault(directory, store), new AgentInbox(directory, store));
+    const done = await applyChange(
+      change,
+      new AgentVault(directory, store),
+      new AgentInbox(directory, store),
+    );
+    if (change.action === "inbox_oauth_start") oauth = done as SignInSettingsResult["oauth"];
   } catch (failure) {
     error = describe(failure);
   }
   if (change.action !== "read") forgetPasswordManagerStatus();
-  return snapshot(directory, store, error);
+  const result = await snapshot(directory, store, error);
+  return oauth ? { ...result, oauth } : result;
 }
 
 async function applyChange(
   change: SignInSettingsPayload,
   vault: AgentVault,
   inbox: AgentInbox,
-): Promise<void> {
+): Promise<unknown> {
   const handlers: Record<SignInSettingsPayload["action"], () => Promise<unknown>> = {
     read: async () => undefined,
     grant: () =>
@@ -59,8 +67,16 @@ async function applyChange(
         ...(change.block ? { block: change.block } : {}),
       }),
     inbox_disconnect: () => inbox.disconnect(change.address ?? ""),
+    inbox_oauth_start: () =>
+      startInboxOAuth({
+        ...connectBase(change),
+        provider: change.provider ?? (change.preset === "outlook" ? "microsoft" : "google"),
+        clientId: change.clientId ?? "",
+        ...(change.clientSecret ? { clientSecret: change.clientSecret } : {}),
+      }),
+    inbox_oauth_finish: () => finishInboxOAuth(change.flowId ?? "", inbox),
   };
-  await handlers[change.action]();
+  return handlers[change.action]();
 }
 
 function serverEndpoint(
@@ -72,11 +88,16 @@ function serverEndpoint(
 }
 
 function connectInput(change: SignInSettingsPayload): Parameters<AgentInbox["connect"]>[0] {
+  return { ...connectBase(change), password: change.password ?? "" };
+}
+
+function connectBase(
+  change: SignInSettingsPayload,
+): Omit<Parameters<AgentInbox["connect"]>[0], "password"> {
   const imap = serverEndpoint(change.imapHost, change.imapPort);
   const smtp = serverEndpoint(change.smtpHost, change.smtpPort);
   return {
     address: change.address ?? "",
-    password: change.password ?? "",
     preset: change.preset ?? "custom",
     ...(change.username?.trim() ? { username: change.username } : {}),
     ...(imap ? { imap } : {}),
@@ -126,6 +147,7 @@ function inboxDto(record: InboxRecord): SignInSettingsResult["inboxes"][number] 
     block: record.block,
     imapHost: record.imap.host,
     smtpHost: record.smtp.host,
+    auth: record.auth?.type === "oauth" ? "oauth" : "password",
     ...(record.lastCheck
       ? {
           lastCheck: {
@@ -153,7 +175,17 @@ function describe(error: unknown): string {
       "That two-factor key was not recognised. Paste the setup key or the otpauth:// link.",
     ],
     [/INVALID_ADDRESS/, "Enter the full email address."],
-    [/LOGIN_FAILED/, "The mail server refused that address and App Password."],
+    [/LOGIN_FAILED/, "The mail server refused that sign-in."],
+    [/OAUTH_CLIENT_MISSING|INVALID_LOGIN: the OAuth/, "Enter the OAuth client ID."],
+    [
+      /OAUTH_TIMEOUT|OAUTH_FLOW_UNKNOWN/,
+      "The sign-in window closed before it finished. Try again.",
+    ],
+    [/OAUTH_DENIED/, "The sign-in was cancelled."],
+    [
+      /OAUTH_TOKEN_FAILED|OAUTH_REFRESH/,
+      "The provider refused the sign-in. Check the client ID and secret.",
+    ],
     [/INVALID_MAIL_SERVER/, "Check the mail server's name and port."],
     [/NO_INBOX/, "That inbox is not connected."],
   ];

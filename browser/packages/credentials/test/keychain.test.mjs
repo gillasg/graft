@@ -9,11 +9,14 @@ import {
   OsKeychain,
   handleCredentialRequest,
   isCredentialRequest,
+  linuxDecode,
+  linuxEncode,
   linuxGet,
   linuxSet,
   macGet,
   macSet,
   memorySecretStore,
+  parseMacSecret,
   quoteSecurity,
   saysUnavailable,
   totpCode,
@@ -28,14 +31,17 @@ const home = () => mkdtemp(join(tmpdir(), "agent-vault-"));
 const item = { service: "graft-agent-vault", account: "default|github.com|me" };
 
 test("macOS writes go through security -i on stdin, never the command line", () => {
-  const call = macSet(item, 'p"a\\ss word');
+  const call = macSet(item, 'p"a\\ss word\nünïcødé');
   assert.equal(call.command, "security");
   assert.deepEqual(call.args, ["-i"]);
   assert.ok(!call.args.join(" ").includes('p"a'));
+  const encoded = linuxEncode('p"a\\ss word\nünïcødé');
   assert.equal(
     call.input,
-    '"add-generic-password" "-U" "-s" "graft-agent-vault" "-a" "default|github.com|me" "-w" "p\\"a\\\\ss word"\n',
+    `"add-generic-password" "-U" "-s" "graft-agent-vault" "-a" "default|github.com|me" "-w" "${encoded}"\n`,
   );
+  assert.equal(parseMacSecret(encoded + "\n"), 'p"a\\ss word\nünïcødé');
+  assert.equal(parseMacSecret("saved-before-the-marker\n"), "saved-before-the-marker");
   assert.equal(quoteSecurity('a"b'), '"a\\"b"');
   assert.deepEqual(macGet(item).args, [
     "find-generic-password",
@@ -58,7 +64,11 @@ test("Linux secret-tool gets the secret on stdin and attributes as arguments", (
     "account",
     "default|github.com|me",
   ]);
-  assert.equal(call.input, "hunter2");
+  // Base64 behind a marker: secret-tool rewrites backslash escapes it reads from a pipe.
+  assert.equal(call.input, linuxEncode("hunter2"));
+  assert.equal(linuxDecode(call.input), "hunter2");
+  assert.equal(linuxDecode(linuxEncode("a\\s\\nb")), "a\\s\\nb");
+  assert.equal(linuxDecode("saved-before-the-marker"), "saved-before-the-marker");
   assert.deepEqual(linuxGet(item).args.slice(0, 1), ["lookup"]);
 });
 
