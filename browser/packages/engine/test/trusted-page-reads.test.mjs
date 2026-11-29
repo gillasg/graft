@@ -37,3 +37,63 @@ test("agent code, or a built-in read with code in its arguments, is not", () => 
     false,
   );
 });
+
+// Locator reads (Batch 2, PyPI): page.locator(css).boundingBox() on a page holding a vault-filled
+// password was refused, so the agent could not reach the captcha box.
+const { browserPlaywrightApi } = await import("../dist/code-api-playwright.js");
+const { isTrustedRead } = await import("../dist/trusted-page-reads.js");
+const { FRAME_TEXT_READ } = await import("../dist/trusted-locator-reads.js");
+const { browserReadApi } = await import("../dist/code-api-read.js").catch(() => ({}));
+
+function locatorFor(spec, index) {
+  const src = browserPlaywrightApi;
+  const pieces = ["__resolveInPage", "__locatorRead", "__extendLocator"].map((name) =>
+    preludeFunction(src, name),
+  );
+  const anonymous = (text) => text.replace(/(^|[(,]\s*)function\s+[\w$]+\s*\(/g, "$1function (");
+  const make = new Function(
+    "browser",
+    "__spec",
+    "__waitStateName",
+    "__waitUntil",
+    pieces.join("\n") + "\nreturn __extendLocator;",
+  );
+  const extend = make(
+    { page: () => ({ inspect: (expression) => anonymous(expression) }) },
+    (element) => element,
+    (state) => state || "visible",
+    (fn) => fn(),
+  );
+  return extend({ tabId: 1 }, spec, {}, index);
+}
+
+test("built-in locator reads are trusted, value reads and agent code are not", () => {
+  const spec = { kind: "query", by: "css", value: 'iframe[title*="checkbox" i]' };
+  for (const index of [undefined, 0, -1]) {
+    const locator = locatorFor(spec, index);
+    for (const read of ["boundingBox", "count", "isVisible", "innerText", "waitFor"])
+      assert.ok(isTrustedReadExpression(locator[read]()), `${read} ${index}`);
+    assert.ok(isTrustedReadExpression(locator.getAttribute("title")));
+    assert.equal(isTrustedReadExpression(locator.inputValue()), false);
+    assert.equal(
+      isTrustedReadExpression(locator.evaluate((el) => el.value)),
+      false,
+      "evaluate(fn) is agent code",
+    );
+  }
+  const box = locatorFor(spec).boundingBox();
+  const steal = box.replace("return null;", "return document.querySelector('input').value;");
+  assert.equal(isTrustedReadExpression(steal), false);
+  const smuggled = box.replace('"value":', '"x":(()=>1)(),"value":');
+  assert.equal(isTrustedReadExpression(smuggled), false);
+});
+
+test("page.read's frame text is trusted in a frame, other frame code is not", () => {
+  if (browserReadApi) assert.ok(browserReadApi.includes(FRAME_TEXT_READ));
+  const frame = { op: "frames", target: { tabId: 1 }, action: "evaluate", frameId: 2 };
+  assert.ok(isTrustedRead({ ...frame, expression: FRAME_TEXT_READ }));
+  assert.equal(
+    isTrustedRead({ ...frame, expression: "document.querySelector('input').value" }),
+    false,
+  );
+});

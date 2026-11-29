@@ -57,6 +57,24 @@ function __framePage(target, info) {
     waitForEvent:(event,options={})=>__event(target,event,{...options,...scoped}),
   });
 }
+// page.frames() and page.network.list() are async; Playwright's frames() is not. A call without
+// await (page.frames().find(...), .map(...)) still answers with a promise of the array method's
+// result, and a for...of over it says to await it, instead of "is not a function".
+function __listPromise(promise, name) {
+  for (var method of ['find', 'filter', 'map', 'forEach', 'some', 'every', 'findIndex', 'includes', 'slice', 'at', 'flatMap', 'reduce', 'join'])
+    ((m) => { promise[m] = (...args) => promise.then((list) => list[m](...args)); })(method);
+  promise[Symbol.iterator] = () => { throw Error('CODE_ERROR: ' + name + '() returns a promise of an array: for (const item of await ' + name + '())'); };
+  return promise;
+}
+// network.stop() hands back what it recorded as an array, so (await page.network.stop()).map works.
+async function __networkStop(target) {
+  var list = await __call({network:'list', target}).catch(() => []);
+  var entries = Array.isArray(list) ? list : (list && Array.isArray(list.entries) ? list.entries : []);
+  var reply = await __call({network:'stop', target});
+  if (reply && typeof reply === 'object' && !Array.isArray(reply))
+    for (var key of Object.keys(reply)) if (!(key in entries)) Object.defineProperty(entries, key, {value: reply[key], enumerable: false});
+  return entries;
+}
 function __expression(fn,arg) { if (fn && typeof fn==='object') throw Error('INVALID_INPUT: pass a function or a condition string. An object is not page code.'); return typeof fn==='function' ? '('+fn.toString()+')('+(JSON.stringify(arg) ?? '')+')' : fn; }
 // Written in 1M-character pieces (whole base64 quads, whole surrogate pairs), so a large file
 // never becomes one oversized message.

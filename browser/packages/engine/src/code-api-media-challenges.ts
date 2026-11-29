@@ -113,21 +113,54 @@ async function __challenges(target) {
 // Without a check on the page it is a plain hand-off that ends on Done.
 async function __handoffUntilClear(message, target, options) {
   var started = Date.now(), limit = Math.min(Number(options.timeoutMs) || 600000, 1800000);
-  var present = (await __challenges(target).catch(() => [])).length > 0;
-  var handle = await bu.handoff(message, {target, selector: options.selector, start: true, kind: options.kind || 'captcha'});
+  // A tab the debugger cannot reach (another extension holds it, a challenge page drops it) still
+  // hands off: the card and the chat need no page, and it ends on the user's Done or when a later
+  // probe sees the check gone.
+  // A probe that could not run is not a cleared check: undefined, never [] (Stack Overflow: a
+  // blocked debugger read as "cleared" ended the hand-off at once).
+  var probe = async () => {
+    try { return await browser.page(target).peek(__pageChallenge) || []; }
+    catch (error) { return /DEBUGGER_DETACHED|blocked by another extension/.test(String(error && error.message)) ? undefined : null; }
+  };
+  var first = await probe();
+  // Unknown (the probe could not run) counts as present, so a later probe can still see it clear.
+  var present = first === undefined || Boolean(first && first.length);
+  var handle;
+  try { handle = await bu.handoff(message, {target, selector: options.selector, start: true, kind: options.kind || 'captcha'}); }
+  catch (error) {
+    if (!/DEBUGGER_DETACHED|blocked by another extension/.test(String(error && error.message))) throw error;
+    handle = await bu.handoff(message, {target, start: true, kind: options.kind || 'captcha'});
+  }
   var outcome = null;
   var waiting = handle.wait().then(() => { outcome = outcome || 'done'; }, () => { outcome = outcome || 'cancelled'; });
   while (!outcome && Date.now() - started < limit) {
     await new Promise((done) => setTimeout(done, 2000));
     if (outcome || !present) continue;
-    var left = await __challenges(target).catch(() => null);
-    if (left && !left.length) outcome = 'cleared';
+    var left = await probe();
+    if (Array.isArray(left) && !left.length) outcome = 'cleared';
   }
   if (!outcome) outcome = 'timeout';
   if (outcome === 'cleared' || outcome === 'timeout') await handle.cancel().catch(() => {});
   await Promise.race([waiting, new Promise((done) => setTimeout(done, 3000))]);
   __states.delete(__key(target));
   return {solved: outcome === 'cleared' || outcome === 'done', by: outcome, waitedMs: Date.now() - started};
+}
+// A click or fill blocked by a cookie or privacy notice (MyAnimeList: covered by dialog "Privacy")
+// clears the notice once, rejecting first (page.overlays.dismiss), and runs the step again before
+// TARGET_BLOCKED reaches the agent. Any other cover still fails as it did.
+var __CONSENT_COVER = /TARGET_BLOCKED[\\s\\S]*covered by[^"]*"[^"]*(cookie|privacy|consent|gdpr|datenschutz|tracking)/i;
+var __consentClearing = false;
+async function __pastConsent(step, run) {
+  try { return await run(); }
+  catch (error) {
+    var input = ['click', 'fill', 'hold', 'press'].includes(step && step.op) || (step && step.op === 'frames' && ['click', 'fill'].includes(step.action));
+    if (!input || !step.target || __consentClearing || !__CONSENT_COVER.test(String(error && error.message))) throw error;
+    __consentClearing = true;
+    var cleared = await __dismissOverlays(step.target, {}).catch(() => null).finally(() => { __consentClearing = false; });
+    if (!cleared || !(cleared.dismissed || []).length) throw error;
+    console.log('[ok] closed the cookie/privacy notice covering the page (' + cleared.dismissed.length + '), then tried again');
+    return run();
+  }
 }
 // A short page that is still checking the browser, with nothing for a person to click or type.
 // The words and the markup are the signal. A vendor name is not.

@@ -8,14 +8,15 @@ import { browserMediaChallengesApi } from "./code-api-media-challenges.js";
 import { browserFastApi } from "./code-api-page.js";
 import { browserListApi } from "./code-api-list.js";
 import { browserScrollersApi } from "./code-api-scrollers.js";
+import {
+  FRAME_TEXT_READ,
+  isTrustedLocatorExpression,
+  preludeFunction,
+  trustedLocatorSources,
+  type TrustedLocatorReads,
+} from "./trusted-locator-reads.js";
 
-/** One top-level `function name(...) {...}` from a prelude chunk, exactly as the sandbox sees it. */
-export function preludeFunction(source: string, name: string): string | undefined {
-  const start = source.indexOf(`\nfunction ${name}(`);
-  if (start < 0) return undefined;
-  const end = source.indexOf("\n}\n", start + 1);
-  return end < 0 ? undefined : source.slice(start + 1, end + 2);
-}
+export { preludeFunction };
 
 /** The same compaction page.read applies before sending its batch (code-api-read.ts). */
 function compact(text: string): string {
@@ -33,6 +34,7 @@ declare const __GRAFT_TRUSTED_READS__: TrustedReads | undefined;
 interface TrustedReads {
   calls: string[];
   tokens: string[];
+  locator: TrustedLocatorReads;
 }
 
 /** The built-in reads, spelled as this build of the code runtime sends them. */
@@ -69,15 +71,28 @@ export function trustedReadSources(): TrustedReads {
     ", probe: " +
     compact(own(readers.__readProbe)) +
     "}";
-  return { calls: [...all, ...all.map(compact)], tokens: [fns, ...all] };
+  return {
+    calls: [...all, ...all.map(compact)],
+    tokens: [fns, ...all],
+    locator: trustedLocatorSources(),
+  };
 }
 
 let cached: TrustedReads | undefined;
 
-/** Whether an expression is a built-in read: `(fn)(args)`, args only JSON or built-in functions. */
-export function isTrustedReadExpression(expression: string): boolean {
+function reads(): TrustedReads {
   cached ??=
     typeof __GRAFT_TRUSTED_READS__ === "undefined" ? trustedReadSources() : __GRAFT_TRUSTED_READS__;
+  return cached;
+}
+
+/** Whether an expression is a built-in read: `(fn)(args)`, args only JSON or built-in functions. */
+export function isTrustedReadExpression(expression: string): boolean {
+  if (isTrustedLocatorExpression(expression, reads().locator)) return true;
+  return isTrustedCall(expression, reads());
+}
+
+function isTrustedCall(expression: string, cached: TrustedReads): boolean {
   for (const fn of cached.calls) {
     const head = `(${fn})(`;
     if (!expression.startsWith(head) || !expression.endsWith(")")) continue;
@@ -96,5 +111,7 @@ export function isTrustedReadExpression(expression: string): boolean {
 
 /** A step that runs only a built-in read, never code the agent wrote. */
 export function isTrustedRead(step: BrowserStep): boolean {
+  if (step.op === "frames")
+    return step.action === "evaluate" && step.expression === FRAME_TEXT_READ;
   return step.op === "evaluate" && isTrustedReadExpression(step.expression);
 }
