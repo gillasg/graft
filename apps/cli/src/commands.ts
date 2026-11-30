@@ -1,3 +1,4 @@
+import { chatLine, routineLine, withLiveStatus, type ListedChat } from "./list-lines.js";
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -211,7 +212,7 @@ function printChats(result: unknown, json: boolean): number {
     content?: { text?: string }[];
     isError?: boolean;
   };
-  let chats: { chatId: string; title: string; origin?: string; waiting?: { message: string } }[];
+  let chats: ListedChat[];
   if (Array.isArray(value.chats)) chats = value.chats as typeof chats;
   else {
     const text = (value.content ?? []).map((part) => part.text ?? "").join("");
@@ -221,14 +222,12 @@ function printChats(result: unknown, json: boolean): number {
     }
     chats = JSON.parse(text || "[]") as typeof chats;
   }
+  chats = chats.map(withLiveStatus);
   if (json) {
     process.stdout.write(JSON.stringify(chats, null, 2) + "\n");
     return 0;
   }
-  for (const chat of chats)
-    process.stdout.write(
-      `${chat.chatId}  ${chat.origin ?? "unknown"}  ${chat.title}${chat.waiting ? `  [waiting on you: ${chat.waiting.message || "hand-off"}]` : ""}\n`,
-    );
+  for (const chat of chats) process.stdout.write(chatLine(chat) + "\n");
   return 0;
 }
 
@@ -261,13 +260,13 @@ async function searchChats(host: DaemonHost, args: Args): Promise<number> {
   return 0;
 }
 
-const ROUTINE_ACTIONS = new Set(["create", "list", "pause", "delete"]);
+const ROUTINE_ACTIONS = new Set(["create", "list", "pause", "delete", "run"]);
 
 function routinePayload(args: Args): Record<string, unknown> {
   const action = args.positional[0];
   if (!action || !ROUTINE_ACTIONS.has(action))
     throw new Error(
-      'Usage: graft routine create "<instruction>" [--schedule "every 15 minutes"] [--title t] [--check code] [--sites a,b] | list | pause <id> | delete <id>',
+      'Usage: graft routine create "<instruction>" [--schedule "every 15 minutes"] [--title t] [--check code] [--sites a,b] | list | pause <id> | delete <id> | run <id>',
     );
   if (action === "create") return { action, ...routineCreateFields(args) };
   if (action === "list") return { action };
@@ -333,21 +332,6 @@ async function callGraftTool(
   return JSON.parse(text || "null") as unknown;
 }
 
-function routineLine(value: unknown): string {
-  const routine = value as {
-    routineId?: string;
-    title?: string;
-    enabled?: boolean;
-    nextDueAt?: string | null;
-    chatId?: string;
-    deleted?: boolean;
-  };
-  if (routine.deleted) return `Deleted ${routine.routineId}`;
-  const state = routine.enabled === false ? "paused" : "active";
-  const next = routine.nextDueAt ? ` · next ${routine.nextDueAt}` : "";
-  return `${routine.routineId}  ${state}  ${routine.title ?? ""}  (chat ${routine.chatId ?? "?"}${next})`;
-}
-
 async function contextCommand(host: DaemonHost, args: Args): Promise<number> {
   const value = (await callGraftTool(host, "context", {}, "context")) as {
     enabled?: boolean;
@@ -403,15 +387,17 @@ function automationCommand(host: DaemonHost, name: string): Command {
   return {
     name,
     group: "Graft",
-    summary: "create, list, pause or delete automations (routines)",
+    summary: "create, list, run, pause or delete automations (routines)",
     help: `Usage: graft automation create "<instruction>" [--schedule "every 15 minutes"] [--title t]
          [--check "<browser code>"] [--sites a.com,b.com] [--chat <chatId>] [--browser <name>]
          [--webhook <url> [--webhook-secret <secret>] [--webhook-only]] [--effect read|write|irreversible]
-       graft automation list [--json] | pause <routineId> | delete <routineId>
+       graft automation list [--json] | run <routineId> | pause <routineId> | delete <routineId>
 
 Creates the automation in a new chat (or --chat, one this CLI created). --browser pins a connected
 Chrome profile. --webhook POSTs {routineId, title, value, firedAt} when the check passes
-(X-Graft-Signature when a secret is set). --webhook-only does not wake the agent.
+(X-Graft-Signature when a secret is set). --webhook-only does not wake the agent. A watcher
+(--check) is a read unless --effect says otherwise. list shows each one's last run and error;
+run starts one now.
 \`graft routine\` is the same command.`,
     run: (args) => routineCommand(host, args),
   };

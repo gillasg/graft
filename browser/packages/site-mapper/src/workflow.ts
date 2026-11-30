@@ -95,8 +95,28 @@ export async function loadFlows(
   };
 }
 
-/** Rebuilds a site's API from all its flows and saves it (unless stopped at an early stage). */
-export async function rebuild(site: string, options: RebuildOptions = {}): Promise<RebuildResult> {
+const inFlight = new Map<string, Promise<RebuildResult>>();
+
+/**
+ * Rebuilds a site's API from all its flows and saves it (unless stopped at an early stage).
+ * Full rebuilds of one site that overlap share one run instead of stacking heavy work.
+ */
+export function rebuild(site: string, options: RebuildOptions = {}): Promise<RebuildResult> {
+  const plain = !options.until && !options.workDir && !options.title;
+  const key = siteName(site);
+  const running = plain ? inFlight.get(key) : undefined;
+  if (running) return running;
+  const run = rebuildOnce(site, options);
+  if (!plain) return run;
+  inFlight.set(key, run);
+  const clear = () => {
+    if (inFlight.get(key) === run) inFlight.delete(key);
+  };
+  run.then(clear, clear);
+  return run;
+}
+
+async function rebuildOnce(site: string, options: RebuildOptions): Promise<RebuildResult> {
   const name = siteName(site);
   const { exchanges, storage } = await loadFlows(name);
   if (!exchanges.length)

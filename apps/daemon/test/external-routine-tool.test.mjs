@@ -128,3 +128,61 @@ test("an outside agent creates, lists, pauses and deletes only its own routines"
     /not created by mcp/,
   );
 });
+
+test("a read-only watch defaults to read, shows its last run, runs on demand and surfaces failures", async (t) => {
+  const { options, store } = await fixture(t);
+  const watch = await runExternalRoutine(
+    options("cli", {
+      action: "create",
+      title: "Top posts",
+      instruction: "Tell me about new top posts.",
+      schedule: "every 15 minutes",
+      check: "return await site.run('subreddit-top-week', {})",
+      sites: ["reddit.com"],
+    }),
+  );
+  assert.equal(watch.effect, "read", "a watcher is a read unless marked write");
+  const plain = await runExternalRoutine(
+    options("cli", { action: "create", instruction: "Post my daily update.", schedule: "daily" }),
+  );
+  assert.equal(plain.effect, "write");
+  const marked = await runExternalRoutine(
+    options("cli", {
+      action: "create",
+      instruction: "Watch it.",
+      schedule: "daily",
+      check: "return true",
+      effect: "write",
+    }),
+  );
+  assert.equal(marked.effect, "write");
+
+  const queued = await runExternalRoutine(
+    options("cli", { action: "run", routineId: watch.routineId }),
+  );
+  assert.equal(queued.routineId, watch.routineId);
+  assert.equal(store.getRoutineRun(queued.runId).state, "due", "the scheduler picks it up");
+
+  store.updateRoutineRun(
+    queued.runId,
+    {
+      state: "failed",
+      lastError: "CHECK_FAILED: SITE_UNKNOWN",
+      completedAt: new Date().toISOString(),
+    },
+    new Date().toISOString(),
+  );
+  const listed = await runExternalRoutine(options("cli", { action: "list" }));
+  const row = listed.find((routine) => routine.routineId === watch.routineId);
+  assert.equal(row.lastRun.state, "failed");
+  assert.match(row.lastRun.error, /SITE_UNKNOWN/);
+  const failing = await runExternalRoutine(options("mcp", { action: "failing" }));
+  assert.deepEqual(
+    failing.map((routine) => routine.routineId),
+    [watch.routineId],
+  );
+  await assert.rejects(
+    runExternalRoutine(options("cli", { action: "run", routineId: "nope" })),
+    /No routine nope/,
+  );
+});

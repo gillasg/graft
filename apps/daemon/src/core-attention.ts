@@ -88,6 +88,10 @@ export class CoreAttention {
     for (const record of this.records.values()) if (record.working) count += 1;
     return count;
   }
+  /** True while this chat's run is still open (`graft chats` shows it as running). */
+  isWorking(chatId: string): boolean {
+    return this.records.get(chatId)?.working === true;
+  }
   /** Chats waiting on a person, even when the run itself is idle. */
   askingCount(): number {
     let count = 0;

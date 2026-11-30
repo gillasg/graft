@@ -19,7 +19,12 @@ import { forgetTrees } from "./native-browser-tree-baselines.js";
 import { bounded, send, sendWake } from "./cdp/send.js";
 import { engineConfig } from "./engine-config.js";
 import { currentInventoryTabs } from "./native-inventory-client.js";
-import { tidyAllChatTabs, tidyChatTabs, touchAgentTab } from "./native-browser-tab-cleanup.js";
+import {
+  resetChatTabs,
+  tidyAllChatTabs,
+  tidyChatTabs,
+  touchAgentTab,
+} from "./native-browser-tab-cleanup.js";
 import type { BrowserExecutorRequest } from "@browserkit/protocol";
 import { onEngineInstall } from "./native-engine-install.js";
 import {
@@ -566,7 +571,9 @@ export function handleBrowserRelease(candidate: unknown): boolean {
   chatEpochs.set(candidate.chatId, (chatEpochs.get(candidate.chatId) ?? 0) + 1);
   void releaseBrowserSessions(candidate.chatId, "reset" in candidate && candidate.reset === true);
   // The end of a run: close the tabs it no longer needs.
-  if ("tidy" in candidate && candidate.tidy === true) void tidyChatTabs(candidate.chatId);
+  // A finished routine check: none of its tabs outlive it, even after a timeout.
+  if ("closeAll" in candidate && candidate.closeAll === true) void resetChatTabs(candidate.chatId);
+  else if ("tidy" in candidate && candidate.tidy === true) void tidyChatTabs(candidate.chatId);
   return true;
 }
 export function registerBrowserRequest(request: BrowserExecutorRequest): void {

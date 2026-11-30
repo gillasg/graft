@@ -382,6 +382,17 @@ export class BrowserControlService {
       if (socket.readyState === WebSocket.OPEN)
         socket.send(JSON.stringify({ kind: "browser.release", chatId, reset: false, tidy: true }));
   }
+  /**
+   * A routine check ended (or timed out): close every tab it opened. Its cell's own `finally`
+   * may never run after a timeout, so the cleanup happens here, outside the cell.
+   */
+  closeChatTabs(chatId: string): void {
+    for (const socket of this.executors.values())
+      if (socket.readyState === WebSocket.OPEN)
+        socket.send(
+          JSON.stringify({ kind: "browser.release", chatId, reset: false, closeAll: true }),
+        );
+  }
   /** One daemon start: tidying is safe only for runs this process never had. */
   tidyOnStartup(clientInstanceId: string, socket: WebSocket): void {
     if (!this.startupTidy || this.startupTidied.has(clientInstanceId)) return;
@@ -535,7 +546,17 @@ export class BrowserControlService {
     if (step.op === "openTab")
       return this.executeOpenTab(chatId, toolCallId, operationId, step, timeoutMs);
     if (step.op === "attachTab") return this.executeAttachTab(chatId, step);
-    return this.executeTargetedStep(chatId, toolCallId, operationId, step, timeoutMs);
+    const outcome = await this.executeTargetedStep(
+      chatId,
+      toolCallId,
+      operationId,
+      step,
+      timeoutMs,
+    );
+    // A tab the browser says is gone leaves `graft tabs` and browser.tabs() now, not whenever a
+    // remove delta (which may never come) arrives.
+    if (outcome.code === "TARGET_LOST") this.inventories.evict(step.target);
+    return outcome;
   }
   private async executeOpenTab(
     chatId: string,

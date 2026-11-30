@@ -19,13 +19,14 @@ import {
   LISTEN_TIMEOUT_MS,
   RoutineListeners,
 } from "./routine-listeners.js";
-import { isLive, liveCheckCode } from "./routine-listen.js";
+import { isLive, liveCheckCode, siteHost } from "./routine-listen.js";
 import { countBusyRoutines } from "./daemon-activity.js";
 import { deliverRoutineWebhook } from "./routine-webhook.js";
 
 const TICK_MS = 10_000;
 const MAX_RUNS_PER_TICK = 32;
-const CHECK_TIMEOUT_MS = 30_000;
+/** A scheduled browser check gets as long as a slow travel site needs by hand (~40s), twice. */
+export const CHECK_TIMEOUT_MS = 120_000;
 
 export class RoutineScheduler {
   private timer: NodeJS.Timeout | undefined;
@@ -245,7 +246,7 @@ export class RoutineScheduler {
     const check = await this.watcherCheck(routine, run);
     this.onCheck?.(routine, check);
     if (!check.met) {
-      this.recordUnmetCheck(run, check.error);
+      this.recordUnmetCheck(run, check);
       return undefined;
     }
     return this.passedCheckInstruction(routine, run, check.value);
@@ -259,17 +260,27 @@ export class RoutineScheduler {
   private async watcherCheck(
     routine: RoutineRecord,
     run: RoutineRunRecord,
-  ): Promise<{ met: boolean; value?: unknown; error?: string }> {
+  ): Promise<{ met: boolean; value?: unknown; error?: string; reason?: string }> {
     const live = isListening(routine) || isLive(routine);
     const heard = live ? this.takeHeard(routine.routineId) : { met: false };
-    if (heard.met || isListening(routine)) return heard;
+    if (heard.met) return heard;
+    if (isListening(routine))
+      return { met: false, reason: "listening routine: nothing heard since the last slot" };
     return this.runCheck(routine, run.runId);
   }
 
-  private recordUnmetCheck(run: RoutineRunRecord, error: string | undefined): void {
+  private recordUnmetCheck(
+    run: RoutineRunRecord,
+    check: { value?: unknown; error?: string; reason?: string },
+  ): void {
     const completedAt = new Date().toISOString();
-    if (error) this.update(run.runId, "failed", { completedAt, lastError: error });
-    else this.update(run.runId, "skipped", { completedAt });
+    if (check.error) {
+      this.update(run.runId, "failed", { completedAt, lastError: check.error });
+      return;
+    }
+    const reason = skipReason(check);
+    console.error(`Graft routine ${run.routineId}: run ${run.runId} skipped (${reason})`);
+    this.update(run.runId, "skipped", { completedAt, lastError: `SKIPPED: ${reason}` });
   }
 
   private async passedCheckInstruction(
@@ -355,7 +366,31 @@ This routine's check passed with: ${JSON.stringify(value).slice(0, 4000)}`;
     const browser =
       routine.requiredBrowserInstanceId ?? this.browser.browserForChat(routine.chatId);
     if (browser) this.browser.pinChat(checkRealm(routine.routineId), browser);
-    const raw = await this.browser.execute(checkRealm(routine.routineId), `routine-check:${id}`, {
+    const realm = checkRealm(routine.routineId);
+    let raw: string;
+    try {
+      raw = await this.runCheckCell(
+        routine,
+        id,
+        withDefaultSite(code, routine.sites),
+        timeoutMs,
+        host,
+      );
+    } finally {
+      // A timed-out cell never reaches its own `finally`: close the check's tabs from here.
+      this.browser.closeChatTabs(realm);
+    }
+    return readCheckResult(raw);
+  }
+
+  private runCheckCell(
+    routine: RoutineRecord,
+    id: string,
+    code: string,
+    timeoutMs: number,
+    host: ReturnType<typeof createGraftHostHandler>,
+  ): Promise<string> {
+    return this.browser.execute(checkRealm(routine.routineId), `routine-check:${id}`, {
       codeCell: {
         code,
         timeoutMs,
@@ -376,13 +411,6 @@ This routine's check passed with: ${JSON.stringify(value).slice(0, 4000)}`;
         onProgress: () => undefined,
       },
     });
-    try {
-      const result = JSON.parse(raw) as { value?: unknown; error?: string };
-      if (result.error) return { met: false, error: `CHECK_FAILED: ${result.error}`.slice(0, 500) };
-      return { met: Boolean(result.value), value: result.value };
-    } catch {
-      return { met: false, error: "CHECK_FAILED: unreadable result" };
-    }
   }
 
   private async reconcileOpenRuns(): Promise<void> {
@@ -463,6 +491,33 @@ This routine's check passed with: ${JSON.stringify(value).slice(0, 4000)}`;
   ): void {
     this.store.updateRoutineRun(runId, { state, ...fields }, new Date().toISOString());
   }
+}
+
+function readCheckResult(raw: string): { met: boolean; value?: unknown; error?: string } {
+  try {
+    const result = JSON.parse(raw) as { value?: unknown; error?: string };
+    if (result.error) return { met: false, error: `CHECK_FAILED: ${result.error}`.slice(0, 500) };
+    return { met: Boolean(result.value), value: result.value };
+  } catch {
+    return { met: false, error: "CHECK_FAILED: unreadable result" };
+  }
+}
+
+/** Why a check that did not fail still did not fire, in words for `graft automation list`. */
+export function skipReason(check: { value?: unknown; reason?: string }): string {
+  if (check.reason) return check.reason;
+  const shown = check.value === undefined ? "nothing" : JSON.stringify(check.value);
+  return `check returned ${String(shown).slice(0, 120)}, so nothing new to act on`;
+}
+
+/**
+ * A routine on one site lets its check call `site.run(name, inputs)` with no tab open: the
+ * check realm starts with that site as its default.
+ */
+export function withDefaultSite(code: string, sites: readonly string[] | undefined): string {
+  const host = sites?.length === 1 && sites[0] ? siteHost(sites[0]) : "";
+  if (!host) return code;
+  return `globalThis.__graftDefaultSite = ${JSON.stringify(host)};\n${code}`;
 }
 
 /** A stable UUID per routine, used as the chat id of its check realm. */

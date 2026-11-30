@@ -34,6 +34,7 @@ test(
       isInstanceAvailable: () => true,
       browserForChat: () => undefined,
       pinChat: () => undefined,
+      closeChatTabs: () => undefined,
       execute: () => {
         startedChecks += 1;
         return gate.then(() => {

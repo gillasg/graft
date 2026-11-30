@@ -1,5 +1,5 @@
 import type { Category, Exchange, NoiseReport, Overrides } from "./types.js";
-import { boundedTest } from "./bounded-regex.js";
+import { compileTester, regexBudget } from "./bounded-regex.js";
 import { isNoiseHost } from "./request-words.js";
 
 // Keeps the requests that make up a site's API and drops everything else, saying why.
@@ -237,18 +237,54 @@ function analyticsHost(url: URL): boolean {
   );
 }
 
-// A pattern that is invalid or too slow on one odd URL (a localhost capture, a huge query) is no
-// match for that URL: one exchange never aborts a whole site rebuild.
-const safeTest = (pattern: string, href: string) => {
-  try {
-    return boundedTest(pattern, href, { flags: "i", label: "url pattern" });
-  } catch {
-    return false;
-  }
-};
+// URL patterns are compiled once per rebuild, not once per exchange: a fresh vm for every
+// pattern and URL froze the daemon for seconds on big sites. A pattern that is invalid, or too
+// slow once its budget for the whole rebuild runs out, is no match from then on: one bad pattern
+// never aborts or stalls a whole site rebuild.
+type Matcher = (href: string) => boolean;
+const URL_LIMIT = 8 * 1024;
 
-const matchesAny = (patterns: string[] | undefined, url: URL) =>
-  !!patterns?.some((pattern) => safeTest(pattern, url.href));
+function compileUrlPattern(pattern: string): Matcher {
+  let test: Matcher;
+  try {
+    test = compileTester(pattern, {
+      flags: "i",
+      label: "url pattern",
+      inputLimit: URL_LIMIT,
+      budget: regexBudget(250),
+    });
+  } catch {
+    return () => false;
+  }
+  let dead = false;
+  return (href) => {
+    if (dead) return false;
+    try {
+      return test(href);
+    } catch {
+      dead = true;
+      return false;
+    }
+  };
+}
+
+interface UrlMatchers {
+  include: Matcher[];
+  exclude: Matcher[];
+  noise: Matcher[];
+}
+
+const compileAll = (patterns: string[] | undefined) => (patterns ?? []).map(compileUrlPattern);
+
+function urlMatchers(options: FilterOptions): UrlMatchers {
+  return {
+    include: compileAll(options.include),
+    exclude: compileAll(options.exclude),
+    noise: compileAll([...new Set(options.noise ?? [])]),
+  };
+}
+
+const matchesAny = (matchers: Matcher[], url: URL) => matchers.some((matches) => matches(url.href));
 
 function transportReason(exchange: Exchange): string | undefined {
   if (exchange.method === "OPTIONS") return "CORS preflight";
@@ -279,19 +315,30 @@ function sitesOwnCall(exchange: Exchange, origins: string[]): boolean {
   return fromSite && isUsefulResponse(exchange);
 }
 
-function optionReason(url: URL, options: FilterOptions, exchange?: Exchange): string | undefined {
+function optionReason(
+  url: URL,
+  options: FilterOptions,
+  matchers: UrlMatchers,
+  exchange?: Exchange,
+): string | undefined {
   const origins = options.origins ?? [];
   const outside = origins.length > 0 && !origins.some((origin) => originMatches(url, origin));
   if (outside && !(exchange && sitesOwnCall(exchange, origins)))
     return "outside the allowed origins";
-  if (options.include?.length && !matchesAny(options.include, url)) return "not matched by include";
-  if (matchesAny(options.exclude, url)) return "matched by exclude";
-  return matchesAny(options.noise, url) ? "learned noise" : undefined;
+  if (matchers.include.length && !matchesAny(matchers.include, url))
+    return "not matched by include";
+  if (matchesAny(matchers.exclude, url)) return "matched by exclude";
+  return matchesAny(matchers.noise, url) ? "learned noise" : undefined;
 }
 
 /** Why an exchange is not part of the API, or undefined to keep it. */
-function dropReason(exchange: Exchange, url: URL, options: FilterOptions): string | undefined {
-  const reason = transportReason(exchange) ?? optionReason(url, options, exchange);
+function dropReason(
+  exchange: Exchange,
+  url: URL,
+  options: FilterOptions,
+  matchers: UrlMatchers,
+): string | undefined {
+  const reason = transportReason(exchange) ?? optionReason(url, options, matchers, exchange);
   if (reason) return reason;
   if (analyticsHost(url)) return "analytics or ads";
   if (BOT_DEFENSE.some((pattern) => pattern.test(url.href))) return "bot defense";
@@ -390,6 +437,7 @@ function categorize(exchange: Exchange, url: URL): Category | undefined {
 export function filterExchanges(exchanges: Exchange[], options: FilterOptions = {}): FilterResult {
   const kept: Classified[] = [];
   const reasons = new Map<string, NoiseReport>();
+  const matchers = urlMatchers(options);
   const drop = (url: URL, reason: string) => {
     const key = `${url.origin}${url.pathname}|${reason}`;
     const report = reasons.get(key) ?? { url: url.origin + url.pathname, reason, count: 0 };
@@ -404,7 +452,7 @@ export function filterExchanges(exchanges: Exchange[], options: FilterOptions = 
       continue;
     }
     if (!/^(https?|wss?):$/.test(url.protocol)) continue;
-    const reason = dropReason(exchange, url, options);
+    const reason = dropReason(exchange, url, options, matchers);
     if (reason) {
       drop(url, reason);
       continue;

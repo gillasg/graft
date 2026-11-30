@@ -92,6 +92,7 @@ export function createProductionRuntime(dataDirectory: string): {
   pi.setBrowserNameHost((chatId) => chatBrowserName(dataRoot, browserControl, chatId));
   const stopPreparing = installChatPreparation(service);
   const attention = new CoreAttention(dataRoot, service);
+  service.useWorking((chatId) => attention.isWorking(chatId));
   configureSiteRequests(dataRoot);
   const pins = new PinnedResults(dataRoot);
   const threadCoordination = new ThreadCoordinationService(service, store);

@@ -74,10 +74,11 @@ export async function handleDevChatCommand(
     url: string,
   ) => BrowserContextAttachStatus,
   threadCoordination?: ThreadCoordinationService,
+  bindChat?: (chatId: string) => void,
 ): Promise<void> {
   try {
     if (request.operation === "chat.create" && request.payload.initialSubmit)
-      return await createAndSubmitChat(socket, service, request, attachBrowserContext);
+      return await createAndSubmitChat(socket, service, request, attachBrowserContext, bindChat);
     if (request.operation.startsWith("settings."))
       return await answerSettings(socket, service, request);
     if (request.operation === "chat.delete") {
@@ -334,7 +335,12 @@ async function sendListed(
     kind: "chat.listed",
     chats: catalog.chats.map((chat) => {
       const paused = waiting.get(chat.chatId);
-      return ChatCatalogItemSchema.parse(paused ? { ...chat, waiting: paused } : chat);
+      const running = service.isWorking(chat.chatId);
+      return ChatCatalogItemSchema.parse({
+        ...chat,
+        ...(paused ? { waiting: paused } : {}),
+        ...(running ? { running: true } : {}),
+      });
     }),
     ...(query && catalog.searchWarnings ? { searchWarnings: catalog.searchWarnings } : {}),
   });

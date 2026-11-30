@@ -46,7 +46,8 @@ export function inferRoutineEffect(input: {
   return inferEffect({
     override: input.override,
     text: [input.title, input.instruction, input.check ?? ""].join("\n"),
-    fallback: input.webhookOnly ? "read" : "write",
+    // A watcher (a check, or webhook only) is a read unless its words say it writes.
+    fallback: input.webhookOnly || input.check ? "read" : "write",
   });
 }
 

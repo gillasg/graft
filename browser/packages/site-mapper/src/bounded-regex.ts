@@ -80,7 +80,7 @@ function execute<T>(runner: Runner, options: RegexOptions, budget: RegexBudget):
   const limit = Math.max(1, Math.min(MATCH_TIMEOUT_MS, Math.floor(budget.remainingMs)));
   const started = performance.now();
   try {
-    return new vm.Script(runner.script).runInContext(runner.context, { timeout: limit }) as T;
+    return cachedScript(runner.script).runInContext(runner.context, { timeout: limit }) as T;
   } catch (error) {
     if (timedOut(error))
       throw new Error(`${labelOf(options)} pattern took too long; simplify it`, { cause: error });
@@ -132,6 +132,64 @@ export function boundedReplace(
     { replacement },
   );
   return execute<string>(runner, options, budget);
+}
+
+// Groups followed by a quantifier and backreferences are what make a pattern backtrack
+// catastrophically. A pattern without them runs in near-linear time on a capped input, so it can
+// use a native, compiled RegExp instead of a fresh vm per call.
+const RISKY = /\)[*+?{]|\\[1-9]|\\k</;
+
+/** True when a pattern has no quantified group or backreference. */
+export function isLinearPattern(pattern: string): boolean {
+  return !RISKY.test(pattern);
+}
+
+const SCRIPTS = new Map<string, vm.Script>();
+
+function cachedScript(source: string): vm.Script {
+  let script = SCRIPTS.get(source);
+  if (!script) {
+    script = new vm.Script(source);
+    SCRIPTS.set(source, script);
+  }
+  return script;
+}
+
+/**
+ * Compiles a pattern once into a tester for many texts. A linear pattern becomes a native
+ * RegExp; a risky one keeps the vm timeout but reuses one context and script, all calls drawing
+ * from one shared budget, so a slow pattern costs at most its budget across a whole batch.
+ */
+export function compileTester(
+  pattern: string,
+  options: RegexOptions = {},
+): (text: string) => boolean {
+  validatePattern(pattern, options);
+  const limit = options.inputLimit ?? INPUT_LIMIT;
+  const flags = (options.flags ?? "").replace(/[gy]/g, "");
+  if (isLinearPattern(pattern)) {
+    const regex = new RegExp(pattern, flags);
+    return (text) => regex.test(String(text).slice(0, limit));
+  }
+  const budget = options.budget ?? regexBudget();
+  const context = vm.createContext({ regex: new RegExp(pattern, flags), text: "" });
+  const script = cachedScript("regex.test(text)");
+  return (text) => {
+    if (budget.remainingMs <= 0) throw new Error(`${labelOf(options)} ran out of the regex budget`);
+    context.text = String(text).slice(0, limit);
+    const started = performance.now();
+    try {
+      return script.runInContext(context, {
+        timeout: Math.max(1, Math.min(MATCH_TIMEOUT_MS, Math.floor(budget.remainingMs))),
+      }) as boolean;
+    } catch (error) {
+      if (timedOut(error))
+        throw new Error(`${labelOf(options)} pattern took too long; simplify it`, { cause: error });
+      throw error;
+    } finally {
+      budget.remainingMs -= performance.now() - started;
+    }
+  };
 }
 
 function timedOut(error: unknown): boolean {
