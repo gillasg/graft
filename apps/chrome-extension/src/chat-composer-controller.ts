@@ -145,6 +145,11 @@ export class ChatComposerController {
     this.client = undefined;
   }
 
+  /** The page the `@ site` chip was taken from, if one is attached. */
+  get browserContextUrl(): string | undefined {
+    return this.browserContext?.url;
+  }
+
   setBrowserContext(record: PiBrowserContextRecord | null): void {
     this.browserContext = record;
     if (record) void this.ensureBrowserContextAttached(record);

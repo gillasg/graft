@@ -56,6 +56,11 @@ export function TranscriptTurn({
           <span className="activity-duration">
             {state.active ? workingLine(seconds, state.steps) : "Show work"}
           </span>
+          {!state.active && state.stopped ? (
+            <span className="turn-stopped" data-testid="turn-stopped">
+              Stopped
+            </span>
+          ) : null}
           <DisclosureChevron />
         </summary>
         <div className="turn-work">
@@ -81,6 +86,17 @@ function workingLine(seconds: number, steps: readonly ToolStep[]): string {
   return `Working · ${formatSeconds(seconds)}${prose ? ` — ${prose}` : ""}`;
 }
 
+/** The user stopped this turn: its last assistant message ended as aborted. */
+export function turnStopped(rows: readonly TranscriptRow[]): boolean {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (row?.kind !== "entry") continue;
+    const message = row.entry.message as { role?: string; stopReason?: string } | undefined;
+    if (message?.role === "assistant") return message.stopReason === "aborted";
+  }
+  return false;
+}
+
 function turnState(rows: readonly TranscriptRow[], live: boolean) {
   const steps = rows.flatMap((row) => (row.kind === "tool-group" ? row.group.steps : []));
   const streaming = rows.some(
@@ -102,6 +118,7 @@ function turnState(rows: readonly TranscriptRow[], live: boolean) {
     steps,
     timing,
     active,
+    stopped: turnStopped(rows),
     hasWork: Boolean(steps.length || active),
     before: rows.slice(0, userIndex + 1),
     work: index < 0 ? body : body.slice(0, index),

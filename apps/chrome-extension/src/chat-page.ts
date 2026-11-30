@@ -47,6 +47,7 @@ import {
   updateContextStatus,
 } from "./browser-context-storage.js";
 import { createBrowserContextDraftHandler } from "./chat-browser-context-draft.js";
+import { watchContextSite } from "./context-site-watch.js";
 import {
   chatPageErrorMessage as errorMessage,
   createChatPageCloser,
@@ -201,6 +202,11 @@ const applyBrowserContextDraft = createBrowserContextDraftHandler({
     hasPendingSubmits: pendingSubmits.size > 0,
   }),
 });
+if (new URLSearchParams(location.search).get("host") === "panel")
+  watchContextSite(
+    () => composer.browserContextUrl,
+    () => composer.setBrowserContext(null),
+  );
 function createView() {
   return createElement(ChatSurface, {
     developmentFixture: !__GRAFT_NATIVE_TRANSPORT__,

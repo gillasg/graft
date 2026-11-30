@@ -119,12 +119,15 @@ test("the working line is one calm timed phrase", async (t) => {
 
 test("Escape and a click outside tuck the box away; pills use design tokens only", async () => {
   const page = await readFile(src + "orb/orb-page.ts", "utf8");
-  assert.match(page, /event\.key === "Escape"\) toContent\(\{ kind: "graft\.orb\.hide"/);
+  assert.match(
+    page,
+    /event\.key !== "Escape"\) return;[\s\S]*?else toContent\(\{ kind: "graft\.orb\.hide"/,
+  );
   const overlay = await readFile(src + "orb/orb-overlay.ts", "utf8");
-  assert.match(overlay, /addEventListener\("pointerdown", this\.clickAway, \{ capture: true \}\)/);
+  assert.match(overlay, /document\.addEventListener\(kind, this\.clickAway, true\)/);
   assert.match(
     overlay,
-    /composedPath\(\)\.includes\(this\.host\)\) return;\s*this\.hideBubble\(\)/,
+    /composedPath\(\)\.includes\(this\.host\)\) return;[\s\S]*?if \(!this\.open \|\| this\.layout === "teach"\) return;\s*this\.hideBubble\(\)/,
   );
   const css = await readFile(fileURLToPath(new URL("../orb.css", import.meta.url)), "utf8");
   const block = css.slice(css.indexOf(".isl-run-tabs {"), css.indexOf(".isl-tabs-empty"));

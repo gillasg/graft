@@ -35,6 +35,7 @@ let status = "Loading Chats…";
 let updateUi: ((view: ReturnType<typeof createView>) => void) | undefined;
 let routingContext = false;
 let waiting: WaitingItem[] = [];
+const CHATS_CACHE = "graft-panel-chats";
 
 window.addEventListener("message", (event) => {
   if (
@@ -112,6 +113,7 @@ const stopWaiting = watchWaiting((next) => {
 window.addEventListener("pagehide", stopWaiting, { once: true });
 render();
 void applyStoredTheme();
+void hydrateEarly();
 const reconnect = new PageReconnect(start, (message) => {
   status = message;
   render();
@@ -126,6 +128,28 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (typeof chosen === "string" && chosen !== selectedChatId && client)
     void refreshChats().then(() => selectChat(chosen, false));
 });
+
+/** The cached chat list and the window's chosen chat paint at once, so the panel is never blank
+ * while the daemon connects; the chat page starts loading in parallel. start() checks both. */
+async function hydrateEarly(): Promise<void> {
+  try {
+    const current = await chrome.windows.getCurrent();
+    if (current.id === undefined) return;
+    const key = selectionKey(current.id);
+    const stored = (await chrome.storage.session.get([key, CHATS_CACHE])) as Record<
+      string,
+      unknown
+    >;
+    const cached = stored[CHATS_CACHE];
+    if (!chats.length && Array.isArray(cached)) chats = cached as typeof chats;
+    const saved = stored[key];
+    if (!selectedChatId && typeof saved === "string" && ChatIdSchema.safeParse(saved).success)
+      selectedChatId = saved;
+    render();
+  } catch {
+    // The full start still runs.
+  }
+}
 
 async function start(): Promise<void> {
   status = "Connecting to the local daemon…";
@@ -181,6 +205,7 @@ async function refreshChats(): Promise<void> {
     title,
     updatedAt,
   }));
+  void chrome.storage.session.set({ [CHATS_CACHE]: chats.slice(0, 50) }).catch(() => undefined);
   render();
   if (selectedChatId && !chats.some((chat) => chat.chatId === selectedChatId))
     await selectChat("", false);

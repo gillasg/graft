@@ -22,6 +22,8 @@ import {
 import type { OrbBox, OrbCursorStep } from "./orb-run.js";
 import type { OrbLayout } from "./orb-messages.js";
 import { OVERLAY_STYLE } from "./orb-overlay-style.js";
+import { escapeAction, tuckOnPageChange, type EscapeAction } from "./orb-box-rules.js";
+import { AWAY_EVENTS, FOCUS_TOUCH_MS, iconButton, pillExtent, send } from "./orb-overlay-parts.js";
 import { handoffHidesRun, watchHandoffAsk } from "./orb-handoff-watch.js";
 import { HandoffIsland, enterIsland, islandPlace, morphIsland } from "./orb-handoff-island.js";
 import {
@@ -133,6 +135,7 @@ export class OrbOverlay {
   private readonly frameGap = 1000 / 30;
   /** Cached once per label change; reading offsetWidth every frame forces a synchronous layout. */
   private pillWidth = 0;
+  private pageTouchedAt = 0;
   /** Where the pill last sat beside the cursor: the asking island grows from there. */
   private pillAt: Point = { x: EDGE, y: EDGE };
   private frameW = -1;
@@ -172,7 +175,8 @@ export class OrbOverlay {
     cursorBus().addEventListener(CURSOR_HANDOFF_EVENT, this.onHandoff);
     setOverlayTakesHandoff(true);
     addEventListener("resize", this.resize);
-    addEventListener("pointerdown", this.clickAway, { capture: true });
+    for (const kind of AWAY_EVENTS) document.addEventListener(kind, this.clickAway, true);
+    document.addEventListener("focusin", this.focusMoved, true);
     document.addEventListener("visibilitychange", this.onVisibility);
     this.onVisibility();
   }
@@ -256,7 +260,7 @@ export class OrbOverlay {
     this.pill.classList.toggle("asking", asking);
     this.syncMarks(aside);
     // One layout read when the label changes, instead of one on every animation frame.
-    this.pillWidth = this.pill.hidden ? 0 : this.pill.offsetWidth;
+    this.pillWidth = this.pill.hidden ? 0 : pillExtent(this.pill);
     this.islandH = this.pill.offsetHeight || PILL_HEIGHT;
     // The one working pill beside the cursor: this layer's (or its open box) while it shows a
     // run still going; the page painter's own pill otherwise. Never both, never neither. A
@@ -317,7 +321,8 @@ export class OrbOverlay {
     for (const timer of this.timers) clearTimeout(timer);
     clearTimeout(this.fadeTimer);
     removeEventListener("resize", this.resize);
-    removeEventListener("pointerdown", this.clickAway, { capture: true });
+    for (const kind of AWAY_EVENTS) document.removeEventListener(kind, this.clickAway, true);
+    document.removeEventListener("focusin", this.focusMoved, true);
     cursorBus().removeEventListener(CURSOR_CAPTION_EVENT, this.onCaption);
     cursorBus().removeEventListener(CURSOR_HANDOFF_EVENT, this.onHandoff);
     setOverlayTakesHandoff(false);
@@ -376,7 +381,10 @@ export class OrbOverlay {
     for (let i = 0; i < 4; i++) spin.append(document.createElement("i"));
     this.pillLabel.className = "label";
     this.pillLabel.type = "button";
-    this.pillLabel.addEventListener("click", () => this.showBubble(true, false));
+    // Mid-run the pill opens the live transcript; otherwise it opens the box to ask again.
+    this.pillLabel.addEventListener("click", () =>
+      this.running ? send(CURSOR_TRANSCRIPT) : this.showBubble(true, false),
+    );
     const transcript = iconButton("☰", "Open the transcript in the side panel", () =>
       send(CURSOR_TRANSCRIPT),
     );
@@ -390,7 +398,7 @@ export class OrbOverlay {
     this.pill.addEventListener("mouseleave", () => {
       this.hovered = false;
       this.releasePillLayout();
-      this.pillWidth = this.pill.hidden ? 0 : this.pill.offsetWidth;
+      this.pillWidth = this.pill.hidden ? 0 : pillExtent(this.pill);
       this.scheduleFade();
     });
   }
@@ -508,11 +516,38 @@ export class OrbOverlay {
     void saveOrbPosition(this.position);
   };
 
-  /** A click anywhere on the page (not in the box or on the cursor) collapses the box. */
-  private readonly clickAway = (event: PointerEvent): void => {
-    if (!this.open || this.layout === "teach" || event.composedPath().includes(this.host)) return;
+  /** A click anywhere on the page (not in the box or on the cursor) collapses the box. Heard on
+   * the document in the capture phase, as pointer, mouse and touch, so a page that swallows one
+   * of them (a login modal) still lets it through. */
+  private readonly clickAway = (event: Event): void => {
+    if (event.composedPath().includes(this.host)) return;
+    this.pageTouchedAt = Date.now();
+    if (!this.open || this.layout === "teach") return;
     this.hideBubble();
   };
+
+  /**
+   * Focus moved into the page with no click there: a site's modal pulling focus back to itself.
+   * The open box takes it back, so typing and Enter keep landing in the box.
+   */
+  private readonly focusMoved = (event: FocusEvent): void => {
+    if (!this.open || event.composedPath().includes(this.host)) return;
+    if (Date.now() - this.pageTouchedAt < FOCUS_TOUCH_MS) return;
+    this.frame.focus();
+  };
+
+  /** What Esc does on the page: stop the run when the box or the pill has focus, else tuck. */
+  escapeAction(): EscapeAction {
+    const working = this.state === "thinking" || this.state === "working";
+    const ours = this.open || document.activeElement === this.host;
+    return escapeAction({ running: working && ours, open: this.open });
+  }
+
+  /** The page changed under an open box without a reload (a single-page app's navigation). */
+  pageChanged(): void {
+    const { open, state, layout } = this;
+    if (tuckOnPageChange({ open, state, layout })) this.hideBubble();
+  }
 
   /** A hidden tab does no cursor work at all; visibilitychange restarts the loop. */
   private readonly onVisibility = (): void => {
@@ -687,25 +722,6 @@ export class OrbOverlay {
     }, ms);
     this.timers.add(timer);
   }
-}
-
-function iconButton(text: string, label: string, onClick: () => void): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.className = "ic";
-  button.type = "button";
-  button.textContent = text;
-  button.title = label;
-  button.setAttribute("aria-label", label);
-  button.addEventListener("click", (event) => {
-    event.stopPropagation();
-    onClick();
-  });
-  return button;
-}
-
-/** Runs in the click itself, so the side panel opens with the user's gesture. */
-function send(kind: string): void {
-  if (chrome.runtime?.id) void chrome.runtime.sendMessage({ kind }).catch(() => undefined);
 }
 
 /** `measured`: the working line's own width (it hugs its words), between 120 and the compose width. */

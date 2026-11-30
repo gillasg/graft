@@ -37,6 +37,8 @@ import {
   type OrbRun,
 } from "./orb-run.js";
 import { OrbSession } from "./orb-session.js";
+import { SEND_HOLD_MS, escapeAction } from "./orb-box-rules.js";
+import { loadDraft, rememberChat, rememberedChat, saveDraft, watchPanel } from "./orb-box-sync.js";
 import { answerWide } from "./orb-answer.js";
 import { playSound } from "./orb-sounds.js";
 import { OrbBox, islandState, type OrbTab, type OrbViewModel } from "./orb-view.js";
@@ -81,7 +83,6 @@ const model: OrbViewModel = {
   needs: new Set(),
 };
 const TAB_CHAT = "graft-orb-chat:" + tabId;
-const LAST_CHAT = "graft-orb-chat:last";
 let run: OrbRun | undefined;
 let userControl = false;
 let lastVisual = "";
@@ -135,6 +136,7 @@ async function boot(): Promise<void> {
   const own = await tabInfo(tabId);
   model.host = own?.host ?? "";
   model.context = own ? [own] : [];
+  model.draft = await loadDraft(tabId);
   render();
   void loadLearning(ux);
   void askSummon(ux);
@@ -143,7 +145,8 @@ async function boot(): Promise<void> {
   sendPrefs();
   // A run going on in this tab keeps its pill through the page load (the worker already painted
   // it); only a tab with nothing running starts at Listening.
-  if (!(await keptRun())) visual("listening", "Listening");
+  const running = await keptRun();
+  if (!running) visual("listening", "Listening");
   focusPrompt();
   watchChatRunState((state) => {
     model.running = state.running;
@@ -163,23 +166,17 @@ async function boot(): Promise<void> {
     if (`graft-learn:${tabId}` in changes || `graft-learned:${tabId}` in changes)
       void loadLearning(ux);
   });
-  const remembered = await rememberedChat();
+  void watchPanel(tabId, {
+    boxChat: () => model.chatId,
+    busy: () => model.busy,
+    follow: (chatId) => void selectChat(chatId),
+  });
+  const remembered = await rememberedChat(tabId, model.host, running);
   bootedAt = Date.now();
   if (remembered.chatId && !model.chatId) {
     await selectChat(remembered.chatId, false);
     borrowed = remembered.borrowed;
   }
-}
-
-/** This tab's chat, kept across navigations and reloads; a tab that never had one opens the chat
- * last used in the orb anywhere, so switching tabs keeps the same conversation. */
-async function rememberedChat(): Promise<{ chatId?: string; borrowed: boolean }> {
-  const stored = await chrome.storage.session.get([TAB_CHAT, LAST_CHAT]).catch(() => ({}));
-  const values = stored as Record<string, unknown>;
-  const own = values[TAB_CHAT];
-  if (typeof own === "string") return own ? { chatId: own, borrowed: false } : { borrowed: false };
-  const last = values[LAST_CHAT];
-  return typeof last === "string" && last ? { chatId: last, borrowed: true } : { borrowed: false };
 }
 
 /** Opened again after closing: a chat borrowed from another tab gives way to a fresh one. */
@@ -196,10 +193,9 @@ function reopened(message: OrbShown): void {
   void selectChat(undefined);
 }
 
+/** This tab's chat, kept across reloads with the site it is on: another site starts fresh. */
 function remember(chatId: string | undefined): void {
-  void chrome.storage.session
-    .set({ [TAB_CHAT]: chatId ?? "", [LAST_CHAT]: chatId ?? "" })
-    .catch(() => undefined);
+  rememberChat(tabId, chatId, model.host);
 }
 
 /** Shows another chat in this orb (the switcher), or a blank one to start (+). */
@@ -255,9 +251,21 @@ function listen(): void {
   addEventListener("focus", () => {
     if (document.activeElement === document.body || !document.activeElement) focusPrompt();
   });
-  addEventListener("keydown", (event) => {
-    if (event.key === "Escape") toContent({ kind: "graft.orb.hide", keepRunning: true });
-  });
+  // Esc stops a run going on; with nothing running it tucks the box. Capture phase, first.
+  addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      const working = Boolean(run) && !done(run as OrbRun) && run?.status !== "needs";
+      const action = escapeAction({ running: working && Boolean(session.chatId), open: true });
+      if (action === "stop")
+        void session.stop().catch((error: unknown) => notice(messageOf(error)));
+      else toContent({ kind: "graft.orb.hide", keepRunning: true });
+    },
+    { capture: true },
+  );
   addEventListener("storage", (event) => {
     if (event.key === ORB_REDUCE_MOTION_KEY) sendPrefs();
   });
@@ -311,8 +319,12 @@ async function submit(text: string): Promise<void> {
   model.startedAt = Date.now();
   delete model.durationMs;
   model.busy = true;
+  // Held only while the message is handed over: a send that never answers frees the field.
+  const release = globalThis.setTimeout(freeComposer, SEND_HOLD_MS);
   model.tabChoices = null;
   borrowed = false;
+  model.draft = "";
+  saveDraft(tabId, "");
   run = initialRun();
   sentActions = 0;
   render();
@@ -336,7 +348,9 @@ async function submit(text: string): Promise<void> {
     notice(messageOf(error));
     visual("error", "Couldn't send: " + messageOf(error));
   } finally {
+    globalThis.clearTimeout(release);
     model.busy = false;
+    focusPrompt();
     // The target went with this message; the next one starts without it.
     if (model.target) removeTarget(ux);
     render();
@@ -394,6 +408,13 @@ function onEvent(event: PiSessionEventDto, refresh = true): void {
   if (refresh) sync();
 }
 
+function freeComposer(): void {
+  if (!model.busy) return;
+  model.busy = false;
+  render();
+  focusPrompt();
+}
+
 function done(current: OrbRun): boolean {
   return current.status === "done" || current.status === "error";
 }
@@ -449,6 +470,8 @@ async function loadRunTabs(): Promise<void> {
 function sync(): void {
   if (!run) return;
   const state = visualState(run);
+  // An answer (or an error) always frees the Reply field.
+  if (done(run)) freeComposer();
   syncBox(run);
   if (state === "done" && !receiptPillShown && receiptOf(run.footer)) showReceiptOnPill();
   visual(state, pillLabel(state, run.label));
@@ -637,6 +660,7 @@ function view(): ReactNode {
     model: { ...model },
     actions: {
       submit: (text) => void submit(text),
+      draft: (text) => saveDraft(tabId, text),
       minimize: () => toContent({ kind: "graft.orb.hide", keepRunning: true }),
       selectChat: (chatId) => void selectChat(chatId),
       newChat: () => void selectChat(undefined),
