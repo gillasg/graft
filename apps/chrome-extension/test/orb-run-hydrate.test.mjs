@@ -59,7 +59,10 @@ test("orb.html keeps the pill state, the worker restores it, the page paints it 
   );
   assert.match(visual, /chrome\.storage\.session[\s\S]*runVisualKey\(tabId\)/);
   // The new page's orb.html does not reset a running pill to Listening while it reconnects.
-  assert.match(page, /if \(!\(await keptRun\(\)\)\) visual\("listening", "Listening"\)/);
+  assert.match(
+    page,
+    /const running = await keptRun\(\);\n\s*if \(!running\) visual\("listening", "Listening"\)/,
+  );
   const worker = await read("../src/orb/orb-worker.ts");
   const restore = worker.slice(worker.indexOf("async function restore("));
   assert.match(restore.slice(0, 700), /liveRunVisual\(stored\[key\]\)/);

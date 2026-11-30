@@ -40,6 +40,8 @@ export interface OrbViewModel {
   /** The chat asks the user something: the question, answered by typing here (or in the side panel). */
   ask: string;
   busy: boolean;
+  /** The unsent text kept for this tab while the box was closed. */
+  draft?: string;
   /** This tab records the site's requests while the user browses (Teach). */
   learning: boolean;
   /** Distinct APIs the current teaching session mapped. */
@@ -84,6 +86,8 @@ export interface OrbTab {
 
 export interface OrbViewActions {
   submit(text: string): void;
+  /** The field changed: kept per tab so closing the box never loses it. */
+  draft?(text: string): void;
   /** Fold the chat away; the orb stays with a pill under it while the run goes on. */
   minimize(): void;
   selectChat(chatId: string): void;
@@ -154,7 +158,7 @@ interface PromptKeys {
 
 /** The field's draft, the `/` palette's choice, and what each key does. */
 function usePromptKeys(model: OrbViewModel, actions: OrbViewActions): PromptKeys {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(model.draft ?? "");
   const [selected, setSelected] = useState(0);
   // The `/` verbs are for builders: Settings → Developer options.
   const [slash] = useAgentFlag(piSlashCommandsKey);
@@ -189,7 +193,9 @@ function promptKey(
   }
   if (event.key === "ArrowDown" || event.key === "ArrowUp") return paletteArrow(event, keys);
   if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+  // Handled here alone: never bubbles toward anything the page could see.
   event.preventDefault();
+  event.stopPropagation();
   enter(node.value.trim(), event.metaKey || event.ctrlKey, keys, actions);
 }
 
@@ -213,6 +219,7 @@ function enter(
   const verb = keys.matches[Math.min(keys.selected, keys.matches.length - 1)];
   if (promote) {
     keys.setDraft("");
+    actions.draft?.("");
     return actions.promote(text || undefined);
   }
   if (verb) return keys.pick(verb.verb);
@@ -246,9 +253,11 @@ function Compose({
           placeholder={promptPlaceholder(model)}
           aria-label="Ask Graft"
           disabled={model.busy}
+          defaultValue={model.draft ?? ""}
           onKeyDown={keys.keyDown}
           onInput={(event) => {
             keys.setDraft(event.currentTarget.value);
+            actions.draft?.(event.currentTarget.value);
             keys.setSelected(0);
           }}
         />

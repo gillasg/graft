@@ -641,7 +641,13 @@ button.icon:hover,
   text-align: left;
   vertical-align: top;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+/* Short headers and row labels ("License", "Issues") never wrap mid-word. */
+.isl-table th,
+.isl-table td:first-child {
+  min-width: 6ch;
 }
 .isl-table th:first-child,
 .isl-table td:first-child {

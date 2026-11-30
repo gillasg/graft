@@ -1,4 +1,5 @@
 import {
+  CURSOR_STOP,
   ORB_DISMISS,
   ORB_OFF,
   ORB_RESTORE,
@@ -67,7 +68,7 @@ function start(): void {
     if (!message.open) return;
     // Read before the box opens over the page, so the box is never what the pointer is on.
     const keyboard = message.keyboard === true;
-    summon = graftPage ? undefined : captureSummon();
+    summon = graftPage ? undefined : captureSummon(keyboard);
     if (keyboard) summon = { ...(summon ?? { fillForm: false }), keyboard };
     overlay.showBubble(true, keyboard);
     const shown: OrbShown = { kind: "graft.orb.shown", tabId: message.tabId, summon };
@@ -93,6 +94,7 @@ function start(): void {
 
   listenToCursorButtons(() => overlay !== undefined);
   listenForEscape(() => overlay);
+  if (!graftPage) listenForPageChange(() => overlay);
   if (graftPage) listenForLocalCursor();
 
   chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
@@ -157,13 +159,34 @@ function listenForEscape(current: () => OrbOverlay | undefined): void {
     "keydown",
     (event) => {
       const overlay = current();
-      if (event.key !== "Escape" || !overlay?.bubbleOpen) return;
-      // Handled here, so browserkit does not also read this Esc as taking the tab over.
+      if (event.key !== "Escape" || !overlay) return;
+      const action = overlay.escapeAction();
+      if (action === "none") return;
+      // Handled here, so neither the page nor browserkit also reads this Esc (as taking over).
       event.preventDefault();
-      overlay.hideBubble();
+      event.stopImmediatePropagation();
+      if (action === "stop")
+        void chrome.runtime.sendMessage({ kind: CURSOR_STOP }).catch(() => undefined);
+      else overlay.hideBubble();
     },
     { capture: true },
   );
+}
+
+/** A single-page app moved to another page under the open box: tuck it after an answer. */
+function listenForPageChange(current: () => OrbOverlay | undefined): void {
+  let href = location.href;
+  const check = () => {
+    if (location.href === href) return;
+    href = location.href;
+    current()?.pageChanged();
+  };
+  addEventListener("popstate", check);
+  // pushState is not an event: a cheap check of the address while the cursor is on this page.
+  setInterval(() => {
+    if (current()?.bubbleOpen) check();
+    else href = location.href;
+  }, 700);
 }
 
 /** Graft's own pages draw the shared cursor themselves (chrome.scripting cannot reach them). */

@@ -820,7 +820,10 @@ summary:focus-visible {
   border-radius: var(--graft-r-md);
 }
 .message-markdown table {
-  width: 100%;
+  /* As wide as its words need, at least the strip: the wrap scrolls sideways instead of a
+     narrow panel squeezing cells until "License" breaks into "Licen se". */
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
   font-size: var(--graft-fs-md);
   line-height: 1.45;
@@ -831,6 +834,12 @@ summary:focus-visible {
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
+  max-width: 28ch;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.message-markdown td:first-child {
+  min-width: 8ch;
 }
 .message-markdown th {
   background: var(--surface-raised);
@@ -4225,6 +4234,11 @@ body[data-host="orb"] .composer-meta {
 .activity-bundle > summary,
 .activity-step > summary {
   min-height: 28px;
+}
+.transcript-turn > summary .turn-stopped {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--graft-fs-sm);
 }
 .transcript-turn > summary .activity-duration {
   flex: 0 1 auto;

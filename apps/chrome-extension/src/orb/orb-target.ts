@@ -1,3 +1,4 @@
+import { summonTarget } from "./orb-box-rules.js";
 import { CURSOR_TOKEN_CSS } from "@browserkit/engine/cursor-mark";
 import {
   elementLabel,
@@ -123,10 +124,14 @@ function fillForm(): boolean {
   return hasFillableForm(forms);
 }
 
-/** Read once, when the cursor is summoned. A new summon replaces the target. */
-export function captureSummon(): SummonInfo {
+/** Read once, when the cursor is summoned. A new summon replaces the target. From the keyboard
+ * only a selection counts: the element under an idle mouse pointer is not what the user meant. */
+export function captureSummon(keyboard = false): SummonInfo {
   element = undefined;
-  const target = selectionTarget() ?? pointedTarget();
+  const target = summonTarget(
+    keyboard,
+    selectionTarget() ?? (keyboard ? undefined : pointedTarget()),
+  );
   if (target && !target.selection) flashTarget(700);
   return { ...(target ? { target } : {}), fillForm: fillForm() };
 }
