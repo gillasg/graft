@@ -134,3 +134,20 @@ test("a JSON result with a warning block stays a JSON object, the warning in its
   assert.equal(value.next, "c2");
   assert.deepEqual(value.warnings, ["Warning: results limited to 2"]);
 });
+
+test("a failed MCP call keeps its write outcome on the error", async () => {
+  const { toolError } = await import("../dist/mcp-code-bridge.js");
+  const writeOutcome = {
+    writeStatus: "may_have_applied",
+    retryRule: "re_read_first",
+    message: "Timeout. Re-read the site to verify before retrying.",
+  };
+  const error = toolError({
+    isError: true,
+    content: [{ type: "text", text: "Timeout" }],
+    structuredContent: { writeOutcome },
+  });
+  assert.deepEqual(error.writeOutcome, writeOutcome);
+  assert.match(error.message, /writeStatus=may_have_applied retryRule=re_read_first/);
+  assert.equal(toolError({ content: [{ type: "text", text: "plain" }] }).message, "plain");
+});

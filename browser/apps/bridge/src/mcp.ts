@@ -3,6 +3,7 @@ import { BridgeClient } from "./client.js";
 import { browserCodeDescription } from "./guidance.js";
 import { formatResult } from "./format.js";
 import { spillText } from "./spill.js";
+import { writeOutcomeFields } from "./mcp-write-outcome.js";
 import { callWebTool, webTools } from "./web-tools.js";
 import {
   browserActionCode,
@@ -142,6 +143,7 @@ async function handle(message: Json, bridge: () => Promise<BridgeClient>): Promi
         })),
       ],
       isError: Boolean(result.error),
+      ...writeOutcomeFields(result),
     };
   }
   if (params.name !== "browser_code") throw new Error(`Unknown tool: ${String(params.name)}`);
@@ -163,6 +165,7 @@ async function handle(message: Json, bridge: () => Promise<BridgeClient>): Promi
       })),
     ],
     isError: Boolean(result.error),
+    ...writeOutcomeFields(result),
   };
 }
 

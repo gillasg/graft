@@ -1,0 +1,58 @@
+# Set up Graft (for AI agents)
+
+You are helping a person connect Graft to the agent they use. Graft drives their real, signed-in Chrome. Follow these steps in order.
+
+## Rules
+
+- Never ask for API keys, passwords, codes or cookies in chat. If a sign-in is needed, the person does it in their own browser or with `graft login`.
+- Ask before you install anything or edit any config file. Say what you will run and which file you will change.
+- Make one safe, read-only call before anything that acts on a site.
+- Never place orders, send messages or change accounts while setting up.
+
+## 1. Check what is there
+
+Run `graft doctor`. If `graft` is not found, ask to install it:
+
+- macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/gillasg/graft/main/install.sh | sh`
+- Windows (PowerShell): `irm https://raw.githubusercontent.com/gillasg/graft/main/install.ps1 | iex`
+
+The installer opens `chrome://extensions`; the person loads the extension once (three clicks). Run `graft doctor` again until it reports no missing piece.
+
+## 2. Add the MCP server
+
+Ask first, then run the line for the person's client:
+
+| Client         | Command or config                                                         |
+| -------------- | ------------------------------------------------------------------------- |
+| Claude Code    | `claude mcp add graft -- graft mcp`                                       |
+| Codex          | `codex mcp add graft -- graft mcp`                                        |
+| Gemini CLI     | `gemini mcp add graft graft mcp`                                          |
+| VS Code        | `code --add-mcp '{"name":"graft","command":"graft","args":["mcp"]}'`      |
+| Cursor         | `"graft": { "command": "graft", "args": ["mcp"] }` in `~/.cursor/mcp.json` |
+| Claude Desktop | the same entry under `mcpServers` in `claude_desktop_config.json`         |
+
+The client may need a restart to see the new tools.
+
+## 3. Verify with one read-only call
+
+Call `browser_tabs`. It lists the open Chrome tabs and changes nothing. If it fails, run `graft doctor` and follow the one fix it names.
+
+## 4. Suggest three tasks
+
+Offer the person three concrete things to try, for example:
+
+1. "Summarize the article in my current tab."
+2. "Find the cheapest flight from Delhi to Mumbai next Friday and list the top three, without booking."
+3. "Map the site I am on into an API so later runs are instant."
+
+## 5. Offer one line for `AGENTS.md`
+
+Ask before editing. If the person agrees, add this one line to their project's `AGENTS.md`:
+
+```md
+- Use the Graft MCP tools (`browser_code`, `crawl`, `site_mapper`) for anything that needs my real Chrome; read back the site before retrying any failed write.
+```
+
+## Writes, safely
+
+A failed call carries `writeStatus` and `retryRule`. When `writeStatus` is `may_have_applied`, re-read the site to check what happened before you try again. When it lists `available`, pick one of those options.

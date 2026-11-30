@@ -114,3 +114,4 @@ export {
   handoffStatusLine,
   type HandoffStatus,
 } from "@browserkit/protocol";
+export * from "./write-outcome.js";
