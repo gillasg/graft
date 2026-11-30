@@ -6,6 +6,10 @@ import { profileFieldFor } from "../dist/native-browser-profile.js";
 test("sign-in codes are read from messages, payment approvals are not", () => {
   assert.equal(codeIn("Your GitHub launch code is 482913"), "482913");
   assert.equal(codeIn("G-551204 is your Google verification code."), "551204");
+  // Batch 5 (Booking.com): letters-and-digits codes, never a colour from the mail's styles.
+  assert.equal(codeIn("Your verification code\n3K7XQ2"), "3K7XQ2");
+  assert.equal(codeIn("Enter this code: A7K9P2 to continue"), "A7K9P2");
+  assert.equal(codeIn("Verify your email color:#333333"), undefined);
   assert.equal(codeIn("Use 7731 as your login code for Notion"), "7731");
   assert.equal(codeIn("OTP 553311 for a transaction of Rs. 4,999 on card ending 1234"), undefined);
   assert.equal(codeIn("Your order shipped in 2026"), undefined);

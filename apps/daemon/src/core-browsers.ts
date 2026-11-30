@@ -31,10 +31,12 @@ export async function readBrowserNames(directory: string): Promise<Names> {
 /** The name the user gave the browser a chat runs in, for its own password manager. */
 export async function chatBrowserName(
   directory: string,
-  browserControl: Pick<BrowserControlService, "browserOf">,
+  browserControl: Pick<BrowserControlService, "browserOf" | "codeBrowserOf">,
   chatId: string,
 ): Promise<string | undefined> {
-  const id = browserControl.browserOf(chatId);
+  // A chat started from a browser's cursor box or side panel has no pin: its cells run in the
+  // browser its tabs are in, so its logins belong to that browser's profile too.
+  const id = browserControl.codeBrowserOf(chatId) ?? browserControl.browserOf(chatId);
   return id ? (await readBrowserNames(directory))[id] : undefined;
 }
 

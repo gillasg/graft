@@ -213,6 +213,27 @@ const PAGES = {
       '<label><input id="terms" type="checkbox"> I agree to the terms</label><textarea name="h-captcha-response" hidden></textarea><button type="submit">',
     ),
   ),
+  // CodePen: name, username, email and password on one form; bu.newPassword() fills the password
+  // before the agent types the username, so the form had no username when it was first read.
+  "/vault/password-first": html(
+    "Create account",
+    `<form id="form" method="post" action="/vault/done">
+      <label>Your Name <input name="name"></label>
+      <input aria-label="Choose a username" name="user[username]">
+      <label>Email <input name="user[email]" type="email"></label>
+      <label>Choose Password <input id="password" name="user[password]" type="password"></label>
+      <button type="submit">Submit</button>
+    </form>`,
+  ),
+  // Chess.com: the next step's username field sits hidden in the same form, pre-filled with a
+  // random suggestion; the account signs in with the email typed on this step.
+  "/vault/hidden-suggestion": html(
+    "Create account",
+    form(
+      "password",
+      '<div style="display:none"><label>Username <input name="username" value="RandomSuggestion"></label></div>',
+    ),
+  ),
   "/vault/done": html("Welcome", "<p>Welcome.</p>"),
   "/vault/slower": html("Create account", form("password", PASSED_TURNSTILE) + slowerScript),
   "/vault/challenges.cloudflare.com/widget": html("Widget", "<p>Success!</p>"),

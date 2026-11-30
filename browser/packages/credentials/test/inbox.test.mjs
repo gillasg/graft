@@ -326,6 +326,20 @@ test("codes, links and senders: only the site's own, never a payment approval", 
   assert.equal(extractCode("Use 654321 as your login code"), "654321");
   assert.equal(extractCode("Approve payment of ₹500 with OTP 111222"), undefined);
   assert.equal(extractCode("Hello there"), undefined);
+  // Batch 5 (Booking.com): a letters-and-digits code, and a mail whose only digits are colours.
+  assert.equal(extractCode("Your verification code\n\n3K7XQ2\n\nIt expires soon."), "3K7XQ2");
+  assert.equal(extractCode("Enter this code: A7K9P2 to sign in"), "A7K9P2");
+  assert.equal(extractCode("Verify your email. Code below\nAB12CD"), "AB12CD");
+  assert.equal(extractCode('Verify your email <p style="color:#333333">soon</p>'), undefined);
+  assert.equal(extractCode("Your verification code is ready below"), undefined);
+  assert.equal(
+    extractCode(
+      htmlToVisibleText(
+        '<style>p{color:#333333}</style><p style="color:#333333">Your verification code</p><p>9QW3ZT</p>',
+      ),
+    ),
+    "9QW3ZT",
+  );
   assert.ok(senderMatches("noreply@github.com", "github.com"));
   assert.ok(senderMatches("no-reply@accounts.google.com", "accounts.google.com"));
   assert.ok(senderMatches("x@mail.bbc.co.uk", "www.bbc.co.uk"));

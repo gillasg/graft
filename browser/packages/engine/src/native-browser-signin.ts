@@ -16,8 +16,10 @@ import { chooserShown, passAccountChooser } from "./native-browser-signin-choose
 import { agentInboxCode } from "./native-browser-signin-extras.js";
 import { showAgentCaption } from "./native-browser-cursor.js";
 import {
+  checkStateInTab,
   clickOneTouchInTab,
   oneTouchShown,
+  waitForCheck,
   type OneTouchOutcome,
 } from "./native-browser-signin-check.js";
 import {
@@ -304,6 +306,7 @@ async function step(
   if (fields.user && login.username && fields.userValue !== login.username)
     await typeInto(tabId, "user", login.username);
   if (fields.password) await typeInto(tabId, "password", login.password);
+  if (fields.challenge) await waitForCheck(() => checkStateInTab(tabId));
   if (fields.user || fields.password) await submitForm(tabId);
   return undefined;
 }
