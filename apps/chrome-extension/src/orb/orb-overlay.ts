@@ -8,9 +8,11 @@ import {
 import {
   CURSOR_CAPTION_EVENT,
   CURSOR_COMMAND_EVENT,
+  CURSOR_HANDOFF_EVENT,
   CURSOR_STATE_EVENT,
   cursorBus,
   setOverlayOwnsPill,
+  setOverlayTakesHandoff,
 } from "@browserkit/engine/cursor-bus";
 import {
   UNIFIED_OVERLAY_ATTR,
@@ -21,6 +23,7 @@ import type { OrbBox, OrbCursorStep } from "./orb-run.js";
 import type { OrbLayout } from "./orb-messages.js";
 import { OVERLAY_STYLE } from "./orb-overlay-style.js";
 import { handoffHidesRun, watchHandoffAsk } from "./orb-handoff-watch.js";
+import { HandoffIsland, enterIsland, islandPlace, morphIsland } from "./orb-handoff-island.js";
 import {
   loadOrbPosition,
   saveOrbPosition,
@@ -130,6 +133,8 @@ export class OrbOverlay {
   private readonly frameGap = 1000 / 30;
   /** Cached once per label change; reading offsetWidth every frame forces a synchronous layout. */
   private pillWidth = 0;
+  /** Where the pill last sat beside the cursor: the asking island grows from there. */
+  private pillAt: Point = { x: EDGE, y: EDGE };
   private frameW = -1;
   private frameH = -1;
   /** False until the saved position loads, so a new page never shows the cursor sliding in. */
@@ -141,6 +146,11 @@ export class OrbOverlay {
   /** The engine's hand-off card is on the page: it is the one surface, this layer steps aside. */
   private handoffAsk = false;
   private readonly stopHandoffWatch: () => void;
+  /** The hand-off the engine handed this island: the pill morphs into it, then back. */
+  private readonly island = new HandoffIsland(document, () =>
+    morphIsland(this.pill, this.reducedMotion, () => this.updatePill(), this.later.bind(this)),
+  );
+  private islandH = PILL_HEIGHT;
 
   constructor(
     readonly tabId: number,
@@ -159,6 +169,8 @@ export class OrbOverlay {
     this.stopWatching = watchOrbPosition((position) => this.moveHome(position));
     this.stopHandoffWatch = watchHandoffAsk(document, (on) => this.setHandoffAsk(on));
     cursorBus().addEventListener(CURSOR_CAPTION_EVENT, this.onCaption);
+    cursorBus().addEventListener(CURSOR_HANDOFF_EVENT, this.onHandoff);
+    setOverlayTakesHandoff(true);
     addEventListener("resize", this.resize);
     addEventListener("pointerdown", this.clickAway, { capture: true });
     document.addEventListener("visibilitychange", this.onVisibility);
@@ -223,6 +235,8 @@ export class OrbOverlay {
   /** A recording hides the pill and the box. The shared glyph follows the engine's own rule. */
   setRecording(on: boolean): void {
     this.recording = on;
+    // A recorded tab shows nothing of ours: the engine's own rule decides about its card there.
+    setOverlayTakesHandoff(!on);
     this.host.style.display = on ? "none" : "";
     if (!on) this.ensureCursor();
     this.updatePill();
@@ -232,26 +246,44 @@ export class OrbOverlay {
   private updatePill(): void {
     // One working pill: it stays up while the agent drives the page (the painter hands it its
     // caption), so nothing vanishes between asking and working.
-    const aside = handoffHidesRun(this.state, this.handoffAsk);
-    const show = !this.open && this.state !== "listening" && this.label !== "" && !aside;
+    const asking = this.island.active;
+    const aside = handoffHidesRun(this.state, this.handoffAsk) || asking;
+    const show = asking || this.pillWanted(aside);
     if (!show) this.releasePillLayout();
+    if (show && this.pill.hidden && !this.reducedMotion) enterIsland(this.pill);
     this.pill.hidden = !show;
     this.pill.dataset.state = this.state;
+    this.pill.classList.toggle("asking", asking);
+    this.syncMarks(aside);
+    // One layout read when the label changes, instead of one on every animation frame.
+    this.pillWidth = this.pill.hidden ? 0 : this.pill.offsetWidth;
+    this.islandH = this.pill.offsetHeight || PILL_HEIGHT;
+    // The one working pill beside the cursor: this layer's (or its open box) while it shows a
+    // run still going; the page painter's own pill otherwise. Never both, never neither. A
+    // finished line fading at home never hides the pill of a run driving this tab from elsewhere.
+    // While the hand-off card is up this layer still owns the pill, so the painter's does not
+    // stand in for it: the card is the only thing on the page.
+    setOverlayOwnsPill(!this.recording && (asking || this.runOwnsPill(show || aside)));
+    this.wake();
+  }
+
+  /** A run still going shows its pill here, in the open box, or in the hand-off beside it. */
+  private runOwnsPill(visible: boolean): boolean {
+    return this.running && (visible || this.open);
+  }
+
+  /** The working pill outside a hand-off: a run with words to show while the box is closed. */
+  private pillWanted(aside: boolean): boolean {
+    return !this.open && this.state !== "listening" && this.label !== "" && !aside;
+  }
+
+  private syncMarks(aside: boolean): void {
     // No hit target (and so no stray pointer) while the agent drives or the box is open.
     this.host.toggleAttribute("data-run", this.state === "thinking" || this.state === "working");
     this.host.toggleAttribute("data-open", this.open);
     this.host.toggleAttribute("data-handoff", aside);
     this.pillLabel.textContent = this.label;
     this.pillLabel.title = this.label;
-    // One layout read when the label changes, instead of one on every animation frame.
-    this.pillWidth = this.pill.hidden ? 0 : this.pill.offsetWidth;
-    // The one working pill beside the cursor: this layer's (or its open box) while it shows a
-    // run still going; the page painter's own pill otherwise. Never both, never neither. A
-    // finished line fading at home never hides the pill of a run driving this tab from elsewhere.
-    // While the hand-off card is up this layer still owns the pill, so the painter's does not
-    // stand in for it: the card is the only thing on the page.
-    setOverlayOwnsPill(!this.recording && this.running && (show || this.open || aside));
-    this.wake();
   }
 
   /** The hand-off card came or went: the pill and the box morph out, then straight back. */
@@ -287,6 +319,8 @@ export class OrbOverlay {
     removeEventListener("resize", this.resize);
     removeEventListener("pointerdown", this.clickAway, { capture: true });
     cursorBus().removeEventListener(CURSOR_CAPTION_EVENT, this.onCaption);
+    cursorBus().removeEventListener(CURSOR_HANDOFF_EVENT, this.onHandoff);
+    setOverlayTakesHandoff(false);
     document.removeEventListener("visibilitychange", this.onVisibility);
     this.stopWatching();
     this.stopHandoffWatch();
@@ -348,7 +382,7 @@ export class OrbOverlay {
     );
     const stop = iconButton("■", "Stop", () => send(CURSOR_STOP));
     stop.classList.add("stop");
-    this.pill.append(spin, this.pillLabel, transcript, stop);
+    this.pill.append(spin, this.pillLabel, transcript, stop, this.island.view);
     this.pill.addEventListener("mouseenter", () => {
       this.hovered = true;
       this.pill.classList.remove("fading");
@@ -568,6 +602,7 @@ export class OrbOverlay {
 
   private placePill(x: number, y: number): void {
     if (this.pill.hidden) return;
+    if (this.island.active) return this.placeIsland();
     // The pill and the cursor are one unit: it rides beside the cursor's tip wherever the agent
     // moves it (and at home when summoned), flipped and clamped inside the viewport.
     const place = pillBeside(
@@ -576,7 +611,23 @@ export class OrbOverlay {
       { w: innerWidth, h: innerHeight },
     );
     this.pill.style.transform = `translate(${place.x}px, ${place.y}px)`;
+    this.pillAt = place;
   }
+
+  /** The asking island grows from where the pill was, or sits 12px beside the target's ring. */
+  private placeIsland(): void {
+    const at = islandPlace({
+      ...(this.island.request?.box ? { box: this.island.request.box } : {}),
+      from: this.pillAt,
+      size: { w: this.pillWidth, h: this.islandH },
+      viewport: { w: innerWidth, h: innerHeight },
+    });
+    this.pill.style.transform = `translate(${at.x}px, ${at.y}px)`;
+  }
+
+  private readonly onHandoff = (event: Event): void => {
+    this.island.handle((event as CustomEvent<unknown>).detail);
+  };
 
   private readonly onCaption = (event: Event): void => {
     const text = (event as CustomEvent<{ text?: unknown }>).detail?.text;

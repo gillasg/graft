@@ -76,6 +76,17 @@ export async function hideHandoffAsk(tabId: number): Promise<void> {
 
 /** Runs in the tab's isolated world. Helpers are nested so the serialised function is whole. */
 export function showAsk(detail: AskDetail): void {
+  // The extension's cursor overlay is mounted here: it morphs its own island into the ask, so the
+  // page never carries a second card. Same isolated world, so the bus is shared (cursor-bus.ts).
+  const bus = (globalThis as { __cursorBus?: EventTarget & { overlayTakesHandoff?: boolean } })
+    .__cursorBus;
+  if (bus?.overlayTakesHandoff) {
+    document.querySelector('[data-v-7f3a2c1e="ask"]')?.remove();
+    const { style, ...request } = detail;
+    void style;
+    bus.dispatchEvent(new CustomEvent("cursor-overlay-handoff", { detail: request }));
+    return;
+  }
   // Found by the opaque overlay marker's value, never by an id a page could look up.
   const old = document.querySelector('[data-v-7f3a2c1e="ask"]');
   if (old) old.remove();
@@ -183,8 +194,10 @@ export function showAsk(detail: AskDetail): void {
   place();
 }
 
-/** Runs in the tab's isolated world: drops the ask without touching anything else. */
-function removeAsk(): void {
+/** Runs in the tab's isolated world: ends the overlay's ask, or drops the ask without touching anything else. */
+export function removeAsk(): void {
+  const bus = (globalThis as { __cursorBus?: EventTarget }).__cursorBus;
+  bus?.dispatchEvent(new CustomEvent("cursor-overlay-handoff", { detail: { clear: true } }));
   const ask = document.querySelector('[data-v-7f3a2c1e="ask"]');
   if (!ask) return;
   ask.dispatchEvent(new Event("x-remove"));

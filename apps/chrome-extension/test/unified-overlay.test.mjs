@@ -85,8 +85,9 @@ test("the overlay pill follows the cursor while the agent drives, never waiting 
   // It tells the painter whether it owns the pill, and hands it back when it goes.
   assert.match(
     overlay,
-    /setOverlayOwnsPill\(!this\.recording && this\.running && \(show \|\| this\.open \|\| aside\)\)/,
+    /setOverlayOwnsPill\(!this\.recording && \(asking \|\| this\.runOwnsPill\(show \|\| aside\)\)\)/,
   );
+  assert.match(overlay, /return this\.running && \(visible \|\| this\.open\);/);
   assert.match(overlay.slice(overlay.indexOf("destroy(): void")), /setOverlayOwnsPill\(false\)/);
 });
 
