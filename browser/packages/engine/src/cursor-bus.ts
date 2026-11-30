@@ -14,6 +14,23 @@ export const CURSOR_CAPTION_EVENT = "cursor-overlay-caption";
  */
 export const CURSOR_PILL_OWNER_EVENT = "cursor-overlay-pill-owner";
 
+/**
+ * The engine's hand-off ask, handed to the extension overlay instead of a second card on the page
+ * (detail: a `HandoffIslandRequest`, or `{ clear: true }` when the engine ends the hand-off). The
+ * ask script runs in this same isolated world and reads `overlayTakesHandoff` off the bus: the
+ * event name and flag are repeated there because that function is serialised on its own.
+ */
+export const CURSOR_HANDOFF_EVENT = "cursor-overlay-handoff";
+
+export interface HandoffIslandRequest {
+  tabId: number;
+  message?: string;
+  /** Names the confirm button after the commitment ("Pay $42.10") instead of "I'm done". */
+  confirm?: string;
+  point?: { x: number; y: number };
+  box?: { x: number; y: number; width: number; height: number };
+}
+
 export interface CursorBox {
   x: number;
   y: number;
@@ -49,6 +66,14 @@ export function setOverlayOwnsPill(owns: boolean): void {
   if (bus.overlayOwnsPill === owns) return;
   bus.overlayOwnsPill = owns;
   bus.dispatchEvent(new CustomEvent(CURSOR_PILL_OWNER_EVENT, { detail: { owns } }));
+}
+
+/**
+ * The overlay says it is mounted and will show the hand-off itself, morphing its own island into
+ * the ask. While false, the engine draws its standalone card (headless runs, frames without it).
+ */
+export function setOverlayTakesHandoff(on: boolean): void {
+  (cursorBus() as EventTarget & { overlayTakesHandoff?: boolean }).overlayTakesHandoff = on;
 }
 
 /**
