@@ -93,7 +93,8 @@ async function waitOutBlankCover(
 ): Promise<Point | undefined> {
   const cover = await onNode<string>(debuggee, id, coveringElement).catch(() => "");
   if (!blankCover(cover)) return undefined;
-  while (Date.now() + 150 < deadline) {
+  const until = Math.min(deadline, Date.now() + 2_500);
+  while (Date.now() + 150 < until) {
     await new Promise((resolve) => setTimeout(resolve, 150));
     const point = await onNode<Point & { hit: boolean }>(debuggee, id, hitPoint);
     if (point.hit) return { x: point.x, y: point.y, ...(point.activate ? { activate: true } : {}) };
