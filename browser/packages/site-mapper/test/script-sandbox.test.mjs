@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { installSitePack, runSiteTool, setSiteToolsEnabled } from "../dist/index.js";
+import { runSiteTool, setSiteToolsEnabled, writeSiteTools } from "../dist/index.js";
 import { runNodeScript } from "../dist/ability-node.js";
 
 const home = await mkdtemp(join(tmpdir(), "bue-sandbox-"));
@@ -34,16 +34,7 @@ async function importTool(code) {
     enabled: true,
     updatedAt: new Date().toISOString(),
   };
-  const tools = JSON.stringify({ version: 1, tools: [tool], pageTools: [] });
-  await installSitePack(
-    {
-      manifest: { format: "browserkit-site-pack", version: 1, site, files: ["tools.json"] },
-      files: new Map([["tools.json", tools]]),
-      skills: [],
-      boosts: [],
-    },
-    site,
-  );
+  await writeSiteTools(site, { version: 1, tools: [tool], pageTools: [] });
   await setSiteToolsEnabled(site, "all", undefined, true);
 }
 

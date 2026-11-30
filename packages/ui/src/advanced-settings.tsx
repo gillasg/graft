@@ -1,18 +1,10 @@
 import type { ReactElement } from "react";
 import { developerModeKey, useAgentFlag } from "./agent-tab-view.js";
-import { ImportPath } from "./management-sites.js";
-import type { ManagementSurfaceProps } from "./management-surface-props.js";
 import { SettingsGroup, SwitchRow, ValueRow } from "./settings-list.js";
 
-// Advanced: the one place for internals. Developer mode, site-pack import and the CLI.
+// Advanced: the one place for internals. Developer mode and the CLI.
 
-export function AdvancedSettings({
-  chatId,
-  onAction,
-}: {
-  chatId: string;
-  onAction: ManagementSurfaceProps["onAction"];
-}): ReactElement {
+export function AdvancedSettings(): ReactElement {
   const [developer, setDeveloper] = useAgentFlag(developerModeKey);
   return (
     <div className="settings-groups">
@@ -23,11 +15,6 @@ export function AdvancedSettings({
           checked={developer}
           onChange={setDeveloper}
         />
-      </SettingsGroup>
-      <SettingsGroup title="Site packs">
-        <li className="settings-row">
-          <ImportPath chatId={chatId} onAction={onAction} />
-        </li>
       </SettingsGroup>
       <SettingsGroup
         title="Command line"

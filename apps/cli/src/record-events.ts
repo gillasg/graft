@@ -13,7 +13,7 @@ export type Point = { x: number; y: number };
 export type Box = { x: number; y: number; width: number; height: number };
 
 /**
- * The one beat vocabulary (mirrored in templates/video/src/types.ts). The first ten are emitted by
+ * The one beat vocabulary. The first ten are emitted by
  * Graft itself while a recording is armed (the beat bus); the rest are director tags.
  */
 export const STORY_BEATS = [
@@ -42,11 +42,6 @@ export type Beat = StoryBeat | (typeof DIRECTOR_BEATS)[number];
 const BEAT_SET: ReadonlySet<string> = new Set<string>([...STORY_BEATS, ...DIRECTOR_BEATS]);
 export const isBeat = (value: unknown): value is Beat =>
   typeof value === "string" && BEAT_SET.has(value);
-
-export type SoundCueKind =
-  "start" | "needs-you" | "done" | "key" | "trigger" | "arrive" | "shutter";
-/** A sound the edit may score at clip time `t` (ms). Derived from real events only. */
-export type SoundCue = { t: number; kind: SoundCueKind };
 
 /** One thing Graft did. `page` is viewport CSS px; `window` is px in the captured window image. */
 export type VideoEvent = {
@@ -106,16 +101,6 @@ export const MAX_DUP_DROP = 0.005;
 export const dupDropShare = (clip: Pick<ClipMeta, "frames" | "dropped" | "dup">): number =>
   ((clip.dropped ?? 0) + (clip.dup ?? 0)) / Math.max(1, clip.frames);
 
-/** A beat the script named (`graft record mark`): `box` is page CSS px, `windowBox` clip px. */
-export type Mark = {
-  name: string;
-  t: number;
-  label?: string;
-  box?: Box;
-  windowBox?: Box;
-  cue?: Extract<SoundCueKind, "key" | "trigger" | "arrive" | "shutter">;
-};
-
 /** One chunk of a terminal cast. `t` is ms on the clip clock. `in` is the command. */
 export type TerminalEvent = { t: number; kind: "in" | "out" | "err"; text: string };
 
@@ -138,19 +123,6 @@ export type RecordingEvents = {
   events: VideoEvent[];
   /** A terminal session recorded beside the tab. The kit draws it as a pane. */
   terminal?: TerminalCast;
-  /** Beats named with `graft record mark` while recording, on the clip clock. */
-  marks?: Mark[];
-  /** Foley cues on the clip clock, derived from `events` (keys while typing, a trigger on Enter or click). */
-  soundCues?: SoundCue[];
-  /** The scanline join from an `align` step (see record-align.ts). */
-  align?: {
-    text: string;
-    via: "provenance" | "text" | "none";
-    aligned: boolean;
-    box?: Box;
-    jsonPath?: string;
-    line?: number;
-  };
   /** Set when the action list is incomplete (no trace was reachable at stop time). */
   note?: string;
 };
@@ -325,44 +297,6 @@ export function clipScale(
     logicalWidth: Math.round(size.width / dpr),
     logicalHeight: Math.round(size.height / dpr),
   };
-}
-
-const SOUND_CUE: Record<string, SoundCueKind> = {
-  start: "start",
-  needs: "needs-you",
-  "needs-you": "needs-you",
-  done: "done",
-};
-
-/**
- * Foley cues from real events. Real keystrokes (`key` beats) score one key each at their own time;
- * a fill with no key beats falls back to ~55 ms per character. Graft's own `sound` beats score the
- * sound it played. Nothing is scored that Graft did not do.
- */
-export function soundCuesFromEvents(events: VideoEvent[]): SoundCue[] {
-  const realKeys = events.some((e) => e.kind === "beat" && e.beat === "key");
-  return events.flatMap((e) => cuesOf(e, realKeys)).sort((a, b) => a.t - b.t);
-}
-
-function beatCue(e: VideoEvent): SoundCue | undefined {
-  if (e.beat === "key") return { t: e.t, kind: "key" };
-  if (e.beat === "send") return { t: e.t, kind: "trigger" };
-  const sound = e.beat === "sound" && e.cue ? SOUND_CUE[e.cue] : undefined;
-  return sound ? { t: e.t, kind: sound } : undefined;
-}
-
-function cuesOf(e: VideoEvent, realKeys: boolean): SoundCue[] {
-  if (e.kind === "beat") {
-    const cue = beatCue(e);
-    return cue ? [cue] : [];
-  }
-  if (e.kind === "type" && e.text && !realKeys) {
-    const n = Math.min(e.text.length, 80);
-    return Array.from({ length: n }, (_, i) => ({ t: e.t + i * 55, kind: "key" as const }));
-  }
-  if (e.kind === "click" || (e.kind === "press" && /enter/i.test(e.text ?? "")))
-    return [{ t: e.t, kind: "trigger" }];
-  return [];
 }
 
 /**

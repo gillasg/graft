@@ -151,11 +151,10 @@ test("every help topic the agent text names exists, and guidance lists them all"
   assert.deepEqual([...listed].sort(), [...topics].sort(), "guidance.md's help() topic list");
 });
 
-test("help('video') is present and teaches the recording, kit and honesty rule", async () => {
+test("help('video') is present and teaches raw recording and its event log", async () => {
   const { HELP_TOPICS } = await import("../dist/code-api-help.js");
   assert.ok(HELP_TOPICS.video, "the video topic exists");
   assert.match(HELP_TOPICS.video, /events\.json/);
-  assert.match(HELP_TOPICS.video, /Remotion/);
-  assert.match(HELP_TOPICS.video, /never show Graft doing anything it did not do/);
+  assert.match(HELP_TOPICS.video, /record stop/);
   assert.match(HELP_TOPICS.video, /record terminal/);
 });

@@ -284,14 +284,6 @@ async function migrateNotes(
     await writeSiteNotes(host, notes.join("\n"), { append: true }).catch(() => undefined);
 }
 
-/** An old site pack imports through the same converter (pack files are already installed). */
-export async function importPackAbilities(
-  site: string,
-  skills: MigrationSkill[] = [],
-): Promise<SiteMigrationReport> {
-  return migrateSiteAbilities(site, { force: true, sourceKind: "pack", skills });
-}
-
 export function abilityFromRecipe(
   site: string,
   recipe: SiteRecipe,

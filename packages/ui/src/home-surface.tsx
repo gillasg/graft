@@ -338,13 +338,12 @@ function SettingsPage({ props }: { props: NewTabHomeProps }): ReactElement {
   );
 }
 
-/** Advanced: Developer mode, site-pack import, CLI hints, MCPs and Pi extensions. */
+/** Advanced: Developer mode, CLI hints, MCPs and Pi extensions. */
 function AdvancedPage({ props }: { props: NewTabHomeProps }): ReactElement {
-  const chatId = props.managementSelectedChatId || props.managementSnapshot?.chats[0]?.chatId || "";
   return (
     <>
       <SectionPage title="Advanced">
-        <AdvancedSettings chatId={chatId} onAction={props.onManagementAction} />
+        <AdvancedSettings />
       </SectionPage>
       <Management props={props} section="capabilities" subsection />
       <Management props={props} section="resources" subsection />

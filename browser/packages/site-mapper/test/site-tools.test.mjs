@@ -5,7 +5,6 @@ import { join, sep } from "node:path";
 import { resolve } from "node:path";
 import test from "node:test";
 import {
-  installSitePack,
   listSiteTools,
   readPageTool,
   readSiteTools,
@@ -102,30 +101,6 @@ test("a bad file is ignored instead of breaking the site", async () => {
   const { writeFile } = await import("node:fs/promises");
   await writeFile(join(dir, "tools.json"), "{not json");
   assert.deepEqual(await readSiteTools(site), { version: 1, tools: [], pageTools: [] });
-});
-
-test("imported tools stay disabled until the user enables them", async () => {
-  const pack = {
-    manifest: {
-      format: "browserkit-site-pack",
-      version: 1,
-      site,
-      exportedAt: new Date().toISOString(),
-      files: ["tools.json"],
-      skills: [],
-      boosts: [],
-    },
-    files: new Map([["tools.json", JSON.stringify(toolFile(true))]]),
-    skills: [],
-    boosts: [],
-  };
-  const imported = await installSitePack(pack, site);
-  assert.ok(imported.written.includes("tools.json"));
-  const file = await readSiteTools(site);
-  assert.equal(file.tools[0].enabled, false);
-  assert.equal(file.pageTools[0].enabled, false);
-  await assert.rejects(() => runSiteTool(site, "sum", { a: 1 }), /SITE_TOOL_DISABLED/);
-  await assert.rejects(() => readPageTool(site, "title"), /SITE_TOOL_DISABLED/);
 });
 
 test("the registry stays under the configured home", () => {

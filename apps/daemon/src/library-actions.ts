@@ -14,12 +14,9 @@ import {
   RecordingSession,
   saveRecording,
   exportRecipes,
-  exportSitePack,
   importRecipes,
-  installSitePack,
   listAbilityVersions,
   readRecipe,
-  readSitePack,
   restoreAbility as restoreSavedAbility,
   runAbility,
   runRecipe,
@@ -50,7 +47,7 @@ import {
 } from "./management-library.js";
 
 // What the Automations and Sites pages can do: run and cancel workflows, import and export
-// workflows, site packs and recipes, run a site operation or recipe, and clear or switch the
+// workflows and recipes, run a site operation or recipe, and clear or switch the
 // stored session for a site. Every browser action runs through the daemon's code cell runner.
 
 export const LIBRARY_ACTIONS = [
@@ -61,8 +58,6 @@ export const LIBRARY_ACTIONS = [
   "run_site_operation",
   "run_site_recipe",
   "run_site_ability",
-  "export_site",
-  "import_site",
   "export_recipes",
   "import_recipes",
   "clear_site_session",
@@ -142,8 +137,6 @@ export class LibraryActions {
     ["run_site_operation", (input) => this.runSiteOperation(input)],
     ["run_site_recipe", (input) => this.runSiteRecipe(input)],
     ["run_site_ability", (input) => this.runSiteAbility(input)],
-    ["export_site", (input) => this.exportSite(input)],
-    ["import_site", (input) => this.importSite(input)],
     ["export_recipes", (input) => this.exportRecipes(input)],
     ["import_recipes", (input) => this.importRecipes(input)],
     ["clear_site_session", (input) => this.clearSession(required(input, "site"), false)],
@@ -298,27 +291,6 @@ export class LibraryActions {
     const healed = answer.healed ? ` · fixed itself (v${answer.healed.toVersion})` : "";
     const timing = answer.receipt ? ` (${answer.receipt})` : ` via ${answer.via}`;
     noteAction(true, `${site}/${name}: ${preview(answer.result)}${timing}${healed}`);
-  }
-
-  private async exportSite(input: Record<string, unknown>): Promise<void> {
-    const site = required(input, "site");
-    const path = this.exportPath(`${site}.zip`, input.path);
-    await mkdir(dirname(path), { recursive: true });
-    // The user's own export never dead-ends: findings are reported, not blocking.
-    const result = await exportSitePack({ site, out: path, publish: "warn" });
-    const flagged = result.findings.length;
-    const note =
-      flagged > 0
-        ? ` (${flagged} review note(s): see \`graft abilities publish ${site} <name>\`)`
-        : "";
-    noteAction(true, `Exported ${site} to ${path}${note}`);
-  }
-
-  private async importSite(input: Record<string, unknown>): Promise<void> {
-    const path = this.importPath(required(input, "path"));
-    const pack = await readSitePack(path);
-    const installed = await installSitePack(pack);
-    noteAction(true, `Imported ${installed.site} (${installed.written.length} file(s))`);
   }
 
   private async exportRecipes(input: Record<string, unknown>): Promise<void> {

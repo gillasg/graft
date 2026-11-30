@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { assertSiteAllowed } from "./web-gate.js";
-import { importSitePacks, sitePackPaths } from "./site-pack-import.js";
 import { classifyError, describeError, isErrorCode, type ErrorCode } from "@browserkit/protocol";
 import { resolve } from "node:path";
 import { checkSites, crawl, findList, mapSite, scrape, search, type Format } from "browser-crawl";
@@ -573,8 +572,6 @@ async function runSiteMapper(
 }
 
 async function learnCaptures(input: SiteMapperToolInput, workspace?: string): Promise<unknown> {
-  const packs = workspace ? await sitePackPaths(input.files ?? [], workspace) : [];
-  if (packs.length) return importSitePacks(packs);
   const site = normalizeSite(input);
   if (!workspace) throw new Error("This tool needs a workspace for capture files");
   if (!input.files?.length)

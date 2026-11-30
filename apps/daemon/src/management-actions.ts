@@ -14,8 +14,6 @@ export type ManagementActionName =
   | "run_site_operation"
   | "run_site_recipe"
   | "run_site_ability"
-  | "export_site"
-  | "import_site"
   | "export_recipes"
   | "import_recipes"
   | "clear_site_session"
