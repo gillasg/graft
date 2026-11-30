@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { classifySiteFailure } from "./drift-guard.js";
 import { detectChallenge, pageSnapshot } from "./challenge.js";
 import { isRateLimited } from "./runtime/limits.js";
 import { breakingChanges, responseChanges } from "./diff.js";
@@ -23,7 +24,7 @@ import { rebuild, saveRecording } from "./workflow.js";
 export interface HealthResult {
   id: string;
   /** `challenged` is a bot wall, not a change: there is nothing to repair, the site refused the caller. */
-  status: "ok" | "drift" | "broken" | "signed-out" | "challenged" | "skipped";
+  status: "ok" | "drift" | "broken" | "signed-out" | "challenged" | "site_unavailable" | "skipped";
   httpStatus?: number;
   changes?: string[];
   error?: string;
@@ -68,6 +69,21 @@ function compare(
   };
 }
 
+/** An outage or throttle page is the site being down, never a broken tool: no repair runs. */
+function unavailable(
+  id: string,
+  status: number,
+  response: { text?: string; headers?: Record<string, string> },
+): HealthResult | undefined {
+  const verdict = classifySiteFailure({
+    httpStatus: status,
+    ...(response.text !== undefined ? { body: response.text } : {}),
+    ...(response.headers ? { headers: response.headers } : {}),
+  });
+  if (verdict.kind !== "site_unavailable" || status < 400) return undefined;
+  return { id, status: "site_unavailable", httpStatus: status, error: verdict.reason };
+}
+
 async function probe(client: SiteClient, operation: Operation): Promise<HealthResult> {
   try {
     const response = await client.request(operation.id, sampleParams(operation));
@@ -90,6 +106,8 @@ async function probe(client: SiteClient, operation: Operation): Promise<HealthRe
         httpStatus: status,
         error: "rate limited; not a site change",
       };
+    const outage = unavailable(operation.id, status, response);
+    if (outage) return outage;
     if (status === 401 || status === 403)
       return { id: operation.id, status: "signed-out", httpStatus: status };
     if (status >= 400 || status === 0)
@@ -125,16 +143,16 @@ export async function checkHealth(site: string, options: CheckOptions = {}): Pro
   const report: HealthReport = { site: client.site, checkedAt: new Date().toISOString(), results };
   await writeFile(join(siteDir(client.site), "health.json"), JSON.stringify(report, null, 2));
   const counts = Object.fromEntries(
-    ["ok", "drift", "broken", "signed-out", "challenged", "skipped"].map((status) => [
-      status,
-      results.filter((r) => r.status === status).length,
-    ]),
+    ["ok", "drift", "broken", "signed-out", "challenged", "site_unavailable", "skipped"].map(
+      (status) => [status, results.filter((r) => r.status === status).length],
+    ),
   );
   await appendEvent(client.site, {
     type: "health",
     counts,
     failing: results.filter((r) => r.status === "drift" || r.status === "broken").map((r) => r.id),
     challenged: results.filter((r) => r.status === "challenged").map((r) => r.id),
+    unavailable: results.filter((r) => r.status === "site_unavailable").map((r) => r.id),
   });
   return report;
 }
