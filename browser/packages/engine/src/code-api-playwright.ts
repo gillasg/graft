@@ -165,8 +165,15 @@ function __resolveInPage(spec, within) {
   // required star is punctuation, so either spelling matches (PCPartPicker).
   var bare = (value) => String(value).replace(/[\\s:*]+$/, '');
   var labelMatch = (value) => match(value) || (!pattern && (spec.exact ? bare(value) === bare(spec.value) : bare(value).toLowerCase().includes(bare(spec.value).toLowerCase())));
+  // Playwright's :visible is not CSS: the browser throws a SyntaxError on it (Zomato:
+  // 'input[type="text"]:visible'). It is taken out and applied as a filter instead.
+  var visibleCss = (source) => {
+    if (!/:visible\\b/.test(source)) return all(source);
+    var plain = source.replace(/(^|[\\s>+~,(]):visible\\b/g, '$1*').replace(/:visible\\b/g, '');
+    return all(plain).filter((el) => { var box = el.getBoundingClientRect(); var style = getComputedStyle(el); return box.width > 0 && box.height > 0 && style.visibility !== 'hidden'; });
+  };
   var found;
-  if (spec.by === 'css') found = all(spec.value);
+  if (spec.by === 'css') found = visibleCss(String(spec.value));
   else if (spec.by === 'xpath') found = xpath(spec.value);
   else if (spec.by === 'text') found = all('body *').filter((el) => match(text(el)) && ![...el.children].some((child) => match(text(child))));
   else if (spec.by === 'label') found = all('input,textarea,select,[contenteditable],[role=combobox],[role=textbox],[role=searchbox],[role=listbox],[role=spinbutton],[role=slider],[role=checkbox],[role=radio],[role=switch],[label]')

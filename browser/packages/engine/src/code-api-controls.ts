@@ -646,13 +646,15 @@ var __CONSENT_FRAMES = /consent|cmp|sourcepoint|privacy-mgmt|cookie|trustarc|did
 // page after a fixed nap is a race: on a slow runner the click has landed but the banner is still
 // in the DOM, so the same control is mistaken for one that "did not close it". Wait for the tagged
 // control to actually leave the DOM instead, bounded so a genuinely dead click still settles.
+// Named, and read with page.peek, so the vault-fill lock knows it as Graft's own read (it says
+// only whether the tagged control is still there).
+function __overlayPresent(t) {
+  return !!document.querySelector('[data-v-a41c7e20="' + t + '"]');
+}
 async function __overlayCleared(evaluate, token, timeoutMs = 3000) {
   var deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    var present = await evaluate(
-      (t) => !!document.querySelector('[data-v-a41c7e20="' + t + '"]'),
-      token,
-    ).catch(() => false);
+    var present = await evaluate(__overlayPresent, token).catch(() => false);
     if (!present) return true;
     await __sleep(100);
   }
@@ -660,11 +662,13 @@ async function __overlayCleared(evaluate, token, timeoutMs = 3000) {
 }
 async function __overlayRound(target, accept) {
   var token = 'o' + (++__tagSeq), page = browser.page(target);
-  var hit = await page.inspect(__pageOverlay, {token, accept});
+  // peek, not inspect: the same read in Graft's own world, which the vault-fill lock trusts, so
+  // bu.clear() still closes a banner while a vault password sits in a sign-up field (Chess.com).
+  var hit = await page.peek(__pageOverlay, {token, accept});
   if (hit) return hit.blocked ? hit : {
     ...hit,
     act: () => page.locator('[data-v-a41c7e20="' + token + '"]').click(),
-    cleared: () => __overlayCleared((fn, arg) => page.inspect(fn, arg), token),
+    cleared: () => __overlayCleared((fn, arg) => page.peek(fn, arg), token),
   };
   // Consent tools that live in their own iframe.
   for (var frame of await __otherFrames(target, __CONSENT_FRAMES)) {

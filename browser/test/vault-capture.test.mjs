@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   vaultSubmissionSucceeded,
   vaultVerifySucceeded,
+  verifiedAfterLink,
 } from "../packages/engine/dist/native-browser-vault.js";
 
 // A fixture signup form: success is the page's own evidence, never a toast. The password field
@@ -100,4 +101,13 @@ test("a bot check or an unverified email holds a new login back until it is done
   assert.equal(vaultVerifySucceeded({ ...wall, pending: false, challenge: true }), false);
   assert.equal(vaultVerifySucceeded({ ...wall, pending: false, refused: true }), false);
   assert.equal(vaultVerifySucceeded(undefined), false);
+});
+
+test("an opened verify link that lands on an error page still finishes the sign-up", () => {
+  // Backloggd: the confirm link redirected to an HTTP 406 page Chrome shows as its error page.
+  assert.equal(verifiedAfterLink(undefined), true);
+  const wall = { ...form("https://backloggd.com/register/confirm-email/", false), pending: true };
+  assert.equal(verifiedAfterLink(wall), false, "still on the wall");
+  assert.equal(verifiedAfterLink({ ...wall, pending: false, refused: true }), false);
+  assert.equal(verifiedAfterLink(form("https://backloggd.com/login/", true)), true);
 });

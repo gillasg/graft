@@ -35,6 +35,8 @@ export interface VaultForm {
   challenge?: boolean;
   /** A sign-up waits on an emailed code or link: saved once that step goes through. */
   pending?: boolean;
+  /** Still loading, or a blank page mid-way through a redirect chain: not the final answer. */
+  loading?: boolean;
 }
 
 export interface VaultCandidate extends VaultForm {
@@ -132,12 +134,13 @@ const PROBE = `(() => {
       /\\b(otp|code|pin|token|verif)/i.test([el.name, el.id, el.placeholder, el.getAttribute("aria-label")].join(" ")));
     if (code) return true;
     const WALL = /(check your (e-?mail|inbox)|confirm your e-?mail|verify your e-?mail|activate your account|(we.?ve|we have) sent (you )?an? (confirmation|verification|activation)|sent an? (confirmation|verification|activation) (e-?mail|link|code)|to finish creating your)/i;
+    if (WALL.test(document.title) || /verification (is )?pending|verify (your )?account/i.test(document.title)) return true;
     return [...document.querySelectorAll("p, span, div, h1, h2, h3, h4, li")].some((el) => leaf(el) && shown(el) && ownText(el).length <= 300 && WALL.test(ownText(el)));
   };
   const refused =
     [...document.querySelectorAll("[role=alert], [aria-live], [data-error], [class*=error i], [id*=error i], [class*=invalid i]")].some((el) => says(el, 300)) ||
     [...document.querySelectorAll("p, span, div, h1, h2, h3, h4, li")].some((el) => leaf(el) && says(el, 200));
-  if (!password) return {url: location.href, site, hasPassword: false, password: "", username: "", signup: false, refused, signupStep: signupStep(), challenge: challenge(), pending: pending()};
+  if (!password) return {url: location.href, site, hasPassword: false, password: "", username: "", signup: false, refused, signupStep: signupStep(), challenge: challenge(), pending: pending(), loading: document.readyState !== "complete" || !((document.body && document.body.innerText) || "").trim()};
   const form = password.form || password.closest("form");
   const inputs = [...(form || document).querySelectorAll("input")];
   // A sign-up with its own username field (npm: "Username" beside "Email address") signs in with
@@ -342,23 +345,61 @@ export async function captureTypedPassword(tabId: number): Promise<void> {
 }
 
 const SUBMIT_SETTLE_MS = 3000;
+// A sign-up's submit often runs a slow redirect chain (Cloudflare's dashboard, Backloggd's
+// confirm page, Discogs' login → accounts hop): read the page it lands on, not a page mid-way.
+const SIGNUP_SETTLE_MS = 10_000;
+const CONFIRM_MS = 2000;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Not the page's final answer yet: between documents, still loading, or still on the form. */
+function stillSettling(form: VaultForm | undefined): boolean {
+  return (
+    form === undefined || form.hasPassword || Boolean(form.signupStep) || Boolean(form.loading)
+  );
+}
+
+/**
+ * A sign-up's landing page, watched a moment longer: a "check your email" wall drawn late holds
+ * the save. Undefined when the page went back to settling (it navigated again).
+ */
+async function confirmLanding(
+  probe: () => Promise<VaultForm | undefined>,
+  until: number,
+): Promise<VaultForm | undefined> {
+  let last: VaultForm | undefined;
+  while (Date.now() < until) {
+    await sleep(250);
+    last = await probe();
+    if (!last || stillSettling(last)) return undefined;
+    if (last.pending || last.challenge) return last;
+  }
+  return last;
+}
 
 /**
  * The password form after a submit. Sites take a couple of seconds to move on, and reading it at
- * once took a slow success for a refusal, so the login was never saved.
+ * once took a slow success for a refusal, so the login was never saved. A sign-up reads the
+ * landing page twice, so a "check your email" wall drawn a moment later still holds the save.
  */
-async function formAfterSubmit(tabId: number): Promise<VaultForm | undefined> {
-  const deadline = Date.now() + SUBMIT_SETTLE_MS;
-  let form = await probeVaultForm(tabId).catch(() => undefined);
-  // undefined: the page is between documents (it navigated), so keep looking.
-  // A sign-up step left showing may still be on its way to the next page: wait it out too.
-  while ((form === undefined || form.hasPassword || form.signupStep) && Date.now() < deadline) {
+async function formAfterSubmit(tabId: number, signup = false): Promise<VaultForm | undefined> {
+  const deadline = Date.now() + (signup ? SIGNUP_SETTLE_MS : SUBMIT_SETTLE_MS);
+  const probe = () => probeVaultForm(tabId).catch(() => undefined);
+  let form = await probe();
+  for (;;) {
     // A refusal named beside the form is final: no need to wait out a slow site's silence.
     if (form?.hasPassword && form.refused) return form;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    form = await probeVaultForm(tabId).catch(() => undefined);
+    if (Date.now() >= deadline) return form;
+    if (!stillSettling(form)) {
+      if (!signup || form?.pending || form?.challenge) return form;
+      const confirmed = await confirmLanding(probe, Math.min(deadline, Date.now() + CONFIRM_MS));
+      if (confirmed) return confirmed;
+      form = await probe();
+      continue;
+    }
+    await sleep(250);
+    form = await probe();
   }
-  return form;
 }
 
 export function vaultSubmissionSucceeded(
@@ -380,6 +421,14 @@ export function vaultSubmissionSucceeded(
 export function vaultVerifySucceeded(after: VaultForm | undefined): boolean {
   if (!after || after.refused || after.challenge) return false;
   return !after.pending || after.hasPassword;
+}
+
+/**
+ * After the link opened: an unreadable landing page (Chrome's error page for a site's broken
+ * redirect, as on Backloggd's HTTP 406) is not a refusal: the site took the link already.
+ */
+export function verifiedAfterLink(after: VaultForm | undefined): boolean {
+  return after === undefined || vaultVerifySucceeded(after);
 }
 
 /**
@@ -445,7 +494,7 @@ export async function finishVaultCapture(
   const candidate = vaultCandidate(tabId);
   if (!candidate) return undefined;
   engineDebug("vault", "capture-start", { tab: tabId, source: candidate.source });
-  const after = await formAfterSubmit(tabId);
+  const after = await formAfterSubmit(tabId, candidate.signup);
   engineDebug("vault", "form-after-submit", {
     tab: tabId,
     hasPassword: after?.hasPassword,
@@ -477,15 +526,17 @@ export async function finishVerifiedSignup(
 ): Promise<VaultOutcome | undefined> {
   await candidates.ready;
   const candidate = vaultCandidate(tabId);
-  if (!candidate?.awaitingVerify) return undefined;
+  // A sign-up whose submit was read before the site moved on was never marked as waiting on its
+  // email; the link or code going through for it is the same proof the account exists.
+  if (!candidate?.awaitingVerify && !candidate?.signup) return undefined;
   const deadline = Date.now() + SUBMIT_SETTLE_MS * 2;
   let after = await probeVaultForm(tabId).catch(() => undefined);
   while (!vaultVerifySucceeded(after) && !after?.refused && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await sleep(250);
     after = await probeVaultForm(tabId).catch(() => undefined);
   }
   engineDebug("vault", "verify-after", { tab: tabId, pending: after?.pending });
-  if (!vaultVerifySucceeded(after)) return "pending";
+  if (!verifiedAfterLink(after)) return "pending";
   return commitCandidate(tabId, candidate, ask);
 }
 

@@ -71,8 +71,35 @@ export async function actionablePoint(
     const wait = deadline !== undefined ? Math.min(50, Math.max(0, deadline - Date.now())) : 50;
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
   }
+  const cleared = await waitOutBlankCover(debuggee, id, deadline);
+  if (cleared) return cleared;
   const cover = await onNode<string>(debuggee, id, coveringElement).catch(() => "");
   throw cover ? new BrowserActionError("TARGET_BLOCKED", cover) : new Error("TARGET_BLOCKED");
+}
+
+/** A cover with no name: a backdrop or loading screen that a page drops a moment later. */
+export function blankCover(cover: string): boolean {
+  return cover.startsWith("covered by an unnamed");
+}
+
+/**
+ * A nameless layer over the target (a fading backdrop, a loading screen) usually goes on its own:
+ * keep checking until the step's deadline instead of failing after half a second.
+ */
+async function waitOutBlankCover(
+  debuggee: chrome.debugger.Debuggee,
+  id: number,
+  deadline = Date.now() + DEFAULT_STEP_MS,
+): Promise<Point | undefined> {
+  const cover = await onNode<string>(debuggee, id, coveringElement).catch(() => "");
+  if (!blankCover(cover)) return undefined;
+  const until = Math.min(deadline, Date.now() + 2_500);
+  while (Date.now() + 150 < until) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const point = await onNode<Point & { hit: boolean }>(debuggee, id, hitPoint);
+    if (point.hit) return { x: point.x, y: point.y, ...(point.activate ? { activate: true } : {}) };
+  }
+  return undefined;
 }
 /** "Can't reach the field: covered by dialog "Cookies". Close it first, or pass {force: true}." */
 export function coveredFieldMessage(cover: string): string {

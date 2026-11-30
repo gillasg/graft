@@ -79,10 +79,11 @@ function tooLongCell(
   envelope: () => object,
   timeoutMs: number,
   sleepMs: number,
+  runBudget: boolean,
 ): ReturnType<typeof offlineCell> {
   return {
     content: browserContent(
-      JSON.stringify({ ...envelope(), error: cellSleepRefusal(timeoutMs, sleepMs) }),
+      JSON.stringify({ ...envelope(), error: cellSleepRefusal(timeoutMs, sleepMs, runBudget) }),
     ),
     isError: true,
     details: undefined,
@@ -98,11 +99,17 @@ function openCell(
   | { ok: true; timeoutMs: number; warn?: string; run: BrowserToolRunner }
   | { ok: false; result: ReturnType<typeof offlineCell> } {
   if (!run) return { ok: false, result: offlineCell(envelope) };
-  const bounded = clampTimeoutMs(cellTimeoutMs(chatId, CELL_TIMEOUT_MS));
+  const left = cellTimeoutMs(chatId, CELL_TIMEOUT_MS);
+  const bounded = clampTimeoutMs(left);
   if (bounded.timeoutMs <= 0) return { ok: false, result: spentBudget(envelope) };
   const sleepMs = cellSleepMs(code);
   if (sleepsPastDeadline(sleepMs, bounded.timeoutMs))
-    return { ok: false, result: tooLongCell(envelope, bounded.timeoutMs, sleepMs) };
+    return {
+      ok: false,
+      // A short deadline from the run's own budget (raised to the 1 s minimum on Quora and
+      // Discogs) is not the cell's fault: the refusal says to answer, not to split the cell.
+      result: tooLongCell(envelope, bounded.timeoutMs, sleepMs, left < CELL_TIMEOUT_MS),
+    };
   return {
     ok: true,
     timeoutMs: bounded.timeoutMs,

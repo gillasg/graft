@@ -17,6 +17,7 @@ const PAGE = `<!doctype html><body>
 <sl-like id="one" label="Select one"></sl-like>
 <sl-like id="two" label="Pick two"></sl-like>
 <day-grid></day-grid>
+<input type="text" id="shown-a"><input type="text" style="display:none"><input type="text" id="shown-b">
 <script>
 customElements.define('sl-like', class extends HTMLElement { connectedCallback() {
   this.style.display = 'contents';
@@ -113,6 +114,13 @@ test(
       assert.equal(
         await evaluate("return __resolveInPage({by: 'css', value: 'sl-like'}).length;"),
         2,
+      );
+      // Batch 4 (Zomato): Playwright's :visible threw a SyntaxError; it now filters.
+      assert.deepEqual(
+        await evaluate(
+          "return __resolveInPage({by: 'css', value: 'input[type=\"text\"]:visible'}).map((el) => el.id);",
+        ),
+        ["shown-a", "shown-b"],
       );
       // first() on a display: contents host picks the box its shadow root draws.
       const box = await evaluate(
