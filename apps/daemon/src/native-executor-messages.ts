@@ -128,6 +128,19 @@ export function fullInventoryAction(
   return applied === "duplicate" ? "duplicate" : "apply";
 }
 
+/**
+ * Whether a full inventory (re)binds the executor. A newer snapshot from the socket already bound
+ * is an in-place resync: rebinding it would re-run startup tidying and stack close handlers.
+ */
+export function shouldConnect(
+  action: "duplicate" | "apply",
+  current: unknown,
+  socket: unknown,
+): boolean {
+  if (!current) return true;
+  return action === "apply" && current !== socket;
+}
+
 function applyFullInventory(
   socket: WebSocket,
   inventory: ReturnType<typeof BrowserInventoryFullSchema.parse>,
@@ -147,7 +160,7 @@ function applyFullInventory(
     // A duplicate from this socket is the browser we already have. A duplicate from an older
     // socket must not replace the live one. A newer snapshot always connects.
     const current = browserControl.executorSocket(executor.clientInstanceId);
-    if (action === "apply" || !current)
+    if (shouldConnect(action, current, socket))
       browserControl.connectExecutor(
         executor.clientInstanceId,
         socket,

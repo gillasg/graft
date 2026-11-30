@@ -29,6 +29,9 @@ test("a fixture model that burns the budget in a cell still answers", async () =
     abort() {
       aborted.push(1);
     },
+    getActiveToolNames() {
+      return [...tools];
+    },
     setActiveToolsByName(names) {
       tools.splice(0, tools.length, ...names);
     },
@@ -61,7 +64,8 @@ test("a fixture model that burns the budget in a cell still answers", async () =
 
   now = 1_000_000 + 570_000;
   listener({ type: "tool_execution_end" });
-  assert.deepEqual(tools, []);
+  // browser_code stays listed so a late call reads "budget spent", never "Tool not found".
+  assert.deepEqual(tools, ["browser_code"]);
   assert.equal(steered.length, 0);
   assert.equal(aborted.length, 0);
   assert.equal(modelRequestTimeoutMs(chatId), 30_000);
@@ -75,8 +79,9 @@ test("a fixture model that burns the budget in a cell still answers", async () =
   assert.equal(ran, false);
   assert.match(JSON.stringify(refused.content), /time budget is spent/);
 
-  const answer =
-    tools.length === 0 ? "Delivered: partial checkpoint is in the workspace." : undefined;
+  const answer = tools.every((name) => name === "browser_code")
+    ? "Delivered: partial checkpoint is in the workspace."
+    : undefined;
   assert.equal(answer, "Delivered: partial checkpoint is in the workspace.");
   listener({ type: "agent_end" });
 });

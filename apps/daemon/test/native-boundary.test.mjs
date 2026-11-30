@@ -11,7 +11,7 @@ import {
 } from "@graft/protocol";
 import { BrowserInventoryRegistry } from "../dist/browser-inventory-registry.js";
 import { GrantAuthority } from "../dist/grant-authority.js";
-import { fullInventoryAction } from "../dist/native-executor-messages.js";
+import { fullInventoryAction, shouldConnect } from "../dist/native-executor-messages.js";
 import { authorizeNativeUiScope } from "../dist/native-ui-authz.js";
 
 const origin = "chrome-extension://npcdopokfkpfmepknhoecppgdgmkmihh";
@@ -310,3 +310,13 @@ function tabUpsert(sequence, tab) {
     delta: { kind: "tab.upsert", tab },
   });
 }
+
+test("an in-place inventory resync on the bound socket does not rebind the executor", () => {
+  const bound = {};
+  const other = {};
+  assert.equal(shouldConnect("apply", undefined, bound), true);
+  assert.equal(shouldConnect("duplicate", undefined, bound), true);
+  assert.equal(shouldConnect("apply", bound, bound), false);
+  assert.equal(shouldConnect("apply", other, bound), true);
+  assert.equal(shouldConnect("duplicate", other, bound), false);
+});

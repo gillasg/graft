@@ -37,8 +37,8 @@ export function toInventoryTab(
     },
     windowId: tab.windowId,
     index: tab.index,
-    url: tab.url ?? "",
-    title: tab.title ?? "",
+    url: clampText(tab.url ?? "", MAX_URL),
+    title: clampText(tab.title ?? "", MAX_TITLE),
     status: tab.discarded ? "discarded" : tab.status === "complete" ? "complete" : "loading",
     active: tab.active,
     pinned: tab.pinned,
@@ -49,6 +49,18 @@ export function toInventoryTab(
     // A pending hand-off rides the inventory, so the daemon's status can say "Waiting on you".
     ...handoffField(tab.id),
   });
+}
+
+/** The protocol's limits. A Google sign-in popup's URL can run past them. */
+const MAX_URL = 8192;
+const MAX_TITLE = 1024;
+
+/**
+ * Cut text to the protocol's limit. One over-long popup URL used to fail the tab's schema check,
+ * which failed the inventory chain and closed the executor socket on every update of that tab.
+ */
+export function clampText(value: string, max: number): string {
+  return value.length <= max ? value : value.slice(0, max);
 }
 
 function handoffField(tabId: number | undefined): {
@@ -100,11 +112,7 @@ export async function synchronizeBrowserInventory(
   identity: BrowserIdentity,
 ): Promise<void> {
   installListeners();
-  const stored = await chrome.storage.session.get(GENERATION_KEY);
-  const previous = stored[GENERATION_KEY];
-  const generation =
-    (Number.isSafeInteger(previous) && Number(previous) >= 0 ? Number(previous) : 0) + 1;
-  await chrome.storage.session.set({ [GENERATION_KEY]: generation });
+  const generation = await nextGeneration();
   const session: InventorySession = {
     ...identity,
     socket,
@@ -246,18 +254,53 @@ function queueUpsert(session: InventorySession, tabId: number, navigated: boolea
     return Promise.resolve();
   }
   session.pending.set(tabId, entry);
-  entry.done = session.chain = session.chain
-    .then(change)
-    .catch(() => session.socket.close(4001, "Inventory sync required"));
+  entry.done = session.chain = session.chain.then(change).catch(() => recover(session));
   return entry.done;
 }
 
 function enqueue(session: InventorySession, change: Change): void {
   if (session.initializing) session.queued.push(change);
-  else
-    session.chain = session.chain
-      .then(change)
-      .catch(() => session.socket.close(4001, "Inventory sync required"));
+  else session.chain = session.chain.then(change).catch(() => recover(session));
+}
+
+/**
+ * A change the daemon did not take (a popup window closing mid-read, a late acknowledgement) is
+ * repaired with a fresh full snapshot on the same socket. Closing the socket instead dropped the
+ * executor under a running browser cell; it is now the last resort, when the snapshot also fails.
+ */
+async function recover(session: InventorySession): Promise<void> {
+  if (active !== session || session.socket.readyState !== WebSocket.OPEN) return;
+  try {
+    await resyncInPlace(session);
+  } catch {
+    if (active === session) session.socket.close(4001, "Inventory sync required");
+  }
+}
+
+async function resyncInPlace(session: InventorySession): Promise<void> {
+  session.generation = await nextGeneration();
+  session.sequence = 0;
+  session.pending.clear();
+  const inventory = await buildFullInventory(session);
+  session.windows = new Map(inventory.windows.map((window) => [window.windowId, window]));
+  session.tabs = new Map(inventory.tabs.map((tab) => [tab.target.tabId, tab]));
+  await sendAndWait(
+    session.socket,
+    inventory,
+    (reply) =>
+      reply.kind === "browser.inventory.applied" &&
+      reply.generation === session.generation &&
+      reply.lastSequence === 0,
+  );
+}
+
+async function nextGeneration(): Promise<number> {
+  const stored = await chrome.storage.session.get(GENERATION_KEY);
+  const previous = stored[GENERATION_KEY];
+  const generation =
+    (Number.isSafeInteger(previous) && Number(previous) >= 0 ? Number(previous) : 0) + 1;
+  await chrome.storage.session.set({ [GENERATION_KEY]: generation });
+  return generation;
 }
 
 async function buildFullInventory(session: InventorySession) {
@@ -311,6 +354,9 @@ async function upsertTab(
   if (shouldAdvanceDocumentEpoch(navigated, previous, tab, merged)) state.documentEpoch += 1;
   if (JSON.stringify(map[String(tabId)]) !== before) await writeTabMap(map);
   await upsertWindow(tab.windowId);
+  // The window closed between the two reads (a sign-in popup finishing): the daemon would refuse a
+  // tab in an unknown window. Its window.remove follows and drops the tab.
+  if (!session.windows.has(tab.windowId)) return;
   const next = toInventoryTab(tab, session, state);
   // The daemon already has this exact tab: no delta, no round trip.
   if (previous && JSON.stringify(previous) === JSON.stringify(next)) return;

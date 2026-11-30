@@ -3,13 +3,15 @@ import type { PiRunBudget } from "@graft/domain";
 import { markRunAborted, streamRetrySlot } from "./stream-retry.js";
 
 // A run's limits (steps, minutes, cost). A minute budget keeps the smaller of 10% and 30s for a
-// delivery-only turn: tools are cleared and cells stop before that window, with no injected user
+// delivery-only turn: tools are cleared (browser_code stays and refuses readably) and cells stop before that window, with no injected user
 // text. At the limit the agent is told to stop and, after two more tool steps, the run aborts.
 
 const GRACE_STEPS = 2;
 /** browser-code-cells cuts a cell at timeoutMs plus this grace. The cap leaves room for it. */
 const CELL_EXPIRE_GRACE_MS = 5_000;
 const RESERVE_CAP_MS = 30_000;
+/** Tools that stay listed in the delivery window because they refuse readably there. */
+const DELIVERY_TOOLS = new Set(["browser_code"]);
 
 type ModelStream = AgentSession["agent"]["streamFunction"];
 type Clock = { started: number; budgetMs: number; now: () => number; delivering: boolean };
@@ -133,7 +135,11 @@ function capModelStream(session: AgentSession, chatId: string): void {
 function openDelivery(session: AgentSession, chatId: string | undefined): void {
   const clock = chatId ? clocks.get(chatId) : undefined;
   if (clock) clock.delivering = true;
-  session.setActiveToolsByName([]);
+  // browser_code stays listed: in the delivery window it refuses with "time budget is spent,
+  // answer now". Removing it made a model that still called it read "Tool browser_code not found"
+  // and retry, as if the browser had vanished mid-run.
+  const keep = (session.getActiveToolNames?.() ?? []).filter((name) => DELIVERY_TOOLS.has(name));
+  session.setActiveToolsByName(keep);
 }
 
 export function watchBudget(

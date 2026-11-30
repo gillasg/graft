@@ -191,6 +191,16 @@ test(
         assert.equal(checkClicks.count, 0, "a passed check is not clicked");
       });
 
+      // Chess.com 1ecaa5ce: a wrong password came back as signedIn: true.
+      await t.test("a page that says the password is incorrect is never signedIn", async () => {
+        seen.length = 0;
+        const { result: answer } = await signIn(at("/signin/refuses"));
+        assert.equal(answer.signedIn, false, JSON.stringify(answer));
+        assert.equal(answer.reason, "SAVED_LOGIN_REJECTED", JSON.stringify(answer));
+        assert.match(answer.detail, /password is incorrect/);
+        assert.equal(seen.length, 1, "the login was submitted once");
+      });
+
       await t.test("a puzzle on the page is never clicked", async () => {
         checkClicks.count = 0;
         const { result: answer } = await signIn(at("/signin/puzzle"));

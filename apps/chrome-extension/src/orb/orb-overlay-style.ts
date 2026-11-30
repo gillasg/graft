@@ -12,6 +12,8 @@ const LAYER_STYLE = `
 }
 /* While a run drives the page or the box is open, the hit target is gone: no stray pointer. */
 :host([data-run]) .hit, :host([data-open]) .hit { display: none; }
+/* The engine's hand-off card is the one surface while it asks: the open box fades out beside it. */
+:host([data-handoff]) iframe { opacity: 0 !important; visibility: hidden; pointer-events: none !important; transition: opacity 160ms ease, visibility 0s 160ms; }
 .hit:focus-visible { outline: 2px solid var(--graft-island-focus); outline-offset: -4px; }
 /* The pill hugs its words ("Working · 3s"): no dead space, ellipsis only past 360px. */
 .pill {
