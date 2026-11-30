@@ -20,6 +20,7 @@ import {
 import type { OrbBox, OrbCursorStep } from "./orb-run.js";
 import type { OrbLayout } from "./orb-messages.js";
 import { OVERLAY_STYLE } from "./orb-overlay-style.js";
+import { handoffHidesRun, watchHandoffAsk } from "./orb-handoff-watch.js";
 import {
   loadOrbPosition,
   saveOrbPosition,
@@ -137,6 +138,9 @@ export class OrbOverlay {
   private arming = false;
   private releasePending = false;
   private recording = false;
+  /** The engine's hand-off card is on the page: it is the one surface, this layer steps aside. */
+  private handoffAsk = false;
+  private readonly stopHandoffWatch: () => void;
 
   constructor(
     readonly tabId: number,
@@ -153,6 +157,7 @@ export class OrbOverlay {
     });
     sleepers.add(this.wake);
     this.stopWatching = watchOrbPosition((position) => this.moveHome(position));
+    this.stopHandoffWatch = watchHandoffAsk(document, (on) => this.setHandoffAsk(on));
     cursorBus().addEventListener(CURSOR_CAPTION_EVENT, this.onCaption);
     addEventListener("resize", this.resize);
     addEventListener("pointerdown", this.clickAway, { capture: true });
@@ -227,13 +232,15 @@ export class OrbOverlay {
   private updatePill(): void {
     // One working pill: it stays up while the agent drives the page (the painter hands it its
     // caption), so nothing vanishes between asking and working.
-    const show = !this.open && this.state !== "listening" && this.label !== "";
+    const aside = handoffHidesRun(this.state, this.handoffAsk);
+    const show = !this.open && this.state !== "listening" && this.label !== "" && !aside;
     if (!show) this.releasePillLayout();
     this.pill.hidden = !show;
     this.pill.dataset.state = this.state;
     // No hit target (and so no stray pointer) while the agent drives or the box is open.
     this.host.toggleAttribute("data-run", this.state === "thinking" || this.state === "working");
     this.host.toggleAttribute("data-open", this.open);
+    this.host.toggleAttribute("data-handoff", aside);
     this.pillLabel.textContent = this.label;
     this.pillLabel.title = this.label;
     // One layout read when the label changes, instead of one on every animation frame.
@@ -241,8 +248,17 @@ export class OrbOverlay {
     // The one working pill beside the cursor: this layer's (or its open box) while it shows a
     // run still going; the page painter's own pill otherwise. Never both, never neither. A
     // finished line fading at home never hides the pill of a run driving this tab from elsewhere.
-    setOverlayOwnsPill(!this.recording && this.running && (show || this.open));
+    // While the hand-off card is up this layer still owns the pill, so the painter's does not
+    // stand in for it: the card is the only thing on the page.
+    setOverlayOwnsPill(!this.recording && this.running && (show || this.open || aside));
     this.wake();
+  }
+
+  /** The hand-off card came or went: the pill and the box morph out, then straight back. */
+  private setHandoffAsk(on: boolean): void {
+    if (on === this.handoffAsk) return;
+    this.handoffAsk = on;
+    this.updatePill();
   }
 
   private holdPillLayout(): void {
@@ -273,6 +289,7 @@ export class OrbOverlay {
     cursorBus().removeEventListener(CURSOR_CAPTION_EVENT, this.onCaption);
     document.removeEventListener("visibilitychange", this.onVisibility);
     this.stopWatching();
+    this.stopHandoffWatch();
     this.host.remove();
     setOverlayOwnsPill(false);
     if (!cursorPresent) return;

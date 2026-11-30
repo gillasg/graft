@@ -169,3 +169,54 @@ export async function submitReacted(tabId: number, before: SubmitMark): Promise<
   const known = new Set(before.lines);
   return after.lines.some((line) => !known.has(line));
 }
+
+/**
+ * A line that says the login itself was refused ("This password is incorrect", "Invalid email or
+ * password"). Narrower than ERROR_WORDS: a "required" hint or a generic error is not a refusal.
+ */
+export const AUTH_ERROR =
+  /\b(password|passcode|username|user name|email|e-mail|credentials?|login|log-in|sign[ -]?in|account)\b[^\n]{0,60}\b(incorrect|invalid|wrong|not valid|not correct|not recogni[sz]ed|doesn.?t match|does not match|didn.?t match|did not match)\b|\b(incorrect|invalid|wrong|unrecogni[sz]ed)\b[^\n]{0,40}\b(password|passcode|username|user name|email|e-mail|credentials?|login|details)\b/i;
+
+/** The first refusal line on the page that was not there before the submit. */
+export function newAuthError(
+  lines: readonly string[],
+  before: readonly string[] = [],
+): string | undefined {
+  const known = new Set(before);
+  return lines.find((line) => !known.has(line) && AUTH_ERROR.test(line))?.slice(0, 200);
+}
+
+const LOGIN_PATH = /log-?in|sign-?in|signon|auth|session|account/i;
+const AUTH_ERROR_POLLS = 4;
+const AUTH_ERROR_POLL_MS = 500;
+
+/**
+ * Whether the page refuses the login after a submit that left no password field to see (a page
+ * that reloads the form shows its "This password is incorrect" only once it is back). A sign-in
+ * page polls briefly for it; any other page is read once.
+ */
+export async function authErrorShown(
+  tabId: number,
+  before: SubmitMark | undefined,
+  pause: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+): Promise<string | undefined> {
+  for (let poll = 0; poll < AUTH_ERROR_POLLS; poll += 1) {
+    const now = (await evaluateForm(tabId, SUBMIT_CHECK).catch(() => undefined)) as
+      (SubmitMark & { same: boolean }) | undefined;
+    if (now && typeof now === "object" && Array.isArray(now.lines)) {
+      const line = newAuthError(now.lines, before?.lines);
+      if (line) return line;
+      if (!LOGIN_PATH.test(pathOf(now.url))) return undefined;
+    }
+    if (poll < AUTH_ERROR_POLLS - 1) await pause(AUTH_ERROR_POLL_MS);
+  }
+  return undefined;
+}
+
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return "";
+  }
+}

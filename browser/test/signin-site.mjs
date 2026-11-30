@@ -68,12 +68,31 @@ export function signinRoutes(seen) {
         <div class="submit" style="cursor:pointer;padding:8px" onclick="const f = this.closest('form'); location.href = '/signin/check?email=' + encodeURIComponent(f.querySelector('[placeholder=Email]').value) + '&password=' + encodeURIComponent(f.querySelector('[type=password]').value)">Login</div>
         <input type="hidden" name="cf-turnstile-response" value="passed-token"></form>`,
       ),
+      // Chess.com: a wrong password reloads the login page, which draws its form and "This password
+      // is incorrect." only after its script runs. Read at once, the page shows no password field.
+      "/signin/refuses": html(
+        "Log in",
+        `<form action="/signin/refuse" method="get">${fields}</form>`,
+      ),
+      "/signin/refused": html(
+        "Log in",
+        `<div id="app"></div><script>setTimeout(() => { document.getElementById("app").innerHTML = ${JSON.stringify(
+          `<p role="alert">This password is incorrect. Forgot / Reset password?</p>${form}`,
+        )}; }, 1200);</script>`,
+      ),
       "/signin/plain": html("Nothing here", "<p>No form on this page.</p>"),
       "/signin/account": html("Account", `<p>Signed in</p>`),
     };
     if (url.pathname === "/signin/clicked") {
       checkClicks.count += 1;
       response.end("ok");
+      return true;
+    }
+    if (url.pathname === "/signin/refuse") {
+      seen.push({ host: url.hostname, email: url.searchParams.get("email") ?? "", refused: true });
+      response.statusCode = 302;
+      response.setHeader("location", "/signin/refused");
+      response.end();
       return true;
     }
     if (url.pathname === "/signin/check") {

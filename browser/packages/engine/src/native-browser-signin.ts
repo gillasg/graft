@@ -32,6 +32,7 @@ import {
   forgetFormFrame,
   markSubmit,
   submitReacted,
+  authErrorShown,
   type SubmitMark,
 } from "./native-browser-signin-find.js";
 
@@ -461,7 +462,24 @@ async function outcome(
         }
       : { ...base, signedIn: false, reason: "SUBMIT_NO_EFFECT", detail: NO_EFFECT };
   }
-  return { ...base, signedIn: true };
+  return refusedOrSignedIn(tabId, base, mark, now?.userValue);
+}
+
+/**
+ * No password field is left, but a page that reloads its form after a wrong password shows
+ * "This password is incorrect" only once it is back: that is a refusal, never signedIn: true.
+ */
+async function refusedOrSignedIn(
+  tabId: number,
+  base: Base,
+  mark: SubmitMark | undefined,
+  userValue: string | undefined,
+): Promise<SignInResult> {
+  const refused = await authErrorShown(tabId, mark);
+  if (!refused) return { ...base, signedIn: true };
+  await clearPasswords(tabId);
+  if (userValue) await keepEmail(tabId, userValue);
+  return { ...base, signedIn: false, reason: "SAVED_LOGIN_REJECTED", detail: refused };
 }
 
 /**
