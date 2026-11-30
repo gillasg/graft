@@ -2,6 +2,7 @@
 // site's API, a replayed step list, code, or a page collector. Abilities replace the old recipe,
 // action, workflow, skill and site-tool stores; site notes hold facts that are not callable.
 
+import { assertNoProtectedAnswer } from "./protected-marker.js";
 import { mkdir, readdir, readFile, rename } from "node:fs/promises";
 import { withResultAsserts, type AbilityAssert } from "./ability-assert.js";
 import { defaultHost } from "./ability-attempt.js";
@@ -448,6 +449,7 @@ interface PreparedSave {
 /** Infers, scrubs, inventories and applies the caller contract before anything is written. */
 async function prepareSave(ability: Ability, options: SaveAbilityOptions): Promise<PreparedSave> {
   if (options.check !== false) assertNoToken(ability, options.liveTokens);
+  assertNoProtectedAnswer(ability.name || "ability", ability.ways);
   const scrub = scrubAbility(withInferred(ability, options), undefined, {
     keepLast: options.check === false,
   });

@@ -504,3 +504,20 @@ export { mergeRotated } from "./rotated-merge.js";
 export { NoPagination } from "./runtime/paginate.js";
 export * from "./drift-guard.js";
 export * from "./repair-contract.js";
+export {
+  testSavedDom,
+  testSavedHttp,
+  type BodyState,
+  type OfflineFetch,
+  type SavedDomCase,
+  type SavedExchange,
+  type SavedHttpCase,
+  type SavedMismatch,
+  type SavedResult,
+  type SavedStatus,
+} from "./saved-replay.js";
+export {
+  assertNoProtectedAnswer,
+  embedsProtectedAnswer,
+  PROTECTED_MARKER,
+} from "./protected-marker.js";

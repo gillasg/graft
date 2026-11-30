@@ -5,6 +5,7 @@
 
 import { abilityContent, contentDigest } from "./ability-digest.js";
 import { unusedInputs } from "./ability-contract.js";
+import { embedsProtectedAnswer } from "./protected-marker.js";
 import { createRedactor, SECRET_KEYS } from "./redact.js";
 import type { Ability } from "./abilities.js";
 import type { AbilityWrite } from "./ability-effects.js";
@@ -114,6 +115,10 @@ function leaks(value: unknown, path: string[], out: PublishFinding[]): void {
 
 function leakText(value: string, path: string[], out: PublishFinding[]): void {
   const redacted = REDACTOR.text(value);
+  if (embedsProtectedAnswer(value)) {
+    out.push(finding("error", "protected_answer", path.join("."), "embeds a protected answer"));
+    return;
+  }
   if (CREDENTIAL.test(value)) {
     out.push(finding("error", "secret", path.join("."), "contains a credential-like literal"));
     return;
