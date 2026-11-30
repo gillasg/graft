@@ -7,6 +7,7 @@ export { hostOf, sameSite } from "./match.js";
 export * from "./keychain/index.js";
 export * from "./totp.js";
 export * from "./vault.js";
+export * from "./challenge-methods.js";
 export * from "./inbox/index.js";
 
 // What the browser engine asks the machine for while it signs the agent in. The engine sends the

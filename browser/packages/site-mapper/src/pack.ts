@@ -478,6 +478,7 @@ function deleteInputKey(ability: Ability, path: string, only?: string): void {
 
 const LEAK_CODES = new Set([
   "secret",
+  "protected_answer",
   "personal_data",
   "account_id",
   "input_recorded_value",
