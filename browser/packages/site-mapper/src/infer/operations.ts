@@ -2,6 +2,7 @@ import { markPersistedHash } from "./persisted-hash.js";
 import { readSegment } from "../request-words.js";
 import { documentShape } from "./html.js";
 import { isTelemetry, type Classified } from "../filter.js";
+import { withoutHandles } from "../op-hygiene.js";
 import { isSessionSecretHeader, withoutSessionValues } from "../session-headers.js";
 import type { Exchange, GraphqlVariable, Operation, Param } from "../types.js";
 import {
@@ -641,8 +642,10 @@ export function operationName(operation: Operation): string {
   if (stepped) return stepped;
   const matched = matchedName(operation);
   if (matched) return matched;
-  const segments = operation.path.split("/").filter(Boolean);
-  const literals = segments.filter((part) => !part.startsWith("{") && !PATH_NOISE.test(part));
+  const segments = withoutHandles(operation.path.split("/").filter(Boolean));
+  const literals = dedupeUser(
+    segments.filter((part) => !part.startsWith("{") && !PATH_NOISE.test(part)),
+  );
   const item = (segments[segments.length - 1] ?? "").startsWith("{");
   const nouns = literals
     .slice(-2)
@@ -650,6 +653,13 @@ export function operationName(operation: Operation): string {
   const noun = nouns.join(" ") || "root";
   if (/search|query|find|suggest|autocomplete/i.test(noun)) return camel(noun);
   return camel(`${restVerb(operation, item, literals[literals.length - 1] ?? "")} ${noun}`);
+}
+
+/** "user user profile" reads as "user profile". */
+function dedupeUser(literals: string[]): string[] {
+  return literals.filter(
+    (part, index) => !(part === "user" && /^users?$/i.test(literals[index - 1] ?? "")),
+  );
 }
 
 /** Makes ids unique and applies renames from the overrides file. */

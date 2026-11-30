@@ -6,6 +6,7 @@ import {
   withBrowserDebugger,
 } from "./native-browser-session.js";
 import { DEEP, evaluate } from "./native-browser-signin-find.js";
+import { markerEvidence, SCAN_SIGNED_IN_MARKERS } from "./native-browser-signin-marker.js";
 
 // "Continue with Google": bu.signIn() on a site whose saved sign-in method is Google (or
 // bu.signInWithGoogle()) clicks the site's Google button like a person, then answers Google's side
@@ -52,6 +53,10 @@ export interface GoogleDeps {
   fedcmAccount: () => string | undefined;
   sleep: (ms: number) => Promise<void>;
   timeoutMs?: number;
+  /** Signed-in markers on the site's page now (read before the click and after). */
+  markers?: () => Promise<string[]>;
+  /** Closes a Google popup left open by a sign-in that did not finish. */
+  closeTab?: (tabId: number) => Promise<void>;
 }
 
 const POLL_MS = 700;
@@ -68,6 +73,25 @@ function pickAccount(
 interface Progress {
   account?: string;
   clicked: Set<string>;
+  /** Clicks per screen key: a Continue that did not take (the popup was still loading) is clicked again. */
+  tries: Map<string, number>;
+  /** Google tabs seen, so a popup left open on failure can be closed. */
+  popups: Set<number>;
+}
+
+const MAX_TRIES = 3;
+/** Polls to wait between two clicks on the same Continue. */
+const RETRY_POLLS = 4;
+
+/** True when this screen's button should be clicked now: the first time, then every few polls. */
+function shouldClick(progress: Progress, key: string): boolean {
+  const polls = progress.tries.get(key) ?? 0;
+  progress.tries.set(key, polls + 1);
+  if (polls === 0) {
+    progress.clicked.add(key);
+    return true;
+  }
+  return polls % RETRY_POLLS === 0 && polls / RETRY_POLLS < MAX_TRIES;
 }
 
 /** One step on Google's page; a result ends the sign-in, undefined keeps waiting. */
@@ -93,14 +117,10 @@ async function onGoogle(
         accounts: screen.accounts.map((entry) => entry.email),
         detail: "Google lists several accounts: call bu.signIn({account}) with one of them",
       };
-    const key = `chooser:${pick.email}`;
-    if (!progress.clicked.has(key)) {
-      progress.clicked.add(key);
-      progress.account = pick.email;
-      await deps.clickGoogle(tabId, pick);
-    }
-  } else if (screen.kind === "consent" && !progress.clicked.has("consent")) {
-    progress.clicked.add("consent");
+    progress.account = pick.email;
+    if (shouldClick(progress, `chooser:${pick.email}`)) await deps.clickGoogle(tabId, pick);
+  } else if (screen.kind === "consent" && shouldClick(progress, "consent")) {
+    // "You're signing back in to <site>" and the consent screen both end on Continue.
     await deps.clickGoogle(tabId, screen);
   }
   return undefined;
@@ -117,23 +137,34 @@ export async function googleSignIn(
       reason: "NO_GOOGLE_BUTTON",
       detail: "no Continue with Google button on this page; open the site's sign-in page first",
     };
+  const before = (await deps.markers?.().catch(() => undefined)) ?? [];
   await deps.clickSite(button);
-  const progress: Progress = { clicked: new Set() };
+  const progress: Progress = { clicked: new Set(), tries: new Map(), popups: new Set() };
+  const result = await watchGoogle(deps, wanted, progress, before);
+  if (!result.signedIn) await closePopups(deps, progress);
+  return result;
+}
+
+async function watchGoogle(
+  deps: GoogleDeps,
+  wanted: string | undefined,
+  progress: Progress,
+  before: string[],
+): Promise<GoogleResult> {
   const deadline = Date.now() + (deps.timeoutMs ?? 45_000);
-  let sawGoogle = false;
   // Twice in a row: a page between two documents briefly shows no button at all.
   let calm = 0;
   while (Date.now() < deadline) {
     await deps.sleep(POLL_MS);
     const tab = await deps.googleTab().catch(() => undefined);
     if (tab !== undefined) {
-      sawGoogle = true;
+      progress.popups.add(tab);
       calm = 0;
       const stop = await onGoogle(deps, tab, wanted, progress);
       if (stop) return stop;
       continue;
     }
-    calm = (await deps.settled().catch(() => false)) ? calm + 1 : 0;
+    calm = (await settledAfter(deps, before)) ? calm + 1 : 0;
     if (calm >= 2) {
       const account = progress.account ?? deps.fedcmAccount() ?? wanted;
       return { signedIn: true, ...(account ? { account } : {}) };
@@ -142,10 +173,24 @@ export async function googleSignIn(
   return {
     signedIn: false,
     reason: "GOOGLE_NO_EFFECT",
-    detail: sawGoogle
+    detail: progress.popups.size
       ? "Google's sign-in did not finish within 45 seconds"
       : "clicking Continue with Google opened nothing; check for a captcha or a blocked popup",
   };
+}
+
+/** The Google button is gone, and the page does not only show markers it had while signed out. */
+async function settledAfter(deps: GoogleDeps, before: string[]): Promise<boolean> {
+  if (!(await deps.settled().catch(() => false))) return false;
+  if (!deps.markers) return true;
+  const after = (await deps.markers().catch(() => undefined)) ?? [];
+  return markerEvidence(before, after) !== "only-old-markers";
+}
+
+async function closePopups(deps: GoogleDeps, progress: Progress): Promise<void> {
+  const open = await deps.googleTab().catch(() => undefined);
+  if (open !== undefined) progress.popups.add(open);
+  for (const id of progress.popups) await deps.closeTab?.(id).catch(() => undefined);
 }
 
 /** The site's Google sign-in button: the words, Google's own button frame, or its markup. */
@@ -179,7 +224,7 @@ export const SCAN_GOOGLE = `(() => {
     .filter((entry) => /@/.test(entry.email));
   if (accounts.length) return { kind: "chooser", accounts };
   const consent = [...document.querySelectorAll("button, [role=button]")].filter(shown)
-    .find((el) => /^(continue|allow|confirm|i agree|accept)$/i.test((el.innerText || el.getAttribute("aria-label") || "").trim()));
+    .find((el) => /^(continue|continue as .{1,80}|allow|confirm|i agree|accept)$/i.test((el.innerText || el.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim()));
   return consent ? { kind: "consent", ...center(consent) } : { kind: "other" };
 })()`;
 
@@ -197,12 +242,24 @@ async function googleTabFor(tabId: number): Promise<number | undefined> {
   const own = await chrome.tabs.get(tabId).catch(() => undefined);
   if (onGooglePage(own?.url)) return tabId;
   const popups = await chrome.tabs.query({}).catch(() => [] as chrome.tabs.Tab[]);
-  const popup = popups.find((tab) => tab.openerTabId === tabId && onGooglePage(tab.url));
+  const popup =
+    popups.find((tab) => tab.openerTabId === tabId && onGooglePage(tab.url)) ??
+    (await gisPopup(popups));
   if (popup?.id === undefined) return undefined;
   // The popup belongs to the same chat as the site's tab, so Graft may act in it.
   const owner = browserSessionOwner(tabId);
   if (owner && !browserSessionOwner(popup.id)) bindBrowserSession(popup.id, owner);
   return popup.id;
+}
+
+/** A Google Identity Services popup opened in its own popup window without an opener tab. */
+async function gisPopup(tabs: chrome.tabs.Tab[]): Promise<chrome.tabs.Tab | undefined> {
+  for (const tab of tabs) {
+    if (tab.openerTabId !== undefined || !onGooglePage(tab.url)) continue;
+    const window = await chrome.windows.get(tab.windowId).catch(() => undefined);
+    if (window?.type === "popup") return tab;
+  }
+  return undefined;
 }
 
 function fedcmEmail(tabId: number): string | undefined {
@@ -238,6 +295,11 @@ export function signInWithGoogleInTab(
         !(await evaluate(tabId, FIND_GOOGLE_BUTTON)),
       fedcmAccount: () => fedcmEmail(tabId),
       sleep,
+      markers: async () =>
+        ((await evaluate(tabId, SCAN_SIGNED_IN_MARKERS)) as string[] | null) ?? [],
+      closeTab: async (id) => {
+        if (id !== tabId) await chrome.tabs.remove(id);
+      },
     },
     wanted,
   );

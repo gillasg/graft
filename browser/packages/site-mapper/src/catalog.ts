@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Ability } from "./abilities.js";
 import { abilityEffect, effectAnnotations, operationEffect, type CallEffect } from "./effect.js";
 import { operationInputSchema } from "./mcp.js";
+import { offeredOperations } from "./op-hygiene.js";
 import { describeOperation } from "./op-catalog.js";
 import { operationOutputSchema } from "./output-schema.js";
 import type { SiteModel } from "./types.js";
@@ -30,7 +31,7 @@ export function catalogToolsForSite(
   taken: Set<string>,
 ): CatalogTool[] {
   const tools: CatalogTool[] = [];
-  for (const operation of model?.operations ?? []) {
+  for (const operation of offeredOperations(model?.operations ?? [])) {
     const effect = operationEffect(operation);
     tools.push({
       name: claimName(site, operation.id, taken, "operation"),

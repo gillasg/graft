@@ -7,11 +7,13 @@ import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import WebSocket from "ws";
+import { AgentInbox, secretStoreFor } from "../packages/credentials/dist/index.js";
+import { mailMessage, startMailServer } from "../packages/credentials/test/mail-server.mjs";
 import { SIGNIN, checkClicks, fakeVaultFor, signinRoutes } from "./signin-site.mjs";
 import { chromePort } from "./helpers/chrome-port.mjs";
 
@@ -235,6 +237,67 @@ test(
           assert.equal(answer.method, "phone-only");
           assert.deepEqual(seen, [], "no login reached the site");
           assert.equal(extra.method, "password", "the method can be changed back");
+        },
+      );
+
+      await t.test(
+        "an email-code sign-in finished with bu.fillCode is saved as an Agent Account",
+        async () => {
+          const mail = await startMailServer();
+          process.env.GRAFT_KEYCHAIN_HELPER = vault.env.GRAFT_KEYCHAIN_HELPER;
+          const inbox = new AgentInbox(home, secretStoreFor(home), { pollMs: 100 });
+          await inbox.connect({
+            address: "agent@example.org",
+            password: "app-pass",
+            preset: "custom",
+            imap: { host: "127.0.0.1", port: mail.imapPort, security: "plain" },
+            smtp: { host: "127.0.0.1", port: mail.smtpPort, security: "plain" },
+            tier: "otp_verification",
+          });
+          const email = "otp-user@example.org";
+          seen.length = 0;
+          try {
+            const deliver = sleep(4_000).then(() =>
+              mail.add(
+                mailMessage({
+                  from: "Login <noreply@app.localhost>",
+                  subject: "Your login code",
+                  text: "Your one-time code is 739214.",
+                }),
+              ),
+            );
+            const { stdout } = await run(
+              process.execPath,
+              [
+                cli,
+                "repl",
+                "--session",
+                "signin",
+                "--timeout",
+                "90000",
+                `page = await browser.openTab(${JSON.stringify(at("/signin/otp", "www.app.localhost"))}, { newTab: true });
+                await page.getByLabel("Email").fill(${JSON.stringify(email)});
+                await page.getByRole("button", { name: "Continue" }).click();
+                await page.waitForURL(/otp-code/);
+                const filled = await bu.fillCode({ waitMs: 60000 });
+                console.log("FILLED " + JSON.stringify(filled));`,
+              ],
+              { env },
+            );
+            await deliver;
+            const filled = result(stdout, "FILLED");
+            assert.equal(filled.filled, true, JSON.stringify(filled));
+            assert.equal(filled.saved, "saved", JSON.stringify(filled));
+            assert.ok(seen.length === 0, "no password went anywhere");
+            assert.ok(!stdout.includes("739214"), "the code never reaches agent output");
+            const index = JSON.parse(await readFile(join(home, "agent-vault.json"), "utf8"));
+            const entry = index.entries.find((item) => item.username === email);
+            assert.ok(entry, JSON.stringify(index.entries));
+            assert.equal(entry.authMethod, "email-otp");
+            assert.equal(entry.host, "app.localhost");
+          } finally {
+            await mail.close();
+          }
         },
       );
     } finally {

@@ -9,6 +9,7 @@ import { jobCall, cancelJobs } from "./code-runtime-job-control.js";
 import { toOffscreen } from "./code-offscreen-host.js";
 import { notePreviewActivity } from "./native-browser-preview.js";
 import { fillCodeOnPage, signInToPage } from "./native-browser-signin.js";
+import { rememberPasswordless } from "./native-browser-signin-passwordless.js";
 import { newPasswordOnPage, openVerifyLinkOnPage } from "./native-browser-signin-extras.js";
 import { finishVerifiedSignup } from "./native-browser-vault.js";
 import { inboxCall, isInboxCall } from "./native-browser-inbox.js";
@@ -473,9 +474,13 @@ async function withVerifiedSave<T>(
   work: Promise<T>,
   ask: (request: unknown) => Promise<unknown>,
 ): Promise<T> {
+  const url = (await chrome.tabs.get(tabId).catch(() => undefined))?.url ?? "";
   const result = await work;
   const done = isObject(result) && (result.filled === true || result.opened === true);
   if (!done) return result;
   const outcome = await finishVerifiedSignup(tabId, ask).catch(() => undefined);
-  return outcome ? ({ ...(result as object), saved: outcome } as T) : result;
+  if (outcome) return { ...(result as object), saved: outcome } as T;
+  // No password sign-up was waiting: an email code or link was the whole sign-in.
+  const saved = await rememberPasswordless(tabId, url, result, ask).catch(() => false);
+  return saved ? ({ ...(result as object), saved: "saved" } as T) : result;
 }

@@ -13,6 +13,20 @@ export const SESSION_SECRET_HEADER =
 export const SESSION_LIVE_HEADER =
   /^(authorization|x-csrf-token|x-xsrf-token|csrf-token|x-xsrftoken|x-csrftoken|x-api-key|x-auth-token|x-access-token|x-client-transaction-id|x-requested-with|x-twitter-active-user|x-twitter-auth-type|x-twitter-client-language)$/i;
 
+/**
+ * A site's public client key, sent by its own page on every API call (`x-airbnb-api-key`,
+ * `x-<app>-api-key`, `x-<app>-client-id`). It identifies the web app, not the user, and a call
+ * without it is refused ("Invalid API key"), so the live value is always carried. It is still
+ * never written into exported source or model text.
+ */
+export const PUBLIC_CLIENT_KEY_HEADER =
+  /^x-[a-z0-9]+(?:-[a-z0-9]+)*-(?:api-key|client-key|app-key|client-id|app-id)$/i;
+
+/** True for a header to refresh from the live tab on every call. */
+export function isLiveHeader(name: string): boolean {
+  return SESSION_LIVE_HEADER.test(name) || PUBLIC_CLIENT_KEY_HEADER.test(name);
+}
+
 /** Cookie names a site's JavaScript copies into a header, and the header it goes to. */
 export const COOKIE_XSRF_HEADERS: readonly { cookie: string; header: string }[] = [
   { cookie: "XSRF-TOKEN", header: "x-xsrf-token" },

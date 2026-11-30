@@ -118,6 +118,8 @@ const ANALYTICS_HOSTS = [
   "fonts.googleapis.com",
   "gstatic.com",
   "recaptcha.net",
+  "events.data.microsoft.com",
+  "browser.events.data.msn.com",
   "pagead2.googlesyndication.com",
   "region1.google-analytics.com",
 ];
@@ -132,7 +134,7 @@ const BOT_DEFENSE = [
 ];
 
 const NOISE_PATHS =
-  /\/(collect|beacons?|send-?beacon|track(ing)?|events?|log[-_]?events?|analytics|telemetry|metrics?|rum|pixel|ping|heartbeat|keep-?alive|log(s|ging|ger)?|gen_204|csi|csp-report|report-uri|sockjs-node|__webpack_hmr|hot-update[^/]*|stats|impressions?|clicks?)(\/|$|\?|\.)/i;
+  /\/(collect|beacons?|send-?beacon|track(ing)?|events?|log[-_]?events?|analytics|telemetry|metrics?|rum|pixel|ping|heartbeat|keep-?alive|log(s|ging|ger)?|gen_204|csi|csp-report|report-uri|sockjs-node|__webpack_hmr|hot-update[^/]*|stats|impressions?|clicks?|onecollector|otlp|sentry|captcha)(\/|$|\?|\.)/i;
 
 // What a beacon says back: a bare acknowledgement, never data a caller could use.
 const ACK_KEYS = new Set([

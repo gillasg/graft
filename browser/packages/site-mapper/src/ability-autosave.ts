@@ -7,6 +7,7 @@
 
 import type { Ability, AbilityWayScript } from "./abilities.js";
 import { listAbilities, saveAbility } from "./abilities.js";
+import { scriptAuthAction } from "./ability-quality.js";
 import { siteName } from "./registry.js";
 
 /** One finished browser_code run, as far as auto-saving needs it. */
@@ -40,6 +41,7 @@ export function autoSaveBlocker(run: AutoSaveRun): string | undefined {
   if (!siteName(run.site)) return "there is no site";
   if (!run.code || !run.code.trim()) return "there is no browser_code to save";
   if (!run.request || !run.request.trim()) return "there is no request to learn from";
+  if (scriptAuthAction(run.code)) return "the run signed in, signed out or changed the account";
   return undefined;
 }
 

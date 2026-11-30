@@ -80,6 +80,15 @@ export function signinRoutes(seen) {
           `<p role="alert">This password is incorrect. Forgot / Reset password?</p>${form}`,
         )}; }, 1200);</script>`,
       ),
+      // MakeMyTrip-style passwordless sign-in: an email, then a code mailed to it. No password.
+      "/signin/otp": html(
+        "Log in",
+        `<form action="/signin/otp-code" method="get"><label>Email <input name="email" type="email" autocomplete="username"></label><button type="submit">Continue</button></form>`,
+      ),
+      "/signin/otp-code": html(
+        "Enter code",
+        `<form action="/signin/account" method="get"><label>Code <input name="code" autocomplete="one-time-code" inputmode="numeric"></label><button type="submit">Verify</button></form>`,
+      ),
       "/signin/plain": html("Nothing here", "<p>No form on this page.</p>"),
       "/signin/account": html("Account", `<p>Signed in</p>`),
     };

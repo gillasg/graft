@@ -14,6 +14,12 @@ import { versionedSave } from "./ability-heal-receipt.js";
 import { rewindForAbility, type Rewind } from "./rewind.js";
 import { runReceipt } from "./run-receipt.js";
 import { executeRead, executeWrite, type RunRecorder } from "./ability-run.js";
+import {
+  assertNoToken,
+  assertOutput,
+  assertReadIsSafe,
+  requestedFields,
+} from "./ability-quality.js";
 import { abilityWrites, kindFromWrites, type AbilityWrite } from "./ability-effects.js";
 import { inferAbilityInputs, type AbilityDemonstration } from "./ability-infer.js";
 import { scrubAbility, type AbilityScrub, type ScrubMark } from "./ability-scrub.js";
@@ -369,6 +375,8 @@ export interface SaveAbilityOptions {
   samples?: readonly AbilitySample[];
   /** The run itself: typed values and step answers, for inferring inputs and references. */
   demonstration?: AbilityDemonstration;
+  /** Session, auth and CSRF values the run saw; a way that stores one verbatim is refused. */
+  liveTokens?: readonly string[];
 }
 
 export async function saveAbility(
@@ -407,6 +415,7 @@ export async function saveAbility(
     ),
     options.sample,
   );
+  if (options.check !== false) lintSamples(drafted, options);
   const tests = await proveOnSave(drafted, existing, options);
   const testedNow = withTested(drafted, existing, tests?.ways);
   const next = { ...testedNow, updatedAt: new Date().toISOString() };
@@ -438,6 +447,7 @@ interface PreparedSave {
 
 /** Infers, scrubs, inventories and applies the caller contract before anything is written. */
 async function prepareSave(ability: Ability, options: SaveAbilityOptions): Promise<PreparedSave> {
+  if (options.check !== false) assertNoToken(ability, options.liveTokens);
   const scrub = scrubAbility(withInferred(ability, options), undefined, {
     keepLast: options.check === false,
   });
@@ -459,6 +469,7 @@ async function prepareSave(ability: Ability, options: SaveAbilityOptions): Promi
   if (options.check !== false) {
     checkContract(prepared, existing, options);
     prepared.kind = kindFromWrites(prepared);
+    assertReadIsSafe(prepared);
   }
   return { ability: prepared, site, name, path, existing, scrub };
 }
@@ -495,6 +506,14 @@ async function addWrites(ability: Ability, site: string): Promise<void> {
   const writes: AbilityWrite[] = abilityWrites(ability, model);
   if (writes.length) ability.writes = writes;
   else delete ability.writes;
+}
+
+/** The run's own answers must have every requested field filled with a plausible value. */
+function lintSamples(ability: Ability, options: SaveAbilityOptions): void {
+  const results = [options.sample, ...(options.samples ?? [])]
+    .filter((item) => item?.result !== undefined)
+    .map((item) => item?.result);
+  if (results.length) assertOutput(ability.name, results, requestedFields(ability));
 }
 
 /** Runs cases before the write. A throw leaves the file, and its ways, untouched. */

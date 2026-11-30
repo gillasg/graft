@@ -131,26 +131,28 @@ test("a read that sends a non-GET is saved as a write; a suspected step stays a 
     assert.equal(held.ability.kind, "read");
     assert.equal(held.ability.writes, undefined);
 
-    const noted = await saveAbility(
-      base({
-        name: "leave",
-        kind: "read",
-        ways: [
-          {
-            kind: "steps",
-            steps: [
-              {
-                kind: "click",
-                target: { role: "button", name: "Sign out" },
-                expectRequest: { method: "GET", path: "/logout" },
-              },
-            ],
-          },
-        ],
-      }),
+    // A sign-out flow is never saved as a read.
+    await assert.rejects(
+      saveAbility(
+        base({
+          name: "leave",
+          kind: "read",
+          ways: [
+            {
+              kind: "steps",
+              steps: [
+                {
+                  kind: "click",
+                  target: { role: "button", name: "Sign out" },
+                  expectRequest: { method: "GET", path: "/logout" },
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+      /ABILITY_AUTH_FLOW/,
     );
-    assert.equal(noted.ability.kind, "read");
-    assert.equal(noted.ability.writes[0].kind, "suspected");
   });
 });
 
