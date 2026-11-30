@@ -68,6 +68,14 @@ export class BrowserInventoryRegistry {
     };
   }
 
+  /** Drops a tab known to be gone. A later upsert from the browser brings it back if it lives. */
+  evict(target: BrowserTargetKey): boolean {
+    const tabs = this.clients.get(target.clientInstanceId)?.tabs;
+    const tab = tabs?.get(target.tabId);
+    if (!tabs || !tab || tab.target.browserRunId !== target.browserRunId) return false;
+    return tabs.delete(target.tabId);
+  }
+
   findTarget(target: BrowserTargetKey): BrowserTab | undefined {
     const tab = this.clients.get(target.clientInstanceId)?.tabs.get(target.tabId);
     return tab && sameKey(tab.target, target) ? tab : undefined;

@@ -137,6 +137,7 @@ function harness(options = {}) {
     isInstanceAvailable: () => true,
     browserForChat: () => options.chatBrowser,
     pinChat: (chatId, clientInstanceId) => pins.set(chatId, clientInstanceId),
+    closeChatTabs: () => undefined,
     execute: async (chatId, toolCallId, raw) => {
       const input = { chatId, toolCallId, pinnedTo: pins.get(chatId), ...raw.codeCell };
       executed.push(input);

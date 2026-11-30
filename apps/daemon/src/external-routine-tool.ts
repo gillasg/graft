@@ -1,3 +1,4 @@
+import { failingRoutines, lastRunOf, runRoutineNow } from "./routine-run-status.js";
 import { randomUUID } from "node:crypto";
 import type { GraftProductStore, ChatId, RoutineRecord } from "@graft/domain";
 import { exploreForRoutine } from "@graft/pi-adapter";
@@ -19,11 +20,14 @@ import { nextRoutineOccurrence, parseRoutineSchedule } from "./routine-schedule.
 export const EXTERNAL_ROUTINE_TOOL = {
   name: "routine",
   description:
-    "Create, list, pause or delete a Graft routine (a scheduled agent task). Its alerts appear in Graft, not in this session. Only routines whose chat this origin created are listed or changed.",
+    "Create, list, pause, delete or run now a Graft routine (a scheduled agent task). Its alerts appear in Graft, not in this session. Only routines whose chat this origin created are listed or changed; run and failing see every routine. list shows each one's last run (state, error).",
   inputSchema: {
     type: "object",
     properties: {
-      action: { type: "string", enum: ["create", "list", "pause", "delete"] },
+      action: {
+        type: "string",
+        enum: ["create", "list", "pause", "delete", "run", "failing"],
+      },
       routineId: { type: "string", maxLength: 100 },
       chatId: { type: "string", maxLength: 100 },
       title: { type: "string", maxLength: 120 },
@@ -86,7 +90,13 @@ type Origin = "cli" | "mcp";
 export interface ExternalRoutineOptions {
   store: Pick<
     GraftProductStore,
-    "createRoutine" | "listRoutines" | "getRoutine" | "updateRoutine" | "deleteRoutine"
+    | "createRoutine"
+    | "listRoutines"
+    | "getRoutine"
+    | "updateRoutine"
+    | "deleteRoutine"
+    | "listRoutineRuns"
+    | "createManualRoutineRun"
   >;
   createChat(title: string, origin: Origin): Promise<{ chatId: ChatId }>;
   getChat(chatId: ChatId): { origin?: string } | undefined;
@@ -104,7 +114,9 @@ export async function runExternalRoutine(options: ExternalRoutineOptions): Promi
   if (action === "list") return list(options, origin);
   if (action === "pause") return pause(options, origin);
   if (action === "delete") return remove(options, origin);
-  throw new Error(`action must be create, list, pause or delete`);
+  if (action === "run") return runNow(options);
+  if (action === "failing") return failingRoutines(options.store);
+  throw new Error(`action must be create, list, pause, delete, run or failing`);
 }
 
 async function create(options: ExternalRoutineOptions, origin: Origin): Promise<unknown> {
@@ -184,7 +196,19 @@ function list(options: ExternalRoutineOptions, origin: Origin): unknown[] {
   return options.store
     .listRoutines()
     .filter((routine) => !routine.deletedAt && options.getChat(routine.chatId)?.origin === origin)
-    .map(project);
+    .map((routine) => {
+      const lastRun = lastRunOf(options.store, routine.routineId);
+      return { ...project(routine), ...(lastRun ? { lastRun } : {}) };
+    });
+}
+
+/** Any live routine can be run on demand: a run is what its schedule would start anyway. */
+function runNow(options: ExternalRoutineOptions): unknown {
+  const routineId = requiredString(options.args.routineId, "routineId");
+  const routine = options.store.getRoutine(routineId);
+  if (!routine || routine.deletedAt) throw new Error(`No routine ${routineId}`);
+  if (!routine.enabled) throw new Error(`Routine ${routineId} is paused; resume it first.`);
+  return runRoutineNow(options.store, routine);
 }
 
 function pause(options: ExternalRoutineOptions, origin: Origin): unknown {

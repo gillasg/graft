@@ -14,8 +14,10 @@ import {
   bindBrowserSession,
 } from "./native-browser-session.js";
 import { claimAgentTab, groupAgentTab } from "./native-browser-groups.js";
+import { discardOnFailure } from "./native-browser-open-discard.js";
 import {
   agentOpenedTab,
+  forgetAgentTab,
   markAgentTabGrouped,
   trackAgentTab,
 } from "./native-browser-tab-cleanup.js";
@@ -62,6 +64,20 @@ export async function openTab(
   if (!step.window && !followed)
     noteSpace(request.chatId, space, space === "window" ? created.windowId : undefined);
   trackAgentTab(created.id, request.chatId, { url: step.url });
+  const opened = { id: created.id, windowId: created.windowId };
+  return discardOnFailure(
+    opened.id,
+    () => finishOpen(identity, request, step, opened),
+    forgetAgentTab,
+  );
+}
+
+async function finishOpen(
+  identity: BrowserIdentity,
+  request: BrowserExecutorRequest,
+  step: Extract<BrowserStep, { op: "openTab" }>,
+  created: { id: number; windowId: number },
+): Promise<BrowserExecutorResult> {
   bindBrowserSession(created.id, request.chatId);
   markAgentTabGrouped(created.id);
   claimAgentTab(created.id);

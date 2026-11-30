@@ -16,6 +16,7 @@ import {
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { ChatService } from "./chat-service.js";
 import { attachDevChatCommands } from "./dev-chat-connection.js";
+import { promptedChatId } from "./ui-browser-claim.js";
 import { GrantAuthority } from "./grant-authority.js";
 import { BrowserInventoryRegistry } from "./browser-inventory-registry.js";
 import { attachNativeExecutor } from "./native-executor-messages.js";
@@ -178,12 +179,14 @@ function authenticateSocket(
         (request) => {
           const allowed = authorizeNativeUiScope(check.context, request);
           // A prompt sent from a profile's own chat keeps that chat in that profile.
-          if (allowed && request.kind === "command" && request.operation === "chat.submit")
-            browserControl.claimChat(request.payload.chatId, check.context.clientInstanceId);
+          const chatId = allowed ? promptedChatId(request) : undefined;
+          if (chatId) browserControl.claimChat(chatId, check.context.clientInstanceId);
           return allowed;
         },
         (chatId, target, url) => browserControl.attachContext(chatId, target, url),
         threadCoordination,
+        undefined,
+        (chatId) => browserControl.claimChat(chatId, check.context.clientInstanceId),
       );
     } else {
       attachNativeExecutor(

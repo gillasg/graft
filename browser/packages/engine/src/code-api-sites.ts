@@ -176,8 +176,11 @@ var __siteHostName = async (site) => {
     if (/^https?:/.test(text)) return __siteHost(text);
     return text.replace(/^www\\./, '').split('/')[0];
   }
-  if (!__lastTarget) throw Error('SITE_UNKNOWN: pass a site or open a tab first');
-  return __siteHost(String(await browser.page(__lastTarget).url()));
+  if (__lastTarget) return __siteHost(String(await browser.page(__lastTarget).url()));
+  // A routine check on one site starts with that site as its default, so site.run(name, inputs)
+  // works there with no tab open.
+  if (globalThis.__graftDefaultSite) return String(globalThis.__graftDefaultSite);
+  throw Error("SITE_UNKNOWN: name the site: site.run(name, inputs, {site: 'example.com'}) or site('example.com').run(name, inputs)");
 };
 // Saves an ability for the current site (or spec.site). A script way may be a function; a
 // demonstration's skill ({name, code}) is saved as a page-script ability.
@@ -242,10 +245,19 @@ var __siteAbilities = {
   },
 };
 var __siteBase = {tools: __siteToolGroup('tool'), pageTools: __siteToolGroup('pageTool'), capabilities: __siteCapabilities, run: __siteAbilities.run, test: __siteAbilities.test, remove: __siteAbilities.remove, save: __saveAbility, list: __siteAbilities.list, notes: __siteAbilities.notes};
-var site = Object.freeze(new Proxy(__siteBase, {
+// site('reddit.com') is the same API bound to one site: site('reddit.com').run(name, inputs).
+var __siteFor = (host) => ({
+  run: (name, inputs = {}, options = {}) => __siteAbilities.run(name, inputs, {...options, site: host}),
+  test: (name) => __siteAbilities.test(name, host),
+  list: () => __siteAbilities.list(host),
+  notes: (fact) => __siteAbilities.notes(host, fact),
+  capabilities: () => __siteCapabilities(host),
+});
+var __siteCallable = Object.assign((host) => __siteFor(host), __siteBase);
+var site = Object.freeze(new Proxy(__siteCallable, {
   get: (target, name) => {
-    if (typeof name !== 'string' || name in target) return target[name];
-    if (name === 'then' || name === 'toJSON' || name === 'inspect') return undefined;
+    if (typeof name !== 'string' || Object.prototype.hasOwnProperty.call(__siteBase, name)) return target[name];
+    if (name === 'then' || name === 'toJSON' || name === 'inspect' || name === 'name' || name === 'length' || name === 'prototype' || name === 'call' || name === 'apply' || name === 'bind') return target[name];
     return async (inputs = {}, options = {}) => target.run(name, inputs, options);
   },
 }));

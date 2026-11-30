@@ -252,6 +252,7 @@ async function run(extra, deliver) {
     isInstanceAvailable: () => true,
     browserForChat: () => undefined,
     pinChat: (chatId, id) => pins.push({ chatId, id }),
+    closeChatTabs: () => undefined,
     execute: async () => JSON.stringify({ value: { price: 380 } }),
   };
   const invoked = [];

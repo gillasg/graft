@@ -193,6 +193,15 @@ export class ChatService {
   useWaiting(lookup: () => ReadonlyMap<string, ChatWaiting>): void {
     this.waitingLookup = lookup;
   }
+  private workingLookup: (chatId: string) => boolean = () => false;
+  /** Where "this chat's run is still open" comes from: the attention records. */
+  useWorking(lookup: (chatId: string) => boolean): void {
+    this.workingLookup = lookup;
+  }
+  /** True while a chat has a run in flight. */
+  isWorking(chatId: string): boolean {
+    return this.workingLookup(chatId);
+  }
   /** Chats waiting on the user right now, by chat id. */
   waitingChats(): ReadonlyMap<string, ChatWaiting> {
     return this.waitingLookup();

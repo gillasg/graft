@@ -19,6 +19,7 @@ export async function createAndSubmitChat(
     target: import("@graft/protocol").BrowserTargetKey,
     url: string,
   ) => BrowserContextAttachStatus,
+  bindChat?: (chatId: string) => void,
 ): Promise<void> {
   const initial = request.payload.initialSubmit;
   if (!initial) throw new Error("Missing initial prompt.");
@@ -27,6 +28,8 @@ export async function createAndSubmitChat(
     request.payload.projectId,
     request.payload.origin ?? "user",
   );
+  // A chat started from a profile's cursor box or panel works in that profile's browser.
+  bindChat?.(chat.chatId);
   try {
     for (const page of initial.browserContexts ?? []) {
       if (attach?.(chat.chatId, page.target, page.url) !== "attached")

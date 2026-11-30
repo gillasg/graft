@@ -3,6 +3,7 @@ import { has, type Args } from "browserkit/dist/args.js";
 import { out, printJson } from "browserkit/dist/output.js";
 import type { Command } from "browserkit/dist/usage.js";
 import type { DaemonHost } from "./host.js";
+import { failingLine, type FailingRoutine } from "./list-lines.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -14,7 +15,8 @@ import { join } from "node:path";
 export const attentionUsage = `Usage: graft attention [list] [--json]
        graft attention resolve <id> [--dismiss] [--json]
 
-  list     the chats, routines and sweeps waiting on you: id, what they ask, the page, since when
+  list     the chats, routines and sweeps waiting on you: id, what they ask, the page, since when,
+           and automations whose last run failed
   resolve  mark one done (you finished the check in the tab) so its run resumes; --dismiss
            cancels it instead`;
 
@@ -74,11 +76,43 @@ function savedList(): WaitingEntry[] {
   }
 }
 
-function print(entries: WaitingEntry[], args: Args, offline: boolean): void {
-  if (has(args, "json")) return printJson({ entries, ...(offline ? { offline: true } : {}) });
-  if (!entries.length) return out("Nothing is waiting on you.");
-  out(entries.map((entry) => describeWaiting(entry)).join("\n"));
+function print(
+  entries: WaitingEntry[],
+  args: Args,
+  offline: boolean,
+  failing: FailingRoutine[] = [],
+): void {
+  if (has(args, "json"))
+    return printJson({
+      entries,
+      ...(failing.length ? { failing } : {}),
+      ...(offline ? { offline: true } : {}),
+    });
+  if (!entries.length && !failing.length) return out("Nothing is waiting on you.");
+  const lines = [...entries.map((entry) => describeWaiting(entry)), ...failing.map(failingLine)];
+  out(lines.join("\n"));
   if (offline) out("(Graft is not running: this is the list it last saved.)");
+}
+
+/** Automations whose last run failed: they wait on the user too. */
+async function failing(host: DaemonHost): Promise<FailingRoutine[]> {
+  try {
+    const client = await host.connect();
+    const reply = await client.tool({
+      kind: "core.tool.call",
+      tool: "routine",
+      session: "cli",
+      arguments: { action: "failing" },
+    });
+    if (reply.isError === true) return [];
+    const text = ((reply.content as { text?: string }[] | undefined) ?? [])
+      .map((part) => part.text ?? "")
+      .join("");
+    const value = JSON.parse(text || "[]") as unknown;
+    return Array.isArray(value) ? (value as FailingRoutine[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 async function list(host: DaemonHost, args: Args): Promise<number> {
@@ -89,7 +123,7 @@ async function list(host: DaemonHost, args: Args): Promise<number> {
     print(savedList(), args, true);
     return 0;
   }
-  print((reply.entries as WaitingEntry[] | undefined) ?? [], args, false);
+  print((reply.entries as WaitingEntry[] | undefined) ?? [], args, false, await failing(host));
   return 0;
 }
 

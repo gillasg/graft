@@ -33,12 +33,21 @@ async function runWatcher(checkResult, options = {}) {
     updateRoutineRun: (_runId, patch) => updates.push(patch),
   };
   const checks = [];
+  const closed = [];
+  if (options.sites) routine.sites = options.sites;
   const browser = {
     isInstanceAvailable: () => true,
     browserForChat: () => undefined,
     pinChat: () => undefined,
+    closeChatTabs: (chatId) => closed.push(chatId),
     execute: async (chatId, toolCallId, raw) => {
-      checks.push({ chatId, toolCallId, code: raw.codeCell.code });
+      checks.push({
+        chatId,
+        toolCallId,
+        code: raw.codeCell.code,
+        timeoutMs: raw.codeCell.timeoutMs,
+      });
+      if (options.throws) throw new Error(options.throws);
       return JSON.stringify(checkResult);
     },
   };
@@ -70,7 +79,7 @@ async function runWatcher(checkResult, options = {}) {
   } finally {
     scheduler.close();
   }
-  return { updates, checks, invoked, routine, runs };
+  return { updates, checks, invoked, routine, runs, closed };
 }
 
 test("a watcher whose check is falsy is skipped without opening Pi", async () => {
@@ -117,4 +126,28 @@ test("a truthy check wakes the agent with the value it found", async () => {
       sites: [],
     },
   ]);
+});
+
+test("a skipped run records why it was skipped", async () => {
+  const { updates } = await runWatcher({ value: false, output: "" });
+  assert.equal(updates.at(-1).state, "skipped");
+  assert.match(updates.at(-1).lastError, /^SKIPPED: check returned false/);
+});
+
+test("a scheduled browser check gets 120s and its tabs are closed outside the cell", async () => {
+  const done = await runWatcher({
+    error: "TIMEOUT: browser cell did not finish; partial value returned",
+  });
+  assert.equal(done.checks[0].timeoutMs, 120_000);
+  assert.deepEqual(done.closed, [done.checks[0].chatId], "the timed-out check's tabs are closed");
+  assert.equal(done.updates.at(-1).state, "failed");
+  const thrown = await runWatcher({}, { throws: "socket closed" });
+  assert.deepEqual(thrown.closed, [thrown.checks[0].chatId], "closed even when the cell throws");
+});
+
+test("a one-site check starts with its site as the default for site.run", async () => {
+  const { checks } = await runWatcher({ value: false }, { sites: ["https://www.reddit.com/r/x"] });
+  assert.match(checks[0].code, /^globalThis\.__graftDefaultSite = "reddit\.com";\n/);
+  const many = await runWatcher({ value: false }, { sites: ["a.com", "b.com"] });
+  assert.doesNotMatch(many.checks[0].code, /__graftDefaultSite/);
 });

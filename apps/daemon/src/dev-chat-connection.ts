@@ -38,6 +38,7 @@ export function attachDevChatCommands(
   ) => BrowserContextAttachStatus,
   threadCoordination?: ThreadCoordinationService,
   handleExtra?: (candidate: unknown) => boolean,
+  bindChat?: (chatId: string) => void,
 ): void {
   const views = new Map<string, LiveView>();
   socket.on("message", (data: RawData, isBinary: boolean) => {
@@ -63,7 +64,14 @@ export function attachDevChatCommands(
       return;
     }
     if (request.kind === "command") {
-      void handleDevChatCommand(socket, service, request, attachBrowserContext, threadCoordination);
+      void handleDevChatCommand(
+        socket,
+        service,
+        request,
+        attachBrowserContext,
+        threadCoordination,
+        bindChat,
+      );
       return;
     }
     if (request.kind === "chat.subscribe") {

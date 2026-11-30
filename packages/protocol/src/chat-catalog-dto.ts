@@ -36,6 +36,8 @@ export const ChatCatalogItemSchema = ChatSummarySchema.extend({
     })
     .strict()
     .optional(),
+  /** Set while the chat has a run in flight: its lifecycle status alone still says "ready". */
+  running: z.boolean().optional(),
 }).strict();
 export const EffectivePiResourcesSchema = z
   .object({

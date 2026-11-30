@@ -94,6 +94,15 @@ test("one create command accepts and starts the first prompt before session setu
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(f.submissions.length, 1);
 });
+test("a cursor-box chat is bound to the browser it was typed in before its prompt runs", async () => {
+  const f = fixture();
+  const bound = [];
+  await createAndSubmitChat(f.socket, f.service, f.request, undefined, (chatId) =>
+    bound.push([chatId, f.submissions.length]),
+  );
+  assert.deepEqual(bound, [[f.messages[0].result.chat.chatId, 0]], "bound before the prompt");
+  f.finish();
+});
 test("stale browser context rejects the new prompt and cleans up its unstarted draft", async () => {
   const f = fixture();
   f.request.payload.initialSubmit.browserContexts = [{ target: {}, url: "https://example.com" }];
