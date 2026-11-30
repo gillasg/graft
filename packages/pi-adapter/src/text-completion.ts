@@ -3,6 +3,7 @@ import type { Api, AssistantMessage, Model, SimpleStreamOptions } from "@earendi
 import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { chooseCompletionModel } from "./completion-model.js";
 import { createGraftModelRuntime } from "./live-models.js";
+import { metered } from "./usage-ledger.js";
 
 // One plain completion with the model a new chat would use: the same runtime (auth.json and
 // models.json, so custom providers work) and the same default as the model picker.
@@ -66,14 +67,19 @@ export async function completeWithDefaultModel(
     model.reasoning && choice.thinking && THINKING.has(choice.thinking)
       ? (choice.thinking as SimpleStreamOptions["reasoning"])
       : undefined;
-  const reply = await runtime.completeSimple(
+  const reply = await metered(
+    options.sessionDirectory,
+    "completion",
     model,
-    {
-      systemPrompt: system,
-      messages: [{ role: "user", content: transcript(messages), timestamp: Date.now() }],
-    },
-    // OpenCode Go routes by session and refuses requests without one.
-    { ...(reasoning ? { reasoning } : {}), sessionId: randomUUID() },
+    runtime.completeSimple(
+      model,
+      {
+        systemPrompt: system,
+        messages: [{ role: "user", content: transcript(messages), timestamp: Date.now() }],
+      },
+      // OpenCode Go routes by session and refuses requests without one.
+      { ...(reasoning ? { reasoning } : {}), sessionId: randomUUID() },
+    ),
   );
   return replyText(reply, `${model.provider}/${model.id}`);
 }
@@ -87,7 +93,12 @@ export function siteToolModel(
     const sessionId = randomUUID();
     return {
       complete: (context) =>
-        runtime.completeSimple(model, context as never, { sessionId }) as never,
+        metered(
+          options.sessionDirectory,
+          "site_mapper",
+          model,
+          runtime.completeSimple(model, context as never, { sessionId }),
+        ) as never,
     };
   };
 }
@@ -109,10 +120,15 @@ export function fastToolModel(
     const reasoning = model.reasoning ? ("minimal" as SimpleStreamOptions["reasoning"]) : undefined;
     return {
       complete: (context) =>
-        runtime.completeSimple(model, context as never, {
-          ...(reasoning ? { reasoning } : {}),
-          sessionId: randomUUID(),
-        }) as never,
+        metered(
+          options.sessionDirectory,
+          "page_model",
+          model,
+          runtime.completeSimple(model, context as never, {
+            ...(reasoning ? { reasoning } : {}),
+            sessionId: randomUUID(),
+          }),
+        ) as never,
     };
   };
 }
@@ -130,8 +146,11 @@ export async function completeWithDefaultModelTools(
   },
 ): Promise<Record<string, unknown>> {
   const { runtime, model } = await defaultModel(options, {});
-  const reply = await runtime.completeSimple(model, context as never, {
-    sessionId: randomUUID(),
-  });
+  const reply = await metered(
+    options.sessionDirectory,
+    "tool_completion",
+    model,
+    runtime.completeSimple(model, context as never, { sessionId: randomUUID() }),
+  );
   return reply as unknown as Record<string, unknown>;
 }

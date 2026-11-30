@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { isAccountOperation, offeredOperations, withoutHandles } from "../dist/op-hygiene.js";
+import { operationEffect } from "../dist/effect.js";
+import { operationName } from "../dist/infer/operations.js";
+import { isTelemetry } from "../dist/filter.js";
+
+const op = (id, path, role = "read", method = "GET") => ({ id, path, role, method });
+
+test("token plumbing and account changes are not offered as reads", () => {
+  assert.equal(isAccountOperation(op("realtimeToken", "/api/v1/realtime/token", "auth")), true);
+  assert.equal(
+    isAccountOperation(op("updateUsername", "/svc/update-username", "action", "POST")),
+    true,
+  );
+  assert.equal(
+    isAccountOperation(op("generatedUsernames", "/svc/shreddit/graphql", "action", "POST")),
+    true,
+  );
+  assert.equal(isAccountOperation(op("getSubscriptionsPageV2", "/api/v1/subscriptions")), false);
+  const offered = offeredOperations([
+    op("realtimeToken", "/api/v1/realtime/token", "auth"),
+    op("listPosts", "/r/top.json"),
+  ]);
+  assert.deepEqual(
+    offered.map((item) => item.id),
+    ["listPosts"],
+  );
+  assert.equal(operationEffect(op("realtimeToken", "/api/v1/realtime/token", "auth")), "write");
+});
+
+test("a signed-in handle never becomes part of an operation name", () => {
+  assert.deepEqual(withoutHandles(["api", "v1", "user", "graftaeon", "public_profile"]), [
+    "api",
+    "v1",
+    "user",
+    "user",
+    "public_profile",
+  ]);
+  const name = operationName({
+    ...op("x", "/api/v1/user/graftaeon/public_profile"),
+    origin: "https://substack.com",
+    params: [],
+    responses: {},
+  });
+  assert.equal(name, "getUserPublicProfile");
+  assert.equal(withoutHandles(["@graftaeon", "posts"])[0], "user");
+});
+
+test("Microsoft OneCollector telemetry is dropped", () => {
+  const url = new URL("https://browser.events.data.microsoft.com/OneCollector/1.0/");
+  const exchange = {
+    method: "POST",
+    url: url.href,
+    status: 200,
+    requestHeaders: {},
+    responseHeaders: {},
+    responseBody: "{}",
+  };
+  assert.equal(isTelemetry(exchange, url), true);
+});

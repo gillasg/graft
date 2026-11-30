@@ -1,3 +1,4 @@
+import { offeredOperations } from "./op-hygiene.js";
 import { sourceMaps } from "./sourcemap-read.js";
 import { operationEffect } from "./effect.js";
 import { formatPace, paceExpectedMs, setBatchRate } from "./pace.js";
@@ -65,7 +66,7 @@ function required(value: unknown, what: string): string {
 async function operations(site: string): Promise<unknown> {
   const model = await loadCurrentModel(site);
   if (!model) throw new Error((await learnBlocked(site)) ?? `${site} is not mapped yet`);
-  return model.operations.map((op) => {
+  return offeredOperations(model.operations).map((op) => {
     const defaults = filledDefaults(op);
     return {
       id: op.id,

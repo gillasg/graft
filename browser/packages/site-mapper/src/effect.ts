@@ -54,6 +54,8 @@ export function operationEffect(operation: {
   kind?: string;
   role?: string;
 }): CallEffect {
+  // Sign-in and token plumbing hands out session values: never a plain read, even over GET.
+  if (operation.role === "auth" && !isCallEffect(operation.effect)) return "write";
   return inferEffect({
     override: operation.effect,
     method: operation.method,

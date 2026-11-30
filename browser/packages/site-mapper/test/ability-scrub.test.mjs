@@ -121,7 +121,7 @@ test("a password typed into a step becomes a caller input with no example", asyn
             kind: "steps",
             steps: [
               { kind: "fill", target: { role: "textbox", name: "Password" }, args: ["hunter2000"] },
-              { kind: "click", target: { role: "button", name: "Sign in" } },
+              { kind: "click", target: { role: "button", name: "Continue" } },
             ],
           },
         ],
