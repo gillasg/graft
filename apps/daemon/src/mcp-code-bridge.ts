@@ -1,4 +1,5 @@
 import type { McpBridge } from "@graft/pi-adapter";
+import { writeOutcomeLine, writeOutcomeOf, type WriteOutcome } from "@graft/protocol";
 import type { McpClientManager } from "./mcp-client-manager.js";
 import {
   indexServers,
@@ -67,7 +68,7 @@ export class McpCodeBridge implements McpBridge {
       args,
       withTimeout(signal),
     )) as CallResult;
-    if (result?.isError === true) throw new Error(toolText(result));
+    if (result?.isError === true) throw toolError(result);
     return toolValue(result);
   }
 
@@ -101,6 +102,16 @@ export class McpCodeBridge implements McpBridge {
 function withTimeout(signal?: AbortSignal): AbortSignal {
   const timeout = AbortSignal.timeout(MCP_CALL_TIMEOUT_MS);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+/** A failed call's error keeps its write outcome, so a cell never retries a write blind. */
+export function toolError(result: CallResult): Error & { writeOutcome?: WriteOutcome } {
+  const outcome = writeOutcomeOf(result.structuredContent);
+  const text = toolText(result);
+  if (!outcome) return new Error(text);
+  return Object.assign(new Error(`${text}\n${writeOutcomeLine(outcome)}`), {
+    writeOutcome: outcome,
+  });
 }
 
 function toolText(result: CallResult): string {

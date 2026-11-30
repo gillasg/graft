@@ -72,6 +72,8 @@ import { agentTabSummary, keepStepsTabs, unusedAgentTabs } from "./native-browse
 import { setOwnerTitle } from "./native-browser-owner.js";
 import type { BrowserIdentity } from "./native-worker-identity.js";
 import { uploadPaths } from "./code-upload-paths.js";
+import { recorderOf } from "./native-browser-network.js";
+import { stepWriteNote } from "./write-requests.js";
 
 const MAX_STEPS = 1000;
 const MAX_TRACE = 256;
@@ -237,6 +239,11 @@ function finish(cell: Cell, result: CellOutcome): void {
   finalize(cell, result);
 }
 
+/** The writes the cell's tabs sent while it ran, as a short note (empty when none). */
+function writesOf(cell: Cell, used: Set<number>): string {
+  return stepWriteNote(new Set([...used, ...cell.guarded]), cell.startedAt ?? 0, recorderOf);
+}
+
 function finalize(cell: Cell, result: CellOutcome): void {
   if (cells.delete(cell.run.cellId)) browserRun(cell.run.chatId, false);
   void releaseTabs(cell.guarded);
@@ -265,7 +272,7 @@ function finalize(cell: Cell, result: CellOutcome): void {
   send(cell.socket, {
     kind: "browser.code.result",
     cellId: cell.run.cellId,
-    output: ((result.output ?? "") + note).slice(0, 1_000_000),
+    output: ((result.output ?? "") + note + writesOf(cell, used)).slice(0, 1_000_000),
     ...cellPayload(result),
     ...(result.error ? { error: result.error.slice(0, 20000) } : {}),
     ...(result.reset ? { reset: true } : {}),

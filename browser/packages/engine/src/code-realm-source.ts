@@ -40,6 +40,7 @@ import { browserPosthocExtractApi } from "./code-api-posthoc-extract.js";
 import { browserDemoClawsApi } from "./code-api-demo-claws.js";
 import { browserPosthocNetApi } from "./code-api-posthoc-net.js";
 import { browserCauseApi } from "./code-api-cause.js";
+import { browserWriteFenceApi } from "./code-api-write-fence.js";
 import { browserPickApi } from "./code-api-pick.js";
 import { browserLiveViewApi } from "./code-api-live-view.js";
 
@@ -91,6 +92,7 @@ export function realmRuntimeSource(evaluate: (source: string) => unknown): void 
       browserDemoClawsApi,
       browserPosthocNetApi,
       browserCauseApi,
+      browserWriteFenceApi,
     ].join("\n"),
   );
 }

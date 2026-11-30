@@ -36,6 +36,23 @@ graft mcp                  # stdio MCP server
 
 The MCP server exposes `browser_code`, `browser_tabs`, `browser_context`, `crawl`, `site_mapper` and `extract` (the same tools Graft's chats use; calls with the same `session` share variables, tabs and files), plus `graft_run`, `graft_run_status`, `graft_result` and `graft_trace` to hand Graft a whole task. When the client supports MCP sampling, Graft can use the client's model for its own calls (`graft settings set mcpUseClientModel=true`).
 
+### Add Graft to your agent
+
+Install Graft first (below), then add its MCP server with one line:
+
+| Client         | One line                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| Claude Code    | `claude mcp add graft -- graft mcp`                                                                       |
+| Codex          | `codex mcp add graft -- graft mcp`                                                                        |
+| Gemini CLI     | `gemini mcp add graft graft mcp`                                                                          |
+| Cursor         | Add `"graft": { "command": "graft", "args": ["mcp"] }` under `mcpServers` in `~/.cursor/mcp.json`         |
+| VS Code        | `code --add-mcp '{"name":"graft","command":"graft","args":["mcp"]}'`                                      |
+| Claude Desktop | Add `"graft": { "command": "graft", "args": ["mcp"] }` under `mcpServers` in `claude_desktop_config.json` |
+
+Or tell your agent: _"Set up Graft by following `docs/agent-setup.md`."_
+
+Failed browser calls say whether a change may have reached the site (`writeStatus`) and what to do next (`retryRule`). Step results list the writes a step sent (`stateChangingRequests`), and `enteringCommit(name)` stops a retry from sending the same order twice.
+
 ## Install
 
 | OS                   | One-line install                                                                   |
