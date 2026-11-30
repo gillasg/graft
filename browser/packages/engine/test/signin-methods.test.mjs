@@ -16,7 +16,7 @@ function stub() {
 globalThis.chrome = stub();
 
 const { chooseMethod } = await import("../dist/native-browser-signin-method.js");
-const { clickOneTouchOnce, FIND_ONE_TOUCH } =
+const { clickOneTouchOnce, FIND_ONE_TOUCH, CHECK_STATE, waitForCheck } =
   await import("../dist/native-browser-signin-check.js");
 const { googleSignIn, FIND_GOOGLE_BUTTON } =
   await import("../dist/native-browser-signin-google.js");
@@ -77,6 +77,34 @@ test("the page-side finder treats hCaptcha and puzzle frames as puzzles", () => 
   assert.match(FIND_ONE_TOUCH, /hcaptcha/);
   assert.match(FIND_ONE_TOUCH, /bframe/);
   assert.match(FIND_ONE_TOUCH, /challenges\.cloudflare\.com/);
+});
+
+// A page whose only trace of the check is what querySelectorAll finds (no shadow roots, frames).
+function checkStateOn(found) {
+  const document = {
+    querySelectorAll: (selector) =>
+      selector === "*"
+        ? []
+        : Object.entries(found)
+            .filter(([key]) => selector.includes(key))
+            .flatMap(([, els]) => els),
+  };
+  return new Function("document", "return " + CHECK_STATE)(document);
+}
+
+// Batch 5 (AniList): Turnstile's iframe sits in a closed shadow root, so the check read "passed"
+// while it still said "Verifying...", the form went without a token and AniList refused it.
+test("a Turnstile answer field still empty is a check still waiting", () => {
+  assert.equal(checkStateOn({ "cf-turnstile-response": [{ value: "" }] }), "waiting");
+  assert.equal(checkStateOn({ "cf-turnstile-response": [{ value: "token" }] }), "passed");
+  assert.equal(checkStateOn({}), "passed");
+});
+
+test("before a submit, a check still verifying gets time to issue its token", async () => {
+  const states = ["waiting", "waiting", "passed"];
+  assert.equal(await waitForCheck(async () => states.shift(), 5_000, sleep), "passed");
+  assert.equal(states.length, 0);
+  assert.equal(await waitForCheck(async () => "waiting", 0, sleep), "waiting");
 });
 
 test("after its one click, a CAPTCHA tells the agent to hand off, not to click again", () => {

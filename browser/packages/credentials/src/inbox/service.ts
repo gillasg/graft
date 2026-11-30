@@ -14,7 +14,7 @@ import {
 import { ImapClient, imapDate, imapQuote } from "./imap.js";
 import { buildMessage, parseMessage, senderAddress, type ParsedMessage } from "./mime.js";
 import { assertPermitted, type InboxAction } from "./permissions.js";
-import { shieldMessage } from "./shield.js";
+import { htmlToVisibleText, shieldMessage } from "./shield.js";
 import { SmtpClient } from "./smtp.js";
 import { isOAuthProvider, type FetchLike, type OAuthProvider, type OAuthTokens } from "./oauth.js";
 import { freshAccessToken, sealOAuth, type InboxLogin } from "./oauth-secret.js";
@@ -178,7 +178,7 @@ export class AgentInbox {
     inbox?: string;
   }): Promise<{ code: string; inbox: string } | undefined> {
     const found = await this.#waitFor("wait_code", request, (message) =>
-      extractCode(`${message.subject}\n${message.text || message.html}`),
+      extractCode(`${message.subject}\n${message.text || htmlToVisibleText(message.html)}`),
     );
     return found ? { code: found.value, inbox: found.inbox } : undefined;
   }

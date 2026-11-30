@@ -43,12 +43,15 @@ export const FIND_ONE_TOUCH = `(() => {
 })()`;
 
 /** Whether the check let the form through: a token was issued, or a puzzle took over. */
-const CHECK_STATE = `(() => {
+export const CHECK_STATE = `(() => {
   ${DEEP}
   const shown = (el) => { const box = el.getBoundingClientRect(); return box.width > 20 && box.height > 20; };
   if (all('iframe[src*="recaptcha"][src*="bframe"], iframe[src*="arkoselabs"], iframe[src*="funcaptcha"]').some(shown)) return "puzzle";
   const tokens = all('[name="cf-turnstile-response"], [name="g-recaptcha-response"]');
   if (tokens.some((el) => el.value)) return "passed";
+  // Turnstile draws its checkbox in a closed shadow root: its iframe cannot be found, only the
+  // empty answer field it fills once the check clears (AniList read "passed" while "Verifying...").
+  if (all('[name="cf-turnstile-response"]').length) return "waiting";
   const widgets = all('iframe[src*="challenges.cloudflare.com"], iframe[src*="recaptcha"][src*="anchor"], .cf-turnstile').filter((el) => shown(el) && !/[?&]size=invisible\b/.test(el.src || ""));
   return widgets.length ? "waiting" : "passed";
 })()`;
@@ -89,9 +92,32 @@ export function clickOneTouchInTab(tabId: number): Promise<OneTouchOutcome> {
   return clickOneTouchOnce({
     scan: async () => (await evaluate(tabId, FIND_ONE_TOUCH)) as OneTouchScan | undefined,
     click: (x, y) => withBrowserDebugger(tabId, (debuggee) => clickAt(debuggee, x, y)),
-    state: async () => String(await evaluate(tabId, CHECK_STATE)),
+    state: () => checkStateInTab(tabId),
     sleep,
   });
+}
+
+/**
+ * Before a submit on a page with a check: give a check still verifying (Turnstile's managed mode
+ * clears on its own) a few seconds to issue its token, so the form is not sent without one.
+ */
+export async function waitForCheck(
+  state: () => Promise<string | undefined>,
+  waitMs = 10_000,
+  pause: (ms: number) => Promise<void> = sleep,
+): Promise<string | undefined> {
+  const deadline = Date.now() + waitMs;
+  let last = await state().catch(() => undefined);
+  while (last === "waiting" && Date.now() < deadline) {
+    await pause(500);
+    last = await state().catch(() => undefined);
+  }
+  return last;
+}
+
+/** The real tab's check state ("passed", "waiting" or "puzzle"). */
+export async function checkStateInTab(tabId: number): Promise<string | undefined> {
+  return String(await evaluate(tabId, CHECK_STATE));
 }
 
 /** Whether a one-touch check (not a puzzle) is on the page right now, waiting for its click. */

@@ -23,10 +23,27 @@ export function codeIn(text: string): string | undefined {
     /(?:code|otp|passcode|pin)[^A-Za-z0-9]{0,30}(?:is[^A-Za-z0-9]{0,5})?([A-Z]{0,3}-?\d{4,8})\b/i,
   );
   if (near?.[1]) return near[1].replace(/^[A-Z]{1,3}-/i, "");
+  const mixed = mixedCode(text);
+  if (mixed) return mixed;
   const before = text.match(/\b(\d{4,8})\b[^.]{0,40}(?:is your|is the|as your)/i);
   if (before?.[1]) return before[1];
-  const digits = [...text.matchAll(/\b\d{4,8}\b/g)].map((match) => match[0]);
+  const digits = [...text.matchAll(/(?<![#\w-])\d{4,8}\b/g)].map((match) => match[0]);
   return digits.find((value) => !/^(19|20)\d\d$/.test(value));
+}
+
+// Letters and digits mixed (Booking.com mails "3K7XQ2"): upper case only, at least one digit,
+// right after a code word or alone on its line, so ordinary words are never taken for one.
+const isMixed = (token: string) =>
+  /^[A-Z0-9]{4,8}$/.test(token) && /\d/.test(token) && /[A-Z]/.test(token);
+
+function mixedCode(text: string): string | undefined {
+  const after =
+    /(?:code|otp|passcode|pin)\b[^A-Za-z0-9]{0,30}(?:is\b[^A-Za-z0-9]{0,5})?([A-Za-z0-9]{4,8})\b/gi;
+  for (const match of text.matchAll(after)) if (match[1] && isMixed(match[1])) return match[1];
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .find(isMixed);
 }
 
 /** The site's own name ("github" for github.com) a message about it usually mentions. */

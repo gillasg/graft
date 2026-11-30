@@ -147,9 +147,11 @@ const PROBE = `(() => {
   // that username, so it is kept over the email. Labels count: npm's field is just name="name".
   const words = (el) => [el.name, el.id, el.placeholder, el.getAttribute("aria-label"), ...[...(el.labels || [])].map((l) => l.textContent)].join(" ");
   const texty = (el) => el !== password && ["text", "email", "tel", ""].includes(el.type);
-  const named = inputs.find((el) => texty(el) && el.type !== "email" && el.value && !el.value.includes("@") &&
+  // Only a username field on screen: a multi-step form (Chess.com) keeps the next step's field,
+  // pre-filled with a random suggestion, hidden in the same form.
+  const named = inputs.find((el) => texty(el) && shown(el) && el.type !== "email" && el.value && !el.value.includes("@") &&
     (el.autocomplete === "username" || /\\buser.?name\\b/i.test(words(el))));
-  const user = named || inputs.find((el) => texty(el) &&
+  const user = named || inputs.find((el) => texty(el) && shown(el) &&
     (/username|email/.test(el.autocomplete) || el.type === "email" || /user|email|login|account|identifier|phone|mobile/i.test(words(el))));
   const signup = password.autocomplete === "new-password" ||
     inputs.some((el) => el !== password && el.type === "password" && el.autocomplete === "new-password") ||
@@ -229,9 +231,18 @@ function vaultFieldInfo(this: HTMLInputElement): VaultForm | null {
   const texty = (el: HTMLInputElement) =>
     el !== this && ["text", "email", "tel", ""].includes(el.type);
   // A real username field (npm's "Username", name="name") is what the site signs in with.
+  const shown = (el: HTMLInputElement) => {
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return (
+      box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none"
+    );
+  };
+  // Only a username field on screen: a hidden one is a later step's random suggestion.
   const named = inputs.find(
     (el) =>
       texty(el) &&
+      shown(el) &&
       el.type !== "email" &&
       Boolean(el.value) &&
       !el.value.includes("@") &&
@@ -242,6 +253,7 @@ function vaultFieldInfo(this: HTMLInputElement): VaultForm | null {
     inputs.find(
       (el) =>
         texty(el) &&
+        shown(el) &&
         (/username|email/.test(el.autocomplete) ||
           el.type === "email" ||
           /user|email|login|account|identifier|phone|mobile/i.test(words(el))),
@@ -286,6 +298,17 @@ export function earlierIdentity(tabId: number, site: string): string {
   const typed = identities.get(tabId);
   if (!typed || typed.site !== site || Date.now() - typed.at > MAX_AGE) return "";
   return typed.value;
+}
+
+/**
+ * The username a login is saved under. A form read with none (bu.newPassword() filled the
+ * password before the username was typed, as on CodePen) takes the one the agent typed after.
+ */
+export function finalUsername(tabId: number, candidate: VaultCandidate): string {
+  if (candidate.username) return candidate.username;
+  const typed = identities.get(tabId);
+  if (typed && typed.site === candidate.site && typed.at >= candidate.at) return typed.value;
+  return earlierIdentity(tabId, candidate.site);
 }
 
 export function rememberVaultCandidate(
@@ -542,9 +565,10 @@ export async function finishVerifiedSignup(
 
 async function commitCandidate(
   tabId: number,
-  candidate: VaultCandidate,
+  made: VaultCandidate,
   ask: VaultAsk,
 ): Promise<VaultOutcome> {
+  const candidate = { ...made, username: finalUsername(tabId, made) };
   candidates.delete(tabId);
   if (await neverSave(candidate.site || new URL(candidate.url).hostname)) return "skipped";
   const answer = await saveVaultCandidate(candidate, ask);

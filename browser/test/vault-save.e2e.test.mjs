@@ -308,6 +308,32 @@ test(
         assert.equal(answer.title, "Welcome", stdout);
       });
 
+      // Batch 5 (CodePen): the login was saved with an empty username.
+      await sub("a username typed after bu.newPassword is saved with the login", async () => {
+        await vault.reset();
+        const { stdout } = await cell(`
+          page = await browser.openTab(${JSON.stringify(url("/vault/password-first"))}, { newTab: true });
+          await page.getByLabel("Your Name").fill("New User");
+          await bu.newPassword();
+          await page.getByLabel("Email").fill(${JSON.stringify(NEW.username)});
+          await page.getByLabel("Choose a username").fill("graft-new");
+          await page.getByRole("button", { name: "Submit" }).click();
+          await page.title()`);
+        assert.match(stdout, /saved to Agent Accounts/, stdout);
+        const [saved] = await savedLogins();
+        assert.equal(saved.username, "graft-new", stdout);
+      });
+
+      // Batch 5 (Chess.com): a hidden random username suggestion was saved instead of the email.
+      await sub("a hidden username suggestion is not saved as the login", async () => {
+        await vault.reset();
+        const { stdout } = await cell(fillAndSubmit(url("/vault/hidden-suggestion")));
+        assert.match(stdout, /saved to Agent Accounts/, stdout);
+        assert.deepEqual(await savedLogins(), [
+          { username: NEW.username, password: NEW.password, host: "127.0.0.1" },
+        ]);
+      });
+
       await sub("a button that does not say submit still saves", async () => {
         await vault.reset();
         const { stdout } = await cell(

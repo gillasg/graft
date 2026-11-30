@@ -79,6 +79,7 @@ import {
   takeNativeInitialSubmit,
 } from "./native-worker-tabs.js";
 import { extensionBuild } from "./extension-build.js";
+import { mayReloadForBuild, noteWorkerStart, type ReloadStorage } from "./self-reload.js";
 import { reportLink } from "./link-state.js";
 
 const NATIVE_HOST = "com.graft.native_host";
@@ -403,16 +404,15 @@ function handleNativeSettings(candidate: unknown, socket: WebSocket): boolean {
   );
 }
 
-const SELF_RELOAD_KEY = "graft-last-self-reload";
-const SELF_RELOAD_GAP_MS = 10 * 60_000;
+const reloadStorage: ReloadStorage = {
+  get: (key) => chrome.storage.local.get(key).catch(() => ({})),
+  set: (items) => chrome.storage.local.set(items).catch(() => undefined),
+  remove: (key) => chrome.storage.local.remove(key).catch(() => undefined),
+};
+void noteWorkerStart(reloadStorage);
 
-// At most one self-reload per 10 minutes: an extension loaded from another folder never matches
-// the daemon's build, and must not reload on every heartbeat.
 async function reloadForNewBuild(): Promise<void> {
-  const stored = await chrome.storage.local.get(SELF_RELOAD_KEY).catch(() => ({}));
-  const last = Number((stored as Record<string, unknown>)[SELF_RELOAD_KEY] ?? 0);
-  if (Date.now() - last < SELF_RELOAD_GAP_MS) return;
-  await chrome.storage.local.set({ [SELF_RELOAD_KEY]: Date.now() }).catch(() => undefined);
+  if (!(await mayReloadForBuild(reloadStorage))) return;
   reportLink("reconnecting", "extension build changed; reloading");
   chrome.runtime.reload();
 }
