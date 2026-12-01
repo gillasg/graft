@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
-import { rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   freeLocalPort,
@@ -9,6 +8,9 @@ import {
   runGraft,
   waitFor,
 } from "./cli-exec.mjs";
+import { graftDataDir, siteDir, siteToApiHome } from "./graft-paths.mjs";
+import { listTabCount, tabLeak } from "./graft-tabs.mjs";
+import { scanTextForLeaks } from "./leak-guard.mjs";
 import { createHttpMcpClient, createStdioMcpClient } from "./mcp-client.mjs";
 
 export function normalizeSiteHost(siteUrl) {
@@ -20,8 +22,7 @@ export function normalizeSiteHost(siteUrl) {
 }
 
 async function clearPriorSiteMap(host) {
-  const root = process.env.SITE_TO_API_HOME || join(homedir(), ".site-to-api");
-  const candidates = [join(root, "sites", host), join(root, "sites", host.replace(/:/g, "_"))];
+  const candidates = [siteDir(host), join(siteToApiHome(), "sites", host.replace(/:/g, "_"))];
   for (const dir of candidates) {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
@@ -68,9 +69,7 @@ function extractFirstRef(findResult, host) {
   const text = findResult?.content?.[0]?.text ?? "";
   try {
     const arr = JSON.parse(text);
-    if (Array.isArray(arr) && arr.length > 0) {
-      return String(arr[0]).split(" · ")[0].trim();
-    }
+    if (Array.isArray(arr) && arr.length > 0) return String(arr[0]).split(" · ")[0].trim();
   } catch {
     // Fall back to regex extraction.
   }
@@ -161,15 +160,7 @@ async function startHttpServer(port) {
   };
 }
 
-async function testHttpMcp(host) {
-  const tokenRes = await runGraft(["mcp", "token", "create", "--name", "mac-soak-client"], {
-    timeoutMs: 15_000,
-  });
-  const token = tokenRes.stdout.trim().split(/\r?\n/).at(-1)?.trim() ?? "";
-  if (tokenRes.code !== 0 || !token.startsWith("graft_mcp_")) {
-    return { ok: false, error: "Failed to create MCP bearer token" };
-  }
-  const port = await freeLocalPort();
+async function httpMcpProof(port, host, token) {
   const server = await startHttpServer(port);
   try {
     const unauth = createHttpMcpClient({ url: server.url });
@@ -200,10 +191,117 @@ async function testHttpMcp(host) {
   }
 }
 
+async function testHttpMcp(host) {
+  const tokenRes = await runGraft(["mcp", "token", "create", "--name", "mac-soak-client"], {
+    timeoutMs: 15_000,
+  });
+  const token = tokenRes.stdout.trim().split(/\r?\n/).at(-1)?.trim() ?? "";
+  if (tokenRes.code !== 0 || !token.startsWith("graft_mcp_")) {
+    return { ok: false, error: "Failed to create MCP bearer token" };
+  }
+  const port = await freeLocalPort();
+  return httpMcpProof(port, host, token);
+}
+
+async function collectFiles(dir, files = []) {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) await collectFiles(full, files);
+    else if (entry.isFile()) files.push(full);
+  }
+  return files;
+}
+
+/** Saved abilities and operations must never carry a cookie, bearer value or API key in the clear. */
+async function scanSavedAbility(host) {
+  const files = await collectFiles(siteDir(host));
+  const findings = [];
+  let scanned = 0;
+  for (const file of files) {
+    if (!/\.(json|js|mjs|ts|md|txt|har)$/i.test(file)) continue;
+    const info = await stat(file).catch(() => null);
+    if (!info) continue;
+    scanned += 1;
+    const text = await readFile(file, "utf8").catch(() => "");
+    for (const hit of scanTextForLeaks(text)) findings.push({ file, pattern: hit.pattern });
+    if (/"authorization"\s*:\s*"/i.test(text) && !/\[REDACTED/i.test(text)) {
+      findings.push({ file, pattern: "authorization-header" });
+    }
+  }
+  return { ok: findings.length === 0, scanned, findings: findings.slice(0, 20) };
+}
+
+async function ledgerLines() {
+  const path = join(graftDataDir(), "tool-usage.jsonl");
+  const raw = await readFile(path, "utf8").catch(() => "");
+  return raw.split(/\r?\n/).filter((line) => line.trim().length > 0).length;
+}
+
+function pickReadOperation(ops) {
+  const operations = Array.isArray(ops?.operations) ? ops.operations : [];
+  const read = operations.find(
+    (op) => op.method === "GET" && !op.capabilities?.includes("irreversible"),
+  );
+  const chosen = read ?? operations[0];
+  if (!chosen) return undefined;
+  const params = {};
+  if (chosen.inputs?.includes("q")) params.q = "dune";
+  else if (chosen.inputs?.includes("query")) params.query = "dune";
+  return { id: chosen.id, params, method: chosen.method };
+}
+
+/** Rung-0: the saved site API answers with no model turn and leaves no tab behind. */
+async function replayRungZero(host, operation) {
+  const tabsBefore = await listTabCount();
+  const usageBefore = await ledgerLines();
+  const res = await runGraft(
+    ["call", host, operation.id, JSON.stringify(operation.params), "--transport", "page"],
+    { timeoutMs: 120_000 },
+  );
+  const tabsAfter = await listTabCount();
+  const usageAfter = await ledgerLines();
+  return {
+    ok:
+      res.code === 0 &&
+      usageBefore === usageAfter &&
+      tabLeak(tabsBefore, tabsAfter).leakedTabs === 0,
+    operation: operation.id,
+    exitCode: res.code,
+    modelCalls: usageAfter - usageBefore,
+    tabs: tabLeak(tabsBefore, tabsAfter),
+    bytes: res.stdout.trim().length,
+    error: res.code === 0 ? undefined : res.stderr.trim().slice(-300),
+  };
+}
+
+async function exportOpenApi(ctx, host) {
+  const out = join(ctx.outDir, "site-api-export");
+  const res = await runGraft(["export", host, "--out", out], { timeoutMs: 90_000 });
+  const spec = await readFile(join(out, "openapi.json"), "utf8").catch(() => "");
+  let pathCount;
+  try {
+    pathCount = Object.keys(JSON.parse(spec).paths ?? {}).length;
+  } catch {
+    pathCount = 0;
+  }
+  return { ok: res.code === 0 && pathCount > 0, exitCode: res.code, pathCount };
+}
+
 export async function runMcpPhase(ctx) {
   const host = normalizeSiteHost(ctx.site);
   await clearPriorSiteMap(host);
   const mapping = await driveFreshSiteMapping(ctx.site, host, ctx.model, ctx.thinking);
+  const abilitiesTest = await runGraft(["abilities", "test", "--all"], { timeoutMs: 120_000 });
+  const abilityLeak = await scanSavedAbility(host);
+  const ops = parseTrailingJson(
+    (await runGraft(["ops", host, "--json"], { timeoutMs: 20_000 })).stdout,
+  );
+  const operation = pickReadOperation(ops);
+  const rungZero = operation
+    ? await replayRungZero(host, operation)
+    : { ok: false, error: "No mapped operation to replay" };
+  const openapi = await exportOpenApi(ctx, host);
   const stdio = await testStdioMcp(host);
   const streamableHttp = await testHttpMcp(host);
   const proof = {
@@ -215,6 +313,10 @@ export async function runMcpPhase(ctx) {
       operationsCount: mapping.operationsCount,
       abilitiesCount: mapping.abilitiesCount,
     },
+    abilitiesTest: { ok: abilitiesTest.code === 0, exitCode: abilitiesTest.code },
+    abilityLeak,
+    rungZero,
+    openapi,
     stdio,
     streamableHttp,
   };
@@ -223,9 +325,13 @@ export async function runMcpPhase(ctx) {
     `${JSON.stringify(proof, null, 2)}\n`,
     "utf8",
   );
-  return {
-    ok: stdio.ok && streamableHttp.ok && (mapping.mapped || mapping.ok),
-    proof,
-    chatResults: mapping.chatResult ? [mapping.chatResult] : [],
-  };
+  const ok =
+    stdio.ok &&
+    streamableHttp.ok &&
+    (mapping.mapped || mapping.ok) &&
+    proof.abilitiesTest.ok &&
+    abilityLeak.ok &&
+    rungZero.ok &&
+    openapi.ok;
+  return { ok, proof, chatResults: mapping.chatResult ? [mapping.chatResult] : [] };
 }

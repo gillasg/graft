@@ -2,6 +2,8 @@ import { access, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cdpTargets, execAsync, parseTrailingJson, runGraft, waitFor } from "./cli-exec.mjs";
+import { auditDaemonLog } from "./daemon-audit.mjs";
+import { listTabCount } from "./graft-tabs.mjs";
 
 async function fileExists(path) {
   try {
@@ -73,6 +75,8 @@ export async function runHealthPhase(ctx) {
   const manifest = await checkNativeManifest();
   const launchd = await checkLaunchdDaemon();
   const targets = ctx.cdpPort ? await cdpTargets(ctx.cdpPort).catch(() => []) : [];
+  const daemon = await auditDaemonLog();
+  const tabBaseline = await listTabCount();
   const statusJson = parseTrailingJson(statusRes.stdout);
   const browsersJson = parseTrailingJson(browsersRes.stdout);
   const required = ["daemon", "protocol", "extension", "supervisor", "model", "data"];
@@ -95,5 +99,7 @@ export async function runHealthPhase(ctx) {
     nativeManifest: manifest,
     launchd,
     cdpTargetCount: targets.length,
+    daemon,
+    tabBaseline,
   };
 }

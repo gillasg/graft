@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       model:
-        description: Model for Graft chats and QA audit (provider/id)
+        description: Model for Graft itself (provider/id)
         required: false
         default: google/gemini-4-hydrogen
         type: string
       thinking:
-        description: Thinking level for model runs
+        description: Thinking level for Graft's model
         required: false
         default: medium
         type: choice
@@ -17,13 +17,18 @@ on:
           - low
           - medium
           - high
+      qa_model:
+        description: Model for the OpenCode QA pilot (provider/id#variant)
+        required: false
+        default: opencode-go/deepseek-v4.1-flash#high
+        type: string
       fresh_mcp_site:
         description: Public site for fresh Site-to-API + live MCP (stdio and Streamable HTTP) soak
         required: false
         default: https://openlibrary.org
         type: string
       run_qa_agent:
-        description: Run autonomous Gemini 4 Hydrogen QA + Retina screenshot inspection
+        description: Run the autonomous OpenCode QA pilot and Retina screenshot inspection
         required: false
         default: true
         type: boolean
@@ -35,11 +40,11 @@ permissions:
 jobs:
   soak:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure Gemini auth
+      - name: Configure Graft model auth
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SOAK_MODEL: ${{ inputs.model }}
@@ -71,6 +76,38 @@ jobs:
             fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings, null, 2) + "\n", { mode: 0o600 });
           '
           chmod 600 "$HOME/.pi/agent/auth.json" "$HOME/.pi/agent/settings.json"
+
+      - name: Install OpenCode QA driver
+        run: |
+          set -euo pipefail
+          bin="$HOME/.opencode/bin/opencode"
+          if [ ! -x "$bin" ]; then
+            curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path
+          fi
+          if [ ! -x "$bin" ]; then
+            echo "OpenCode did not install at $bin" >&2
+            exit 1
+          fi
+          printf '%s\n' "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          "$bin" --version
+
+      - name: Import OpenCode QA auth
+        env:
+          OPENCODE_AUTH_JSON: ${{ secrets.OPENCODE_AUTH_JSON }}
+          RUN_QA_AGENT: ${{ inputs.run_qa_agent }}
+        run: |
+          set -euo pipefail
+          if [ "${RUN_QA_AGENT:-true}" != "true" ]; then
+            echo "QA pilot disabled for this run."
+            exit 0
+          fi
+          if [ -z "${OPENCODE_AUTH_JSON:-}" ]; then
+            echo "::error title=Missing OPENCODE_AUTH_JSON::run_qa_agent is true but the OPENCODE_AUTH_JSON secret is empty; add it before running the soak." >&2
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$OPENCODE_AUTH_JSON" | opencode --standalone auth import
+          opencode --standalone auth list
 
       - uses: pnpm/action-setup@v4
         with:
@@ -143,22 +180,56 @@ jobs:
           printf 'SOAK_EXTENSION_DIR=%s\n' "$PWD/apps/chrome-extension/native-dist" >> "$GITHUB_ENV"
           printf 'SOAK_OUT_DIR=%s\n' "$RUNNER_TEMP/mac-soak-artifacts" >> "$GITHUB_ENV"
 
-      - name: Grant screen capture permission
+      - name: Grant screen capture and accessibility permission
         run: |
           set -euo pipefail
           node_bin="$(command -v node)"
-          python3 - "$node_bin" <<'PY'
+          ffmpeg_bin="$(command -v ffmpeg || true)"
+          ffprobe_bin="$(command -v ffprobe || true)"
+          python3 - "$node_bin" "$ffmpeg_bin" "$ffprobe_bin" <<'PY'
           import os, sqlite3, sys, time
           home = os.environ["HOME"]
-          clients = ["/usr/sbin/screencapture", "/bin/bash", "/bin/zsh", sys.argv[1]]
+          clients = [p for p in ["/usr/sbin/screencapture", "/usr/bin/osascript", "/bin/bash", "/bin/zsh"] + sys.argv[1:] if p]
+          services = ["kTCCServiceScreenCapture", "kTCCServiceAccessibility"]
           db = os.path.join(home, "Library/Application Support/com.apple.TCC/TCC.db")
           if os.path.exists(db):
               con = sqlite3.connect(db, timeout=10)
               cols = [row[1] for row in con.execute("pragma table_info(access)")]
               now = int(time.time())
+              for service in services:
+                  for client in clients:
+                      row = {name: None for name in cols}
+                      row["service"] = service
+                      row["client"] = client
+                      if "client_type" in row: row["client_type"] = 1
+                      if "auth_value" in row: row["auth_value"] = 2
+                      if "allowed" in row: row["allowed"] = 1
+                      if "auth_reason" in row: row["auth_reason"] = 4
+                      if "auth_version" in row: row["auth_version"] = 1
+                      if "prompt_count" in row: row["prompt_count"] = 0
+                      if "indirect_object_identifier_type" in row: row["indirect_object_identifier_type"] = 0
+                      if "indirect_object_identifier" in row: row["indirect_object_identifier"] = "UNUSED"
+                      if "flags" in row: row["flags"] = 0
+                      if "last_modified" in row: row["last_modified"] = now
+                      if "boot_uuid" in row: row["boot_uuid"] = "UNUSED"
+                      if "last_reminded" in row: row["last_reminded"] = now
+                      con.execute("DELETE FROM access WHERE service=? AND client=?", (service, client))
+                      con.execute(f"INSERT INTO access ({','.join(cols)}) VALUES ({','.join('?' for _ in cols)})", [row[n] for n in cols])
+              con.commit()
+              con.close()
+          PY
+          sudo /usr/bin/python3 - "$node_bin" "$ffmpeg_bin" "$ffprobe_bin" <<'PY'
+          import sqlite3, sys, time
+          clients = [p for p in ["/usr/sbin/screencapture", "/usr/bin/osascript", "/bin/bash", "/bin/zsh"] + sys.argv[1:] if p]
+          services = ["kTCCServiceScreenCapture", "kTCCServiceAccessibility"]
+          db = "/Library/Application Support/com.apple.TCC/TCC.db"
+          con = sqlite3.connect(db, timeout=10)
+          cols = [row[1] for row in con.execute("pragma table_info(access)")]
+          now = int(time.time())
+          for service in services:
               for client in clients:
                   row = {name: None for name in cols}
-                  row["service"] = "kTCCServiceScreenCapture"
+                  row["service"] = service
                   row["client"] = client
                   if "client_type" in row: row["client_type"] = 1
                   if "auth_value" in row: row["auth_value"] = 2
@@ -172,44 +243,16 @@ jobs:
                   if "last_modified" in row: row["last_modified"] = now
                   if "boot_uuid" in row: row["boot_uuid"] = "UNUSED"
                   if "last_reminded" in row: row["last_reminded"] = now
-                  con.execute("DELETE FROM access WHERE service=? AND client=?", ("kTCCServiceScreenCapture", client))
+                  con.execute("DELETE FROM access WHERE service=? AND client=?", (service, client))
                   con.execute(f"INSERT INTO access ({','.join(cols)}) VALUES ({','.join('?' for _ in cols)})", [row[n] for n in cols])
-              con.commit()
-              con.close()
-          PY
-          sudo /usr/bin/python3 - "$node_bin" <<'PY'
-          import sqlite3, sys, time
-          clients = ["/usr/sbin/screencapture", "/bin/bash", "/bin/zsh", sys.argv[1]]
-          db = "/Library/Application Support/com.apple.TCC/TCC.db"
-          con = sqlite3.connect(db, timeout=10)
-          cols = [row[1] for row in con.execute("pragma table_info(access)")]
-          now = int(time.time())
-          for client in clients:
-              row = {name: None for name in cols}
-              row["service"] = "kTCCServiceScreenCapture"
-              row["client"] = client
-              if "client_type" in row: row["client_type"] = 1
-              if "auth_value" in row: row["auth_value"] = 2
-              if "allowed" in row: row["allowed"] = 1
-              if "auth_reason" in row: row["auth_reason"] = 4
-              if "auth_version" in row: row["auth_version"] = 1
-              if "prompt_count" in row: row["prompt_count"] = 0
-              if "indirect_object_identifier_type" in row: row["indirect_object_identifier_type"] = 0
-              if "indirect_object_identifier" in row: row["indirect_object_identifier"] = "UNUSED"
-              if "flags" in row: row["flags"] = 0
-              if "last_modified" in row: row["last_modified"] = now
-              if "boot_uuid" in row: row["boot_uuid"] = "UNUSED"
-              if "last_reminded" in row: row["last_reminded"] = now
-              con.execute("DELETE FROM access WHERE service=? AND client=?", ("kTCCServiceScreenCapture", client))
-              con.execute(f"INSERT INTO access ({','.join(cols)}) VALUES ({','.join('?' for _ in cols)})", [row[n] for n in cols])
           con.commit()
           con.close()
           PY
           sudo killall tccd || true
           plist="$HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist"
           mkdir -p "$(dirname "$plist")"
-          for bin in /usr/sbin/screencapture /bin/bash /bin/zsh "$node_bin"; do
-            defaults write "$plist" "$bin" -date "3024-01-01 00:00:00 +0000"
+          for bin in /usr/sbin/screencapture /usr/bin/osascript /bin/bash /bin/zsh "$node_bin" "$ffmpeg_bin" "$ffprobe_bin"; do
+            if [ -n "$bin" ]; then defaults write "$plist" "$bin" -date "3024-01-01 00:00:00 +0000"; fi
           done
           killall cfprefsd || true
 
@@ -217,6 +260,7 @@ jobs:
         env:
           GRAFT_SOAK_MODEL: ${{ inputs.model }}
           GRAFT_SOAK_THINKING: ${{ inputs.thinking }}
+          GRAFT_SOAK_QA_MODEL: ${{ inputs.qa_model }}
           GRAFT_SOAK_SITE: ${{ inputs.fresh_mcp_site }}
           GRAFT_SOAK_QA: ${{ inputs.run_qa_agent }}
         run: |
@@ -226,6 +270,7 @@ jobs:
             --out "$SOAK_OUT_DIR" \
             --model "$GRAFT_SOAK_MODEL" \
             --thinking "$GRAFT_SOAK_THINKING" \
+            --qa-model "$GRAFT_SOAK_QA_MODEL" \
             --site "$GRAFT_SOAK_SITE" \
             --qa "$GRAFT_SOAK_QA" \
             --chrome "$SOAK_CHROME_BIN" \
@@ -237,12 +282,15 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf "$HOME/.pi/agent/auth.json" "$HOME/.pi/agent/settings.json" "$RUNNER_TEMP/mac-soak-tmp-auth"
+          rm -rf "$HOME/.local/share/opencode" "$HOME/.config/opencode" "$HOME/.local/state/opencode"
+          rm -rf "$HOME/Library/Application Support/opencode" "$HOME/Library/Caches/opencode" "$HOME/Library/Logs/opencode"
 
       - name: Pre-upload leak guard
         id: leak_guard
         if: always()
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENCODE_AUTH_JSON: ${{ secrets.OPENCODE_AUTH_JSON }}
         run: |
           set -euo pipefail
           out_dir="${{ runner.temp }}/mac-soak-artifacts"

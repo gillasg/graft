@@ -65,6 +65,23 @@ export function runGraft(args, options = {}) {
   return execAsync(process.execPath, [cli, ...args], options);
 }
 
+/** One browser-code cell through `graft repl -` (code on stdin, so long cells never hit argv limits). */
+export function runGraftCell(code, options = {}) {
+  const args = [
+    "repl",
+    "-",
+    "--session",
+    options.session ?? "mac-soak",
+    "--timeout",
+    String(options.timeoutSec ?? 90),
+  ];
+  return runGraft(args, { ...options, input: code });
+}
+
+export function parseCellJson(result) {
+  return parseTrailingJson(result?.stdout ?? "");
+}
+
 export function parseTrailingJson(text) {
   const start = text.indexOf("{");
   const arr = text.indexOf("[");

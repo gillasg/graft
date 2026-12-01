@@ -1,29 +1,13 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
-import { parseTrailingJson, runGraft } from "./cli-exec.mjs";
-import { aggregateSpend, formatSpendMarkdown, normalizeGeminiUsage } from "./spend.mjs";
+import { graftDataDir } from "./graft-paths.mjs";
+import { execAsync } from "./cli-exec.mjs";
+import { runOpencodeQa } from "./opencode-run.mjs";
+import { buildQaBrief } from "./qa-brief.mjs";
+import { aggregateSpend, formatSpendMarkdown } from "./spend.mjs";
 
-function graftDataDir() {
-  if (process.env.GRAFT_DATA_DIR) return process.env.GRAFT_DATA_DIR;
-  if (process.platform === "darwin")
-    return join(homedir(), "Library", "Application Support", "Graft", "data");
-  return join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "graft", "data");
-}
-
-async function readGeminiKey() {
-  if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY.trim();
-  const piDir = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
-  const raw = await readFile(join(piDir, "auth.json"), "utf8").catch(() => "");
-  if (!raw) return "";
-  try {
-    const parsed = JSON.parse(raw);
-    return String(parsed?.google?.key ?? "").trim();
-  } catch {
-    return "";
-  }
-}
+const MAX_SHOTS = 24;
 
 async function readToolUsageLedger() {
   const path = join(graftDataDir(), "tool-usage.jsonl");
@@ -43,125 +27,182 @@ async function readToolUsageLedger() {
 
 async function collectScreenshots(outDir) {
   const dir = join(outDir, "screenshots");
-  const files = await readdir(dir).catch(() => []);
+  const files = (await readdir(dir).catch(() => [])).filter((name) => name.endsWith(".png")).sort();
   const shots = [];
-  for (const name of files.filter((f) => f.endsWith(".png")).slice(0, 6)) {
-    const buf = await readFile(join(dir, name)).catch(() => null);
-    if (!buf || buf.length === 0) continue;
-    shots.push({ name, base64: buf.toString("base64") });
+  for (const name of files.slice(0, MAX_SHOTS)) {
+    shots.push(join(dir, name));
   }
   return shots;
 }
 
-function buildQaPrompt(phaseResults, shots) {
-  return [
-    "You are auditing a live macOS 26 soak run of Graft (Chrome extension + daemon + CLI).",
-    "Inspect the attached Retina macOS screenshots for font rendering, clipping, alignment, spacing, and dark-mode polish.",
-    "Also review the structured phase results below and output ONLY valid JSON with keys:",
-    '{"overallPass": boolean, "uiFindings": string[], "frictionDetected": boolean, "recommendedFollowUp": string | null, "summary": string}.',
-    `Screenshots attached: ${shots.map((s) => s.name).join(", ") || "none"}.`,
-    `Phase results: ${JSON.stringify(phaseResults).slice(0, 6000)}`,
-  ].join("\n");
+function phaseSummary(phases) {
+  return phases.map((phase) => ({
+    name: phase.name,
+    ok: phase.ok,
+    durationMs: phase.durationMs,
+    error: phase.error ? String(phase.error).slice(0, 200) : undefined,
+  }));
 }
 
-async function callGeminiVisionAudit(apiKey, model, phaseResults, shots) {
-  const bareModel = model.includes("/") ? model.split("/").slice(1).join("/") : model;
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(bareModel)}:generateContent`;
-  const parts = [{ text: buildQaPrompt(phaseResults, shots) }];
-  for (const shot of shots) {
-    parts.push({ inlineData: { mimeType: "image/png", data: shot.base64 } });
+function severityRows(critique) {
+  const findings = Array.isArray(critique?.findings) ? critique.findings : [];
+  const rows = findings.map((item) => ({
+    level: String(item.level ?? "P2").toUpperCase(),
+    area: String(item.area ?? "general"),
+    finding: String(item.finding ?? ""),
+    followUp: String(item.followUp ?? ""),
+  }));
+  const order = { P0: 0, P1: 1, P2: 2 };
+  return rows.sort((left, right) => (order[left.level] ?? 3) - (order[right.level] ?? 3));
+}
+
+function visionRows(critique) {
+  const items = Array.isArray(critique?.visionFindings) ? critique.visionFindings : [];
+  return items.map((item) => ({
+    screenshot: String(item.screenshot ?? ""),
+    level: String(item.level ?? "P2").toUpperCase(),
+    finding: String(item.finding ?? ""),
+  }));
+}
+
+function severityTable(rows) {
+  if (rows.length === 0) return ["No P0/P1/P2 findings reported."];
+  const lines = ["| Level | Area | Finding | Suggested follow-up |", "| --- | --- | --- | --- |"];
+  for (const row of rows) {
+    lines.push(`| ${row.level} | ${row.area} | ${row.finding} | ${row.followUp} |`);
   }
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts }],
-      generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
-    }),
-    signal: globalThis.AbortSignal?.timeout(90_000),
-  });
-  if (!res.ok) throw new Error(`Gemini QA audit HTTP ${res.status}`);
-  const body = await res.json();
-  const text = body?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "{}";
-  const usage = normalizeGeminiUsage(body?.usageMetadata, model);
-  return { critique: JSON.parse(text), usage };
+  return lines;
 }
 
-async function runAdaptiveFollowUp(followUpPrompt, model, thinking) {
-  if (!followUpPrompt || typeof followUpPrompt !== "string") return undefined;
-  const res = await runGraft(
-    [
-      "run",
-      followUpPrompt.slice(0, 400),
-      "--model",
-      model,
-      "--thinking",
-      thinking,
-      "--timeout",
-      "2",
-      "--json",
-    ],
-    { timeoutMs: 130_000 },
-  );
-  const parsed = parseTrailingJson(res.stdout);
-  const first = Array.isArray(parsed) ? parsed[0] : undefined;
-  return first ? { ...first, model } : undefined;
+function visionLines(region) {
+  if (region.length === 0) return ["No visual findings reported."];
+  return region.map((row) => `- ${row.level} · ${row.screenshot}: ${row.finding}`);
 }
 
-export function renderSoakReport({ ctx, phases, spend, qaAudit }) {
+function qaSection(qaAudit) {
+  if (!qaAudit) return ["## Autonomous QA", "", "QA driver was not run.", ""];
+  const notRun = qaAudit.error ?? (qaAudit.skipped ? qaAudit.reason : undefined);
+  if (notRun) return ["## Autonomous QA", "", `- Not run: ${notRun}`, ""];
+  return [
+    "## Autonomous QA (OpenCode Go)",
+    "",
+    `- Driver model: \`${qaAudit.driver?.model ?? "unknown"}\``,
+    `- Overall pass: ${qaAudit.critique?.overallPass ?? "n/a"}`,
+    `- Summary: ${qaAudit.critique?.summary ?? "n/a"}`,
+    "",
+    "### P0 / P1 / P2",
+    "",
+    ...severityTable(severityRows(qaAudit.critique)),
+    "",
+    "### Retina vision critique",
+    "",
+    ...visionLines(visionRows(qaAudit.critique)),
+    "",
+  ];
+}
+
+function hygieneSection(hygiene) {
+  if (!hygiene) return [];
+  const soak = hygiene.daemon?.soak ?? {};
+  return [
+    "## Hygiene",
+    "",
+    `- Daemon event-loop blocks added by this soak: ${soak.newBlocks ?? "n/a"} (${soak.newTotalMs ?? 0} ms total, worst ${soak.newMaxMs ?? 0} ms)`,
+    `- Leaked tabs: ${hygiene.tabs?.leakedTabs ?? "n/a"}`,
+    `- Duplicate bookmarks: ${hygiene.bookmarks?.duplicates ?? "n/a"}`,
+    "",
+  ];
+}
+
+export function renderSoakReport({ ctx, phases, spend, qaAudit, hygiene }) {
   const lines = [
     "# Graft macOS Soak Report",
     "",
-    `- Model: \`${ctx.model}\` (thinking: \`${ctx.thinking}\`)`,
+    `- Product model: \`${ctx.model}\` (thinking: \`${ctx.thinking}\`)`,
+    `- QA driver: \`${ctx.qaModel}\`${ctx.qa ? "" : " (not run)"}`,
     `- Fresh MCP site: ${ctx.site}`,
-    `- QA Audit enabled: ${ctx.qa}`,
     "",
     "## Phase Summary",
     "",
     "| Phase | Status | Duration (s) |",
     "| --- | --- | ---: |",
   ];
-  for (const p of phases) {
-    lines.push(`| ${p.name} | ${p.ok ? "PASS" : "FAIL"} | ${(p.durationMs / 1000).toFixed(1)} |`);
-  }
-  lines.push("", "## Spend Summary", "", formatSpendMarkdown(spend), "");
-  if (qaAudit) {
+  for (const phase of phases) {
     lines.push(
-      "## Visual QA Audit",
-      "",
-      `- Overall pass: ${qaAudit.critique?.overallPass ?? "n/a"}`,
-      `- Summary: ${qaAudit.critique?.summary ?? "n/a"}`,
+      `| ${phase.name} | ${phase.ok ? "PASS" : "FAIL"} | ${(phase.durationMs / 1000).toFixed(1)} |`,
+    );
+  }
+  lines.push("");
+  for (const line of hygieneSection(hygiene)) lines.push(line);
+  for (const line of qaSection(qaAudit)) lines.push(line);
+  lines.push("## Graft Spend (Gemini Hydrogen only)", "", formatSpendMarkdown(spend), "");
+  if (qaAudit?.driver?.usage) {
+    const usage = qaAudit.driver.usage;
+    lines.push(
+      `OpenCode Go QA driver usage (not Graft spend): ${usage.input} input, ${usage.cacheRead} cached, ${usage.output} output tokens.`,
       "",
     );
   }
   return `${lines.join("\n")}\n`;
 }
 
-export async function runQaAndSpendPhase(ctx, phaseResults, allChatResults) {
-  const qaCalls = [];
+async function driverAvailable(bin) {
+  const res = await execAsync(bin, ["--version"], { timeoutMs: 30_000 }).catch((error) => ({
+    code: 1,
+    stderr: String(error),
+  }));
+  return { ok: res.code === 0, detail: res.stdout?.trim() ?? "" };
+}
+
+async function runQaDriver(ctx, phases, shots) {
+  if (!shots.length) return { ok: false, skipped: true, reason: "no-screenshots" };
+  const driver = await driverAvailable(ctx.opencodeBin);
+  if (!driver.ok) {
+    return {
+      ok: false,
+      error: `OpenCode QA driver is not runnable (${ctx.opencodeBin})`,
+      skipped: true,
+    };
+  }
+  const prompt = buildQaBrief({
+    site: ctx.site,
+    model: ctx.model,
+    thinking: ctx.thinking,
+    phaseSummary: phaseSummary(phases),
+    screenshots: shots,
+  });
+  const result = await runOpencodeQa({
+    model: ctx.qaModel,
+    prompt,
+    files: shots,
+    timeoutMs: ctx.qaTimeoutMs,
+    bin: ctx.opencodeBin,
+    outDir: ctx.outDir,
+  });
+  return {
+    ok: result.ok,
+    exitCode: result.exitCode,
+    timedOut: result.timedOut,
+    error: result.ok ? undefined : result.stderr || "OpenCode QA produced no answer",
+    driver: {
+      model: ctx.qaModel,
+      sessionID: result.sessionID,
+      steps: result.steps,
+      usage: result.usage,
+    },
+    critique: result.critique ?? null,
+    screenshots: shots.map((path) => path.split("/").at(-1)),
+  };
+}
+
+export async function runQaAndSpendPhase(ctx, phases, allChatResults, hygiene) {
   let qaAudit = null;
-  const followUpChats = [];
   if (ctx.qa) {
-    const apiKey = await readGeminiKey();
     const shots = await collectScreenshots(ctx.outDir);
-    if (apiKey && shots.length > 0) {
-      const result = await callGeminiVisionAudit(apiKey, ctx.model, phaseResults, shots);
-      qaCalls.push(result.usage);
-      qaAudit = {
-        ok: Boolean(result.critique?.overallPass),
-        critique: result.critique,
-        screenshots: shots.map((s) => s.name),
-      };
-      if (result.critique?.frictionDetected && result.critique?.recommendedFollowUp) {
-        const extra = await runAdaptiveFollowUp(
-          result.critique.recommendedFollowUp,
-          ctx.model,
-          ctx.thinking,
-        );
-        if (extra) followUpChats.push(extra);
-      }
-    } else {
-      qaAudit = { ok: false, skipped: true, reason: apiKey ? "no-screenshots" : "missing-api-key" };
+    qaAudit = await runQaDriver(ctx, phases, shots);
+    if (qaAudit.ok && !qaAudit.critique) {
+      qaAudit.ok = false;
+      qaAudit.error = "OpenCode QA answer had no parseable JSON critique";
     }
     await writeFile(
       join(ctx.outDir, "qa-audit.json"),
@@ -170,11 +211,8 @@ export async function runQaAndSpendPhase(ctx, phaseResults, allChatResults) {
     );
   }
   const toolUsageEntries = await readToolUsageLedger();
-  const spend = aggregateSpend({
-    chatResults: [...allChatResults, ...followUpChats],
-    toolUsageEntries,
-    qaCalls,
-  });
+  const spend = aggregateSpend({ chatResults: allChatResults, toolUsageEntries });
   await writeFile(join(ctx.outDir, "spend.json"), `${JSON.stringify(spend, null, 2)}\n`, "utf8");
-  return { ok: true, qaAudit, spend };
+  const ok = !ctx.qa || Boolean(qaAudit?.ok);
+  return { ok, qaAudit, spend, hygiene };
 }

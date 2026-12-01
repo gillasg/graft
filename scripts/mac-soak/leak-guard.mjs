@@ -2,8 +2,13 @@ import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Pre-upload gate for the Mac soak artifacts. It knows both secrets the run touches: Graft's own
+// GEMINI_API_KEY and every string value inside OPENCODE_AUTH_JSON (the QA driver's credentials).
+// Secret values are only ever compared and redacted; they are never printed.
+
 export const SECRET_PATTERNS = [
   { name: "google-api-key", re: /AIza[0-9A-Za-z_-]{20,}/g },
+  { name: "opencode-key", re: /oc_sk_[A-Za-z0-9_-]{8,}/g },
   { name: "sk-key", re: /sk-[A-Za-z0-9_-]{20,}/g },
   { name: "github-token", re: /ghp_[A-Za-z0-9]{20,}/g },
   { name: "bearer-token", re: /Bearer [A-Za-z0-9._-]{16,}/g },
@@ -20,11 +25,12 @@ const BINARY_EXTENSIONS = new Set([
   ".woff",
   ".woff2",
   ".ttf",
+  ".mp4",
+  ".mov",
+  ".webm",
   ".zip",
   ".gz",
   ".pdf",
-  ".mov",
-  ".mp4",
   ".db",
   ".sqlite",
 ]);
@@ -47,10 +53,52 @@ function countOccurrences(text, needle) {
   return count;
 }
 
+/** Every string value of any depth, at least `minLength` long: the auth export is nested JSON. */
+export function extractSecretStrings(value, minLength = 12, found = new Set()) {
+  if (typeof value === "string") {
+    if (value.length >= minLength && !/^https?:\/\//i.test(value)) found.add(value);
+    return found;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) extractSecretStrings(item, minLength, found);
+    return found;
+  }
+  if (value && typeof value === "object") {
+    for (const item of Object.values(value)) extractSecretStrings(item, minLength, found);
+  }
+  return found;
+}
+
+function quotedStrings(raw) {
+  const found = new Set();
+  for (const match of String(raw ?? "").matchAll(/"([^"\\]{12,})"/g)) {
+    if (!/^https?:\/\//i.test(match[1])) found.add(match[1]);
+  }
+  return found;
+}
+
+/** Parse OPENCODE_AUTH_JSON (or fall back to its quoted strings) into literal secrets to hunt. */
+export function secretsFromAuthJson(raw) {
+  if (!raw || !String(raw).trim()) return [];
+  try {
+    return [...extractSecretStrings(JSON.parse(raw))];
+  } catch {
+    return [...quotedStrings(raw)];
+  }
+}
+
+/** Both secrets as one list: the Gemini key plus every token nested in the OpenCode auth export. */
+export function collectLiteralSecrets(env = process.env) {
+  const secrets = new Set();
+  if (env.GEMINI_API_KEY) secrets.add(String(env.GEMINI_API_KEY).trim());
+  for (const secret of secretsFromAuthJson(env.OPENCODE_AUTH_JSON)) secrets.add(secret);
+  return [...secrets].filter((secret) => secret.length >= 12);
+}
+
 export function scanTextForLeaks(text, literalSecrets = []) {
   const findings = [];
   for (const secret of literalSecrets) {
-    if (!secret || secret.length < 4) continue;
+    if (!secret || secret.length < 12) continue;
     const count = countOccurrences(text, secret);
     if (count > 0) findings.push({ pattern: "literal-secret", count });
   }
@@ -64,7 +112,7 @@ export function scanTextForLeaks(text, literalSecrets = []) {
 export function redactText(text, literalSecrets = []) {
   let out = text;
   for (const secret of literalSecrets) {
-    if (secret && secret.length >= 4) out = out.replaceAll(secret, "[REDACTED:literal-secret]");
+    if (secret && secret.length >= 12) out = out.replaceAll(secret, "[REDACTED:literal-secret]");
   }
   for (const { name, re } of SECRET_PATTERNS) {
     out = out.replace(new RegExp(re.source, "g"), `[REDACTED:${name}]`);
@@ -132,7 +180,7 @@ if (isMain) {
     process.stderr.write("Usage: leak-guard.mjs --dir <path> [--redact] [--fail-on-leak]\n");
     process.exit(2);
   }
-  const literalSecrets = [process.env.GEMINI_API_KEY, process.env.OPENCODE_API_KEY].filter(Boolean);
+  const literalSecrets = collectLiteralSecrets();
   const report = await scanDirectory(opts.dir, { literalSecrets, redact: opts.redact });
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   if (opts.failOnLeak && !report.ok) process.exit(1);

@@ -5,14 +5,29 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { redactText, scanDirectory, scanTextForLeaks } from "./leak-guard.mjs";
+import { diffDaemonAudit, parseDaemonBlocks } from "./daemon-audit.mjs";
+import {
+  collectLiteralSecrets,
+  extractSecretStrings,
+  redactText,
+  scanDirectory,
+  scanTextForLeaks,
+  secretsFromAuthJson,
+} from "./leak-guard.mjs";
 import {
   createHttpMcpClient,
   createStdioMcpClient,
   parseJsonRpcLines,
   parseMcpHttpResponse,
 } from "./mcp-client.mjs";
-import { parseSoakArgs, runMacSoak } from "./run.mjs";
+import {
+  extractCritique,
+  jsonObjectAt,
+  parseOpencodeJsonl,
+  qaAuthMissing,
+} from "./opencode-run.mjs";
+import { buildQaArgs, buildQaBrief, QA_RESULT_MARKER } from "./qa-brief.mjs";
+import { DEFAULT_QA_MODEL, parseSoakArgs, runMacSoak } from "./run.mjs";
 import {
   INR_PER_USD,
   aggregateSpend,
@@ -23,42 +38,89 @@ import {
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
-test("leak-guard catches literal keys, common token patterns, skips PNGs, and redacts cleanly", async () => {
+const OPENCODE_AUTH = JSON.stringify([
+  {
+    id: "cred_0123456789abcdef",
+    integrationID: "opencode-go",
+    label: "OpenCode Go",
+    active: true,
+    value: { type: "key", key: "oc_sk_nested_secret_value_abcdef123456" },
+  },
+  { id: "cred_second", value: { nested: { token: "deeply-nested-token-value-xyz" } } },
+]);
+
+test("leak-guard extracts nested OpenCode secrets and catches both secret sources", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mac-soak-leak-"));
   try {
-    const literal = "my-super-secret-gemini-value-987654";
+    const geminiKey = "gemini-literal-secret-value-987654";
+    const nested = [...extractSecretStrings(JSON.parse(OPENCODE_AUTH))];
+    assert.ok(nested.includes("oc_sk_nested_secret_value_abcdef123456"));
+    assert.ok(nested.includes("deeply-nested-token-value-xyz"));
+    const fromRaw = secretsFromAuthJson(OPENCODE_AUTH);
+    assert.deepEqual(new Set(fromRaw), new Set(nested));
+    assert.ok(
+      secretsFromAuthJson('broken: "value-long-enough-to-keep"').includes(
+        "value-long-enough-to-keep",
+      ),
+    );
+
+    const literals = collectLiteralSecrets({
+      GEMINI_API_KEY: geminiKey,
+      OPENCODE_AUTH_JSON: OPENCODE_AUTH,
+    });
+    assert.ok(literals.includes(geminiKey));
+    assert.ok(literals.includes("oc_sk_nested_secret_value_abcdef123456"));
+
     const googlePattern = "AIzaSyD-1234567890abcdefghij123456";
     const bearerPattern = "Bearer graft_mcp_abc123def456ghi789";
     await writeFile(join(dir, "clean.json"), '{"ok":true,"status":"pass"}\n', "utf8");
     await writeFile(
       join(dir, "dirty.log"),
-      `key=${literal}\ngoogle=${googlePattern}\nauth=${bearerPattern}\n`,
+      `gemini=${geminiKey}\nopencode=${nested[0]}\ngoogle=${googlePattern}\nauth=${bearerPattern}\n`,
       "utf8",
     );
     const pngBytes = Buffer.concat([
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]),
-      Buffer.from(literal, "utf8"),
+      Buffer.from(geminiKey, "utf8"),
     ]);
     await writeFile(join(dir, "shot.png"), pngBytes);
 
-    const first = await scanDirectory(dir, { literalSecrets: [literal], redact: true });
+    const first = await scanDirectory(dir, { literalSecrets: literals, redact: true });
     assert.equal(first.ok, false);
     assert.equal(first.skippedBinary, 1);
     assert.equal(first.scannedFiles, 2);
-    const patterns = first.findings.map((f) => f.pattern);
+    const patterns = first.findings.map((finding) => finding.pattern);
     assert.ok(patterns.includes("literal-secret"));
     assert.ok(patterns.includes("google-api-key"));
     assert.ok(patterns.includes("bearer-token"));
 
-    const second = await scanDirectory(dir, { literalSecrets: [literal], redact: false });
+    const second = await scanDirectory(dir, { literalSecrets: literals, redact: false });
     assert.equal(second.ok, true);
     assert.equal(second.findings.length, 0);
-    const redactedContent = await readFile(join(dir, "dirty.log"), "utf8");
-    assert.equal(redactedContent.includes(literal), false);
+    const redacted = await readFile(join(dir, "dirty.log"), "utf8");
+    assert.equal(redacted.includes(geminiKey), false);
+    assert.equal(redacted.includes(nested[0]), false);
     assert.equal(scanTextForLeaks(redactText(bearerPattern)).length, 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("daemon audit parses block lines and counts only blocks added during the soak", () => {
+  const log = [
+    "Graft daemon: event loop blocked 12 ms (heap 120 MB)",
+    "noise",
+    "Graft daemon: event loop blocked for 4100 ms so far, main thread is at:",
+    "Graft daemon: event loop blocked 7 ms (heap 130 MB)",
+  ].join("\n");
+  const parsed = parseDaemonBlocks(log);
+  assert.equal(parsed.count, 3);
+  assert.equal(parsed.totalMs, 4119);
+  assert.equal(parsed.maxMs, 4100);
+  const diff = diffDaemonAudit({ count: 1 }, { count: 3, recentBlocks: [4100, 7] });
+  assert.equal(diff.newBlocks, 2);
+  assert.equal(diff.newMaxMs, 4100);
+  assert.equal(diff.newTotalMs, 4107);
 });
 
 test("spend calculator computes exact USD and INR with cached tokens", () => {
@@ -66,7 +128,6 @@ test("spend calculator computes exact USD and INR with cached tokens", () => {
     { input: 1_000_000, cached: 1_000_000, output: 100_000 },
     "google/gemini-4-hydrogen",
   );
-  // 1.50 + 0.075 + 0.75 = 2.325
   assert.equal(usd, 2.325);
 
   const gemini = normalizeGeminiUsage(
@@ -99,17 +160,67 @@ test("spend calculator computes exact USD and INR with cached tokens", () => {
         output: 100,
       },
     ],
-    qaCalls: [gemini],
     inrRate: INR_PER_USD,
   });
   assert.equal(summary.inrPerUsd, 96);
-  assert.equal(summary.total.input, 2500);
-  assert.equal(summary.total.cached, 1000);
-  assert.equal(summary.total.output, 600);
+  assert.equal(summary.total.input, 1500);
+  assert.equal(summary.total.cached, 500);
+  assert.equal(summary.total.output, 350);
   assert.ok(summary.total.costInr > 0);
-  const md = formatSpendMarkdown(summary);
-  assert.ok(md.includes("₹96/$"));
-  assert.ok(md.includes("QA Vision Audit"));
+  const markdown = formatSpendMarkdown(summary);
+  assert.ok(markdown.includes("₹96/$"));
+  assert.equal(markdown.includes("QA Vision Audit"), false);
+});
+
+test("OpenCode QA builder, stream parser and critique extraction", () => {
+  const jobs = parseOpencodeJsonl(
+    [
+      JSON.stringify({ type: "text", sessionID: "ses_1", part: { type: "text", text: "one" } }),
+      JSON.stringify({ type: "text", sessionID: "ses_1", part: { type: "text", text: "two" } }),
+      JSON.stringify({
+        type: "step_finish",
+        sessionID: "ses_1",
+        part: {
+          tokens: { input: 10, output: 4, reasoning: 2, cache: { read: 3, write: 0 } },
+          cost: 0,
+        },
+      }),
+    ].join("\n"),
+  );
+  assert.equal(jobs.answer, "one\ntwo");
+  assert.equal(jobs.sessionID, "ses_1");
+  assert.equal(jobs.usage.input, 10);
+  assert.equal(jobs.usage.cacheRead, 3);
+  assert.equal(jobs.usage.output, 4);
+
+  const answer = `thinking out loud {"not":"the result"}\n${QA_RESULT_MARKER} {"overallPass":true,"findings":[]}`;
+  assert.deepEqual(extractCritique(answer), { overallPass: true, findings: [] });
+  assert.deepEqual(jsonObjectAt('x {"a":{"b":"}"}} y', 0), { a: { b: "}" } });
+
+  const args = buildQaArgs({
+    model: DEFAULT_QA_MODEL,
+    files: ["/tmp/a.png", "/tmp/b.png"],
+    prompt: "BRIEF",
+  });
+  assert.deepEqual(args.slice(0, 2), ["--standalone", "run"]);
+  assert.equal(args[args.indexOf("--model") + 1], DEFAULT_QA_MODEL);
+  assert.ok(args.includes("--auto"));
+  assert.ok(args.includes("--archived"));
+  assert.equal(args.filter((arg) => arg === "-f").length, 2);
+  assert.equal(args.at(-1), "BRIEF");
+
+  const brief = buildQaBrief({
+    site: "https://openlibrary.org",
+    model: "google/gemini-4-hydrogen",
+    thinking: "medium",
+    phaseSummary: [{ name: "phase1", ok: true }],
+    screenshots: ["/tmp/ui-open.png"],
+  });
+  assert.ok(brief.includes("$0 rung-0 replay"));
+  assert.ok(brief.includes(QA_RESULT_MARKER));
+  assert.ok(brief.includes("/tmp/ui-open.png"));
+  assert.equal(qaAuthMissing({}), true);
+  assert.equal(qaAuthMissing({ OPENCODE_AUTH_JSON: "[]" }), false);
 });
 
 test("MCP JSON-RPC line and Streamable HTTP parsers + live mock HTTP round-trip", async () => {
@@ -136,8 +247,8 @@ test("MCP JSON-RPC line and Streamable HTTP parsers + live mock HTTP round-trip"
       return;
     }
     let raw = "";
-    req.on("data", (c) => {
-      raw += c;
+    req.on("data", (chunk) => {
+      raw += chunk;
     });
     req.on("end", () => {
       const msg = JSON.parse(raw);
@@ -181,7 +292,7 @@ test("MCP stdio client live mock round-trip", async () => {
   }
 });
 
-test("mac-soak.yml workflow passes zero-tunnel, trigger, and secret-safety static guards", async () => {
+test("mac-soak.yml passes zero-tunnel, trigger, OpenCode and dual-secret static guards", async () => {
   const yml = await readFile(join(REPO_ROOT, ".github", "workflows", "mac-soak.yml"), "utf8");
   assert.match(yml, /^\s*workflow_dispatch:/m);
   assert.doesNotMatch(yml, /^\s*(pull_request|push|schedule):/m);
@@ -189,26 +300,53 @@ test("mac-soak.yml workflow passes zero-tunnel, trigger, and secret-safety stati
     assert.equal(yml.toLowerCase().includes(banned), false, `workflow must not contain ${banned}`);
   }
   assert.match(yml, /runs-on:\s*macos-26/);
-  assert.match(yml, /timeout-minutes:\s*45/);
+  assert.match(yml, /timeout-minutes:\s*60/);
   assert.match(yml, /Google Chrome for Testing/);
-  assert.match(yml, /auth\.json/);
-  assert.match(yml, /leak-guard\.mjs/);
+  assert.match(yml, /opencode\.ai\/v2\/install/);
+  assert.match(yml, /auth import/);
+  assert.match(yml, /OPENCODE_AUTH_JSON/);
+  assert.match(yml, /GEMINI_API_KEY/);
+  assert.match(yml, /qa_model/);
+  assert.match(yml, /default:\s*opencode-go\/deepseek-v4\.1-flash#high/);
+  assert.match(yml, /--qa-model/);
+
+  const cleanup = yml.slice(
+    yml.indexOf("Clean up temporary auth"),
+    yml.indexOf("Pre-upload leak guard"),
+  );
+  assert.match(cleanup, /if:\s*always\(\)/);
+  assert.ok(cleanup.includes("$HOME/.pi/agent/auth.json"));
+  assert.ok(cleanup.includes("$HOME/.local/share/opencode"));
+  assert.ok(cleanup.includes("$HOME/.config/opencode"));
+  assert.ok(cleanup.includes("$HOME/.local/state/opencode"));
+
   const leakIdx = yml.indexOf("leak-guard.mjs");
   const uploadIdx = yml.indexOf("actions/upload-artifact@v4");
   assert.ok(leakIdx > 0 && uploadIdx > leakIdx, "leak-guard must run before upload-artifact");
+
+  const qaSource = await readFile(join(REPO_ROOT, "scripts", "mac-soak", "phase-qa.mjs"), "utf8");
+  assert.equal(qaSource.includes("generativelanguage.googleapis.com"), false);
+  assert.equal(qaSource.includes("x-goog-api-key"), false);
 });
 
-test("runMacSoak dry-run and isolated phase-failure mock produce complete report and JSON", async () => {
+test("runMacSoak dry-run and isolated phase-failure mock produce the full Pass-1 report", async () => {
   const out = await mkdtemp(join(tmpdir(), "mac-soak-dry-"));
   try {
     const opts = parseSoakArgs(["--out", out, "--dry-run", "--qa", "true"]);
     assert.equal(opts.dryRun, true);
+    assert.equal(opts.qaModel, DEFAULT_QA_MODEL);
     const dry = await runMacSoak(["--out", out, "--dry-run", "--qa", "true"]);
     assert.equal(dry.ok, true);
     assert.equal(dry.mode, "dry-run");
+    assert.equal(dry.phases.length, 6);
+    assert.ok(dry.phases.some((phase) => phase.name === "phase2-cursor-box"));
+    assert.ok(dry.phases.some((phase) => phase.name === "phase4-site-abilities-mcp"));
     const report = await readFile(join(out, "mac-soak-report.md"), "utf8");
     assert.ok(report.includes("# Graft macOS Soak Report"));
-    assert.ok(report.includes("Spend Summary"));
+    assert.ok(report.includes("Autonomous QA (OpenCode Go)"));
+    assert.ok(report.includes("P0 / P1 / P2"));
+    assert.ok(report.includes("Graft Spend"));
+    assert.ok(report.includes("Leaked tabs"));
     const spend = JSON.parse(await readFile(join(out, "spend.json"), "utf8"));
     assert.equal(spend.inrPerUsd, 96);
 
@@ -231,7 +369,7 @@ test("runMacSoak dry-run and isolated phase-failure mock produce complete report
       assert.equal(mock.phases.length, 4);
       assert.equal(mock.phases[1].ok, false);
       assert.equal(mock.phases[2].ok, true);
-      assert.equal(mock.phases[3].name, "phase6-qa-spend");
+      assert.equal(mock.phases[3].name, "phase7-qa-spend");
     } finally {
       await rm(mockOut, { recursive: true, force: true });
     }

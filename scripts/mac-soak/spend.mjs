@@ -105,10 +105,11 @@ function sumBuckets(parts, inrRate) {
   return total;
 }
 
+// Graft's own Gemini spend only. The QA pilot runs on OpenCode Go and is reported separately,
+// so it never pollutes the Hydrogen ledger.
 export function aggregateSpend({
   chatResults = [],
   toolUsageEntries = [],
-  qaCalls = [],
   inrRate = INR_PER_USD,
 } = {}) {
   const graftChats = summarizeChats(chatResults, inrRate);
@@ -116,19 +117,14 @@ export function aggregateSpend({
   for (const item of toolUsageEntries) {
     addEntry(graftTools, { ...item, calls: 1, model: `${item.provider}/${item.model}` }, inrRate);
   }
-  const qaVision = emptyBucket();
-  for (const call of qaCalls) {
-    addEntry(qaVision, { ...call, calls: 1, cost: call.costUsd }, inrRate);
-  }
-  const total = sumBuckets([graftChats, graftTools, qaVision], inrRate);
-  return { inrPerUsd: inrRate, graftChats, graftTools, qaVision, total };
+  const total = sumBuckets([graftChats, graftTools], inrRate);
+  return { inrPerUsd: inrRate, graftChats, graftTools, total };
 }
 
 export function formatSpendMarkdown(summary) {
   const rows = [
     ["Graft Chats", summary.graftChats],
     ["Graft Tools (site_mapper/extract)", summary.graftTools],
-    ["QA Vision Audit", summary.qaVision],
     ["Total", summary.total],
   ];
   const lines = [

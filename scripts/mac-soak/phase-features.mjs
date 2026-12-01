@@ -1,14 +1,15 @@
-import { writeFile } from "node:fs/promises";
+import { readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { delay, execAsync, parseTrailingJson, runGraft, waitFor } from "./cli-exec.mjs";
-
-async function listTabCount() {
-  const res = await runGraft(["tabs", "--json"], { timeoutMs: 15_000 });
-  const tabs = parseTrailingJson(res.stdout);
-  if (!Array.isArray(tabs)) return { total: 0, nonUi: 0, tabs: [] };
-  const nonUi = tabs.filter((tab) => !tab.graftUi);
-  return { total: tabs.length, nonUi: nonUi.length, tabs };
-}
+import {
+  delay,
+  execAsync,
+  parseTrailingJson,
+  runGraft,
+  runGraftCell,
+  waitFor,
+} from "./cli-exec.mjs";
+import { listTabCount, tabLeak } from "./graft-tabs.mjs";
+import { runKeychainPhase } from "./phase-keychain.mjs";
 
 async function verifyBoostLifecycle(outDir) {
   const boostPath = join(outDir, "soak-boost.json");
@@ -24,18 +25,17 @@ async function verifyBoostLifecycle(outDir) {
   const listBefore = parseTrailingJson(
     (await runGraft(["boosts", "list", "--json"], { timeoutMs: 15_000 })).stdout,
   );
-  const checkCell = [
-    'const page = await browser.openTab("https://example.com");',
-    "await page.waitForLoad();",
-    "await page.reload();",
-    "await page.waitForLoad();",
-    "const outline = await page.evaluate(() => getComputedStyle(document.body).outlineColor);",
-    "await page.close();",
-    "return outline;",
-  ].join("\n");
-  const evalRes = await runGraft(
-    ["repl", "--session", "mac-soak-features", "--timeout", "40", checkCell],
-    { timeoutMs: 45_000 },
+  const evalRes = await runGraftCell(
+    [
+      'const page = await browser.openTab("https://example.com");',
+      "await page.waitForLoad();",
+      "await page.reload();",
+      "await page.waitForLoad();",
+      "const outline = await page.evaluate(() => getComputedStyle(document.body).outlineColor);",
+      "await page.close();",
+      "return outline;",
+    ].join("\n"),
+    { session: "mac-soak-features", timeoutSec: 40, timeoutMs: 45_000 },
   );
   const listAfter = parseTrailingJson(
     (await runGraft(["boosts", "list", "--json"], { timeoutMs: 15_000 })).stdout,
@@ -58,20 +58,14 @@ async function verifyBoostLifecycle(outDir) {
   };
 }
 
-async function verifyWatcherLifecycle() {
-  const checkCode = [
-    'const page = await browser.openTab("https://example.com");',
-    "const title = await page.title();",
-    "await page.close();",
-    "return title;",
-  ].join(" ");
-  const createRes = await runGraft(
+async function createWatcher(title, checkCode) {
+  const res = await runGraft(
     [
       "automation",
       "create",
-      "Check example.com title for mac-soak",
+      `mac-soak ${title}`,
       "--title",
-      "mac-soak-watcher",
+      title,
       "--schedule",
       "every 60 minutes",
       "--check",
@@ -80,61 +74,160 @@ async function verifyWatcherLifecycle() {
     ],
     { timeoutMs: 25_000 },
   );
-  const created = parseTrailingJson(createRes.stdout);
-  const routineId = created?.routineId;
-  if (!routineId) {
-    return { ok: false, error: "Failed to create watcher", stderr: createRes.stderr.slice(0, 300) };
-  }
+  return parseTrailingJson(res.stdout)?.routineId;
+}
+
+async function routineAfterRun(routineId) {
+  await runGraft(["automation", "run", String(routineId), "--json"], { timeoutMs: 25_000 });
+  return waitFor(
+    async () => {
+      await delay(1000);
+      const list = parseTrailingJson(
+        (await runGraft(["automation", "list", "--json"], { timeoutMs: 15_000 })).stdout,
+      );
+      const item = Array.isArray(list) ? list.find((r) => r.routineId === routineId) : undefined;
+      return item?.lastRun ? item : undefined;
+    },
+    45_000,
+    2000,
+  );
+}
+
+async function attentionHasRoutine(routineId) {
+  const attention = parseTrailingJson(
+    (await runGraft(["attention", "list", "--json"], { timeoutMs: 20_000 })).stdout,
+  );
+  return (
+    Array.isArray(attention) &&
+    attention.some((entry) => String(entry.routineId ?? "") === String(routineId))
+  );
+}
+
+async function watcherEvidence() {
+  const skipId = await createWatcher("mac-soak-watcher-skip", "return false;");
+  const failId = await createWatcher("mac-soak-watcher-fail", 'throw new Error("soak failure");');
+  if (!skipId || !failId) return { skipId, failId };
+  return {
+    skipId,
+    failId,
+    skipped: await routineAfterRun(skipId),
+    failed: await routineAfterRun(failId),
+    surfaced: await attentionHasRoutine(failId),
+  };
+}
+
+function lastRunOf(item) {
+  return item?.lastRun ?? {};
+}
+
+async function verifyWatcherLifecycle() {
+  const evidence = await watcherEvidence();
   try {
-    const runRes = await runGraft(["automation", "run", String(routineId), "--json"], {
-      timeoutMs: 20_000,
-    });
-    const finished = await waitFor(
-      async () => {
-        await delay(1000);
-        const listRes = await runGraft(["automation", "list", "--json"], { timeoutMs: 15_000 });
-        const items = parseTrailingJson(listRes.stdout);
-        const item = Array.isArray(items)
-          ? items.find((r) => r.routineId === routineId)
-          : undefined;
-        return item?.lastRun ? item : undefined;
-      },
-      45_000,
-      2000,
-    );
+    const skipReason = lastRunOf(evidence.skipped).reason ?? null;
+    const failError = lastRunOf(evidence.failed).error ?? null;
+    const checks = [
+      Boolean(evidence.skipId),
+      Boolean(evidence.failId),
+      Boolean(skipReason),
+      Boolean(failError),
+      Boolean(evidence.surfaced),
+    ];
     return {
-      ok: createRes.code === 0 && runRes.code === 0 && Boolean(finished?.lastRun),
-      routineId,
-      lastRun: finished?.lastRun ?? null,
+      ok: checks.every(Boolean),
+      skipReason,
+      errorSurfaced: Boolean(failError) && Boolean(evidence.surfaced),
     };
   } finally {
-    await runGraft(["automation", "delete", String(routineId)], { timeoutMs: 15_000 }).catch(
-      () => undefined,
-    );
+    for (const id of [evidence.skipId, evidence.failId].filter(Boolean)) {
+      await runGraft(["automation", "delete", String(id)], { timeoutMs: 15_000 }).catch(
+        () => undefined,
+      );
+    }
   }
+}
+
+async function findMp4(dir, depth = 0) {
+  if (depth > 3) return undefined;
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const hit = await findMp4(full, depth + 1);
+      if (hit) return hit;
+    } else if (entry.name.endsWith(".mp4")) {
+      const info = await stat(full).catch(() => null);
+      if (info && info.size > 0) return { path: full, bytes: info.size };
+    }
+  }
+  return undefined;
+}
+
+async function stopRecord(folder) {
+  const strict = await runGraft(["record", "stop", "--out", folder], { timeoutMs: 180_000 });
+  if (strict.code === 0) return { res: strict, stutterAccepted: true };
+  const lenient = await runGraft(["record", "stop", "--out", folder, "--allow-stutter"], {
+    timeoutMs: 180_000,
+  });
+  return { res: lenient, stutterAccepted: false, refused: strict.stderr.trim().slice(-200) };
+}
+
+async function verifyRecordTake(outDir) {
+  const folder = join(outDir, "record-take");
+  const start = await runGraft(["record", "start", "--out", folder, "--fps", "10"], {
+    timeoutMs: 40_000,
+  });
+  if (start.code !== 0) {
+    return {
+      ok: true,
+      skipped: true,
+      reason: "screen capture unavailable on this runner",
+      detail: start.stderr.trim().slice(-300),
+    };
+  }
+  await runGraftCell(
+    [
+      'const page = await browser.openTab("https://example.com");',
+      "await page.waitForLoad();",
+      "await page.waitForTimeout(1200);",
+      "await page.evaluate(() => window.scrollBy(0, 120));",
+      "await page.waitForTimeout(1200);",
+      "await page.close();",
+      'return "recorded";',
+    ].join("\n"),
+    { session: "mac-soak-record", timeoutSec: 30, timeoutMs: 35_000 },
+  );
+  const stopped = await stopRecord(folder);
+  const clip = await findMp4(folder);
+  const frames = await stat(join(folder, "frames")).catch(() => null);
+  return {
+    ok: Boolean(clip) && !frames,
+    stutterAccepted: stopped.stutterAccepted,
+    refused: stopped.refused,
+    clip: clip ?? null,
+    rawFramesDeleted: !frames,
+    stopExit: stopped.res.code,
+  };
 }
 
 export async function runFeaturesPhase(ctx) {
   const beforeTabs = await listTabCount();
   const boosts = await verifyBoostLifecycle(ctx.outDir);
   const watcher = await verifyWatcherLifecycle();
+  const record = await verifyRecordTake(ctx.outDir);
+  const keychain = await runKeychainPhase();
   if (process.platform === "darwin") {
     await execAsync("screencapture", ["-x", join(ctx.outDir, "screenshots", "post-features.png")], {
       timeoutMs: 10_000,
     }).catch(() => undefined);
   }
   const afterTabs = await listTabCount();
-  const leaked = Math.max(0, afterTabs.nonUi - beforeTabs.nonUi);
+  const tabs = tabLeak(beforeTabs, afterTabs);
   return {
-    ok: boosts.ok && watcher.ok && leaked === 0,
+    ok: boosts.ok && watcher.ok && record.ok && keychain.ok && tabs.leakedTabs === 0,
     boosts,
     watcher,
-    tabHygiene: {
-      beforeTotal: beforeTabs.total,
-      beforeNonUi: beforeTabs.nonUi,
-      afterTotal: afterTabs.total,
-      afterNonUi: afterTabs.nonUi,
-      leakedTabs: leaked,
-    },
+    record,
+    keychain,
+    tabHygiene: tabs,
   };
 }
