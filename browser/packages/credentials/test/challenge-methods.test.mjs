@@ -42,3 +42,23 @@ test("forget clears a choice and unknown methods are refused", async () => {
   assert.equal(await memory.forget("bank.example"), false);
   await assert.rejects(memory.remember("bank.example", "carrier-pigeon"), /Unknown/);
 });
+
+test("the sign-in credential requests remember the method per site with mode 0600", async () => {
+  const { handleCredentialRequest, isCredentialRequest } = await import("../dist/index.js");
+  const dir = await home();
+  const ask = { credential: "challenge-method", url: "https://bank.example/login" };
+  assert.equal(isCredentialRequest(ask), true);
+  assert.deepEqual(await handleCredentialRequest(ask, dir), { method: null });
+  const save = {
+    credential: "save-challenge-method",
+    url: "https://bank.example/2fa",
+    method: "sms",
+  };
+  assert.equal(isCredentialRequest(save), true);
+  assert.equal((await handleCredentialRequest(save, dir)).saved, true);
+  assert.deepEqual(await handleCredentialRequest(ask, dir), { method: "sms" });
+  const bad = { credential: "save-challenge-method", url: "https://bank.example/", method: "fax" };
+  assert.equal((await handleCredentialRequest(bad, dir)).saved, false);
+  if (process.platform !== "win32")
+    assert.equal((await stat(join(dir, "challenge-methods.json"))).mode & 0o777, 0o600);
+});

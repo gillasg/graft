@@ -84,3 +84,16 @@ export async function ensureSignedIn(check: () => Promise<boolean> | boolean): P
   }
   if (!kept) throw new SessionNotKept("the session was not kept after the second sign-in");
 }
+
+/** The live guard: refuses while a commit awaits read-back, then runs the sign-in check. */
+export async function guardedSignIn(
+  fence: { beforeSignIn(): void },
+  check: () => Promise<boolean> | boolean,
+): Promise<void> {
+  try {
+    fence.beforeSignIn();
+  } catch (error) {
+    throw new SecondSignInRefused(error instanceof Error ? error.message : String(error));
+  }
+  await ensureSignedIn(check);
+}

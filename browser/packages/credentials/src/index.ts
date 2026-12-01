@@ -2,6 +2,11 @@ import { hostOf } from "./match.js";
 import { KeychainUnavailable, OsKeychain, type SecretStore } from "./keychain/index.js";
 import { AgentVault, isAuthMethod, type AuthMethod, type VaultMethod } from "./vault.js";
 import { AgentInbox } from "./inbox/service.js";
+import {
+  ChallengeMethodMemory,
+  isChallengeMethod,
+  type ChallengeMethod,
+} from "./challenge-methods.js";
 
 export { hostOf, sameSite } from "./match.js";
 export * from "./keychain/index.js";
@@ -43,7 +48,10 @@ export type CredentialRequest =
   /** How this site signs its saved accounts in (no secrets): bu.signIn() reads it first. */
   | { credential: "methods"; url: string }
   /** Record how this site signs an account in (a passwordless one keeps no password). */
-  | { credential: "save-method"; url: string; username: string; authMethod: AuthMethod };
+  | { credential: "save-method"; url: string; username: string; authMethod: AuthMethod }
+  /** The second-step method (sms, email, authenticator, passkey) the user picked on this site. */
+  | { credential: "challenge-method"; url: string }
+  | { credential: "save-challenge-method"; url: string; method: ChallengeMethod };
 
 export type CredentialError = "KEYCHAIN_UNAVAILABLE" | "NO_SAVED_LOGIN";
 
@@ -63,6 +71,8 @@ const KINDS = new Set([
   "inbox-link",
   "methods",
   "save-method",
+  "challenge-method",
+  "save-challenge-method",
 ]);
 
 export function isCredentialRequest(value: unknown): value is CredentialRequest {
@@ -81,7 +91,8 @@ export type CredentialAnswer =
   | { url: string | null }
   | { saved: boolean; provider: string | null; error?: CredentialError }
   | { provider: string | null }
-  | { methods: VaultMethod[] };
+  | { methods: VaultMethod[] }
+  | { method: ChallengeMethod | null };
 
 export async function handleCredentialRequest(
   request: CredentialRequest,
@@ -110,6 +121,15 @@ export async function handleCredentialRequest(
       return { methods: await vault.methods(browser, request.url).catch(() => []) };
     case "save-method":
       return saveMethod(vault, request, browser);
+    case "challenge-method":
+      return {
+        method:
+          (await new ChallengeMethodMemory(directory)
+            .preferred(request.url, undefined, browser)
+            .catch(() => undefined)) ?? null,
+      };
+    case "save-challenge-method":
+      return saveChallenge(directory, request, browser);
     default:
       return loginAnswer(vault, secrets, request, browser);
   }
@@ -178,6 +198,16 @@ async function saveMethod(
     authMethod: request.authMethod,
   });
   return { saved: true, provider: AGENT_PASSWORD_MANAGER };
+}
+
+async function saveChallenge(
+  directory: string,
+  request: Extract<CredentialRequest, { credential: "save-challenge-method" }>,
+  browser: string | undefined,
+): Promise<{ saved: boolean; provider: string | null }> {
+  if (!isChallengeMethod(request.method)) return { saved: false, provider: null };
+  await new ChallengeMethodMemory(directory).remember(request.url, request.method, browser);
+  return { saved: true, provider: null };
 }
 
 async function inboxAnswer(

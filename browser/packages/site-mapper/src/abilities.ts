@@ -449,7 +449,7 @@ interface PreparedSave {
 /** Infers, scrubs, inventories and applies the caller contract before anything is written. */
 async function prepareSave(ability: Ability, options: SaveAbilityOptions): Promise<PreparedSave> {
   if (options.check !== false) assertNoToken(ability, options.liveTokens);
-  assertNoProtectedAnswer(ability.name || "ability", ability.ways);
+  assertNoProtectedAnswer(ability.name || "ability", { ways: ability.ways, tests: ability.tests });
   const scrub = scrubAbility(withInferred(ability, options), undefined, {
     keepLast: options.check === false,
   });

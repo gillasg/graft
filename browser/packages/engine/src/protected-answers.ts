@@ -111,6 +111,13 @@ export class ProtectedAnswers {
     return held.value;
   }
 
+  /** Where a held secret may be filled (no value), or undefined once used. */
+  targetOf(handle: unknown): FillTarget | undefined {
+    if (!isProtectedHandle(handle)) return undefined;
+    const held = this.#held.get(handle.id);
+    return held ? { ...held.target } : undefined;
+  }
+
   discard(handle: unknown): void {
     if (isProtectedHandle(handle)) this.#held.delete(handle.id);
   }

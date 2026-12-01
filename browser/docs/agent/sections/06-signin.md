@@ -91,3 +91,11 @@ Google sign-in) if the page offers one. Only if it still does not clear, call
 "Just a moment" / "Checking your browser" pages clear by themselves: wait, never click or reload.
 To reuse the signed-in session from a script, `browserkit session export <site>` or
 `browserkit cookies export <site>` saves the cookies, mapped site or not. `help('gated')`.
+
+A code, password or PIN the user types into a `{kind: "auth"}` hand-off comes back as an opaque
+`graft-protected:` handle, never the value: pass it to `page.locator(selector).fill(handle)` on the same site
+(add `{field}` to the hand-off to bind it to one field). It fills once, and never on another site or
+field. `NEEDS_CODE` names `challengeMethod` when the user picked one here before; pass
+`bu.signIn({challenge: "email"})` (`sms`, `email`, `authenticator`, `passkey`) to remember a new
+choice. A sign-in wall that appears mid-run: `await ensureSignedIn(async () => /* signed in? */)`,
+never between `enteringCommit(name)` and its read-back (call `readBackDone()` once you verified).

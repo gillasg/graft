@@ -6,6 +6,7 @@ import { dirname } from "node:path";
 import { listAbilities, type Ability, type AbilityHost } from "./abilities.js";
 import { unusedInputs, testAbilityCases } from "./ability-contract.js";
 import { siteDir } from "./registry.js";
+import { readSavedCaptures, testSavedCaptures } from "./ability-saved-test.js";
 
 export interface AbilityTestRow {
   site: string;
@@ -13,6 +14,8 @@ export interface AbilityTestRow {
   ok: boolean;
   skipped?: boolean;
   error?: string;
+  /** Offline checks from saved HTTP and DOM captures (ability-saved-test.ts), when there are any. */
+  offline?: { passed: number; failed: number; notChecked: number };
 }
 
 export async function testAllAbilities(
@@ -34,8 +37,31 @@ async function oneAbility(
 ): Promise<AbilityTestRow> {
   if (ability.kind === "write" || ability.createdBy === "builtin")
     return { site: ability.site, name: ability.name, ok: true, skipped: true };
-  if (dry || !host) return dryCheck(ability);
-  return liveCheck(ability, host);
+  const row = dry || !host ? await dryCheck(ability) : await liveCheck(ability, host);
+  return withSavedCaptures(ability, row);
+}
+
+/** Saved captures run offline beside the stored tests; a failed one fails the row. */
+async function withSavedCaptures(ability: Ability, row: AbilityTestRow): Promise<AbilityTestRow> {
+  const captures = await readSavedCaptures(ability.site, ability.name);
+  if (!captures) return row;
+  const results = await testSavedCaptures(ability, captures);
+  const count = (status: string) => results.filter((item) => item.status === status).length;
+  const offline = {
+    passed: count("passed"),
+    failed: count("failed"),
+    notChecked: count("not_checked"),
+  };
+  const failed = results.find((item) => item.status === "failed");
+  if (!failed) return { ...row, skipped: row.skipped && !offline.passed, offline };
+  const error = `offline ${failed.name}: ${failed.reason ?? "failed"}`;
+  return {
+    ...row,
+    ok: false,
+    skipped: false,
+    error: row.error ? `${row.error}; ${error}` : error,
+    offline,
+  };
 }
 
 async function dryCheck(ability: Ability): Promise<AbilityTestRow> {

@@ -406,6 +406,12 @@ export {
 } from "./ability-idle.js";
 export { matchControl, type FallbackTarget, type PageControl } from "./step-fallbacks.js";
 export { testAllAbilities, type AbilityTestRow } from "./ability-test-all.js";
+export {
+  readSavedCaptures,
+  savedCapturesPath,
+  testSavedCaptures,
+  type SavedCaptures,
+} from "./ability-saved-test.js";
 export { readOnlyHost } from "./ability-attempt.js";
 export type {
   ObservedStep,

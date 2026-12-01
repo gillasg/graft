@@ -18,6 +18,7 @@ import {
   type BrowserCodeStage,
   type BrowserStep,
   type BrowserTargetKey,
+  type HandoffMeta,
 } from "@browserkit/protocol";
 import {
   browserErrorContext,
@@ -566,7 +567,12 @@ const INPUT_OPS = new Set([
 // the page then blocks on) keeps waiting after its cell; the next bu.handoff on the tab waits for it.
 const startedHandoffs = new Map<
   number,
-  { token: object; run: Promise<"done" | "cancelled">; cellId: string }
+  {
+    token: object;
+    run: Promise<"done" | "cancelled">;
+    cellId: string;
+    protect: { meta: HandoffMeta; field?: unknown };
+  }
 >();
 // A started hand-off nobody waits for ends on its own after this long.
 const STARTED_LIMIT_MS = 10 * 60_000;
@@ -577,8 +583,9 @@ function endStartedHandoffs(cellId: string): void {
 }
 
 async function handoff(cell: Cell, request: object): Promise<unknown> {
-  const { message, start, cancel, spotlight } = request as {
+  const { message, start, cancel, spotlight, field } = request as {
     message?: unknown;
+    field?: unknown;
     start?: unknown;
     cancel?: unknown;
     spotlight?: { x: number; y: number; width: number; height: number };
@@ -590,7 +597,9 @@ async function handoff(cell: Cell, request: object): Promise<unknown> {
     startedHandoffs.delete(target.tabId);
     return { cancelled: Boolean(pending) };
   }
-  if (pending && start !== true) return waitForStarted(cell, target.tabId, pending.run);
+  if (pending && start !== true)
+    return waitForStarted(cell, target.tabId, pending.run, pending.protect);
+  const protect = { meta, ...(field !== undefined ? { field } : {}) };
   void notePreviewActivity(cell.run.chatId, target.tabId);
   // The user needs to see the tab: pair it beside its Chat in Split View, whatever the view setting.
   void presentBrowserTask(cell.run.chatId, target.tabId, true);
@@ -617,7 +626,7 @@ async function handoff(cell: Cell, request: object): Promise<unknown> {
       box,
       meta,
     );
-    startedHandoffs.set(target.tabId, { token, run, cellId: cell.run.cellId });
+    startedHandoffs.set(target.tabId, { token, run, cellId: cell.run.cellId, protect });
     setTimeout(() => {
       if (startedHandoffs.get(target.tabId)?.token === token) startedHandoffs.delete(target.tabId);
     }, STARTED_LIMIT_MS);
@@ -634,7 +643,7 @@ async function handoff(cell: Cell, request: object): Promise<unknown> {
     Object.assign(entry, { disposition: outcome === "done" ? "completed" : "failed" });
     // The user already answered: a detached debugger while saving their login never fails it.
     if (outcome === "done") await saveUserLogin(cell, target).catch(() => undefined);
-    return answeredHandoff(target.tabId, outcome);
+    return await answeredHandoff(target.tabId, outcome, protect);
   } catch (error) {
     Object.assign(entry, { disposition: "failed", code: describe(error) });
     throw error;
@@ -647,12 +656,13 @@ async function waitForStarted(
   cell: Cell,
   tabId: number,
   run: Promise<"done" | "cancelled">,
+  protect: { meta: HandoffMeta; field?: unknown },
 ): Promise<"done" | "cancelled" | { answer: string }> {
   setWaiting(cell, true);
   try {
     const outcome = await run;
     if (outcome === "done") await saveUserLogin(cell, { tabId });
-    return answeredHandoff(tabId, outcome);
+    return await answeredHandoff(tabId, outcome, protect);
   } finally {
     setWaiting(cell, false);
     if (startedHandoffs.get(tabId)?.run === run) startedHandoffs.delete(tabId);
