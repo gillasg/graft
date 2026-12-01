@@ -6,7 +6,7 @@ import Markdown, { type Components } from "react-markdown";
 import { copyTextToClipboard } from "./clipboard.js";
 import { IMAGE_PATH, WorkspaceImage } from "./tool-images.js";
 
-const components: Components = {
+const baseComponents: Components = {
   a: ({ children, href }) =>
     href && localFilePath(href) ? (
       <FileLink path={localFilePath(href) ?? href}>{children}</FileLink>
@@ -48,12 +48,79 @@ const components: Components = {
     ) : null,
 };
 
-export function ChatMarkdown({ text }: { text: string }): ReactElement {
+interface HastNode {
+  type: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+}
+
+const TEXT_CONTAINERS = new Set(["p", "li", "h1", "h2", "h3", "h4", "h5", "h6"]);
+const WRAPPER_CONTAINERS = new Set(["blockquote", "ul", "ol"]);
+
+function findLastTextTarget(node: HastNode): HastNode | null {
+  const children = node.children;
+  if (!children?.length) return null;
+  for (let index = children.length - 1; index >= 0; index -= 1) {
+    const child = children[index];
+    if (!child || child.type !== "element") continue;
+    const tag = child.tagName ?? "";
+    if (WRAPPER_CONTAINERS.has(tag)) return findLastTextTarget(child);
+    if (TEXT_CONTAINERS.has(tag)) return findLastTextTarget(child) ?? child;
+    return null;
+  }
+  return null;
+}
+
+function rehypeCopySlot(): (tree: HastNode) => void {
+  return (tree: HastNode): void => {
+    if (!tree.children?.length) return;
+    const slot: HastNode = {
+      type: "element",
+      tagName: "span",
+      properties: { dataGraftCopySlot: "true" },
+      children: [],
+    };
+    const target = findLastTextTarget(tree);
+    if (target) {
+      target.children = [...(target.children ?? []), slot];
+      return;
+    }
+    tree.children.push({
+      type: "element",
+      tagName: "div",
+      properties: { className: ["message-copy-tail"] },
+      children: [slot],
+    });
+  };
+}
+
+function markdownComponents(endAction: ReactNode | undefined): Components {
+  if (!endAction) return baseComponents;
+  return {
+    ...baseComponents,
+    span: (props) => {
+      if ("data-graft-copy-slot" in props) return <>{endAction}</>;
+      const domProps = { ...props };
+      delete domProps.node;
+      return <span {...domProps} />;
+    },
+  };
+}
+
+export function ChatMarkdown({
+  text,
+  endAction,
+}: {
+  text: string;
+  endAction?: ReactNode | undefined;
+}): ReactElement {
   return (
     <div className="message-markdown">
       <Markdown
-        components={components}
+        components={markdownComponents(endAction)}
         remarkPlugins={[remarkGfm, remarkFileLinks]}
+        rehypePlugins={endAction ? [rehypeCopySlot] : []}
         urlTransform={(url) => localFilePath(url) || (/^(https?:|mailto:|#)/i.test(url) ? url : "")}
         skipHtml
       >

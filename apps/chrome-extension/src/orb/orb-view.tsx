@@ -1,6 +1,5 @@
 import { useEffect, useState, type KeyboardEvent, type ReactElement } from "react";
 import {
-  formatSeconds,
   piSlashCommandsKey,
   useAgentFlag,
   type AnswerFooter,
@@ -12,7 +11,6 @@ import {
 import { AnswerInPlace, answerFits } from "./orb-answer.js";
 import {
   Palette,
-  AnswerFoot,
   RunTabPills,
   SendButton,
   TargetChip,
@@ -40,8 +38,8 @@ export type { OrbTargetChip } from "./orb-view-parts.js";
 // compose (+, the field, ↗ and Send), the one-line working bar (the dot wave, the latest step,
 // Stop and ↗), the live transcript opened in place from that bar (the side panel's own turns,
 // with the composer under it), and the compact "Waiting on you" hand-off. A finished answer
-// dries in place with one quiet footer: how long it took, and Copy. A failed step is a normal
-// transcript row while the agent recovers; a turn that ends in an error says so in the same
+// dries in place with an inline Copy button attached right after the response. A failed step is a
+// normal transcript row while the agent recovers; a turn that ends in an error says so in the same
 // place, with the composer right below. Nothing promotes to the panel by itself: only ↗ or ⌘↵.
 
 export interface OrbViewModel {
@@ -66,7 +64,7 @@ export interface OrbViewModel {
   hint?: boolean;
   /** When the current run started here, for the working bar's `4s`. */
   startedAt?: number;
-  /** How long the finished run took: the answer's hover-only `33s`. */
+  /** How long the finished run took, retained on the model. */
   durationMs?: number;
   /** The message this run answers, echoed muted above the answer. */
   asked?: string;
@@ -456,7 +454,7 @@ function promptPlaceholder(model: OrbViewModel): string {
 }
 
 /** A finished answer, in place: the question echoed, the answer (or the turn's error line), the
- * tabs it left open, and one hover-only footer (`33s` and Copy). */
+ * tabs it left open, and an inline hover-only Copy icon. */
 function Answer({
   model,
   actions,
@@ -480,18 +478,15 @@ function Answer({
           {line.text && line.text !== line.title ? <span> · {line.text}</span> : null}
         </p>
       ) : (
-        <AnswerInPlace text={line.text} {...(inPlace ? {} : { clamp: true })} />
+        <AnswerInPlace
+          text={line.text}
+          onCopy={actions.copyAnswer}
+          {...(inPlace ? {} : { clamp: true })}
+        />
       )}
       <RunTabPills tabs={model.runTabs ?? []} onJump={actions.jumpToTab} />
-      {line.title ? null : <AnswerFoot time={tookFor(model)} onCopy={actions.copyAnswer} />}
     </>
   );
-}
-
-/** `33s`: how long the run took. The same footer the side panel shows; never a clock time. */
-export function tookFor(model: Pick<OrbViewModel, "durationMs">): string {
-  if (model.durationMs === undefined) return "";
-  return formatSeconds(Math.max(0, Math.round(model.durationMs / 1000)));
 }
 
 function ContextChip({ tab, actions }: { tab: OrbTab; actions: OrbViewActions }): ReactElement {

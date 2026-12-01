@@ -235,10 +235,26 @@ test("the working bar and the footer carry no emoji, badges or stray glyphs", ()
   assert.doesNotMatch(working, /[◌☰✕↗■]|Running|Pending/u);
   assert.match(working, /stroke-width="1\.5"/);
   assert.doesNotMatch(working, /stroke-width="1\.[234]"/);
-  const foot = renderToStaticMarkup(createElement(ux.AnswerFoot, { time: "33s", onCopy() {} }));
-  assert.match(foot, />33s</);
-  assert.match(foot, /aria-label="Copy"/);
-  assert.doesNotMatch(foot, /Wrong|Retry|Why|via|\d\d:\d\d|[⧉👎↻⚡]/u);
+  assert.equal(ux.AnswerFoot, undefined, "no separate answer footer row");
+  const inlineParagraph = renderToStaticMarkup(
+    createElement(ux.AnswerInPlace, { text: "**23 orders**.", onCopy: noop }),
+  );
+  assert.match(
+    inlineParagraph,
+    /<p><strong>23 orders<\/strong>\.<span class="isl-copy-anchor"><button[^>]*aria-label="Copy"/,
+  );
+  assert.doesNotMatch(inlineParagraph, /isl-foot|Wrong|Retry|Why|via|\d\d:\d\d|[⧉👎↻⚡]/u);
+  const inlineList = renderToStaticMarkup(
+    createElement(ux.AnswerInPlace, { text: "- First\n- Second", onCopy: noop }),
+  );
+  assert.match(inlineList, /<li>Second<span class="isl-copy-anchor">/);
+  const inlineTable = renderToStaticMarkup(
+    createElement(ux.AnswerInPlace, {
+      text: "| A | B |\n|---|---|\n| 1 | 2 |",
+      onCopy: noop,
+    }),
+  );
+  assert.match(inlineTable, /<div class="isl-answer-copy-tail"><span class="isl-copy-anchor">/);
   assert.equal(ux.ErrorCard, undefined, "no standalone error card");
   assert.equal(ux.WorkingPill, undefined);
 });

@@ -676,6 +676,45 @@ summary:focus-visible {
   stroke-linejoin: round;
   stroke-width: 1.5;
 }
+.inline-copy-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 0;
+  height: 1em;
+  overflow: visible;
+  vertical-align: -0.18em;
+  user-select: none;
+}
+.message-copy.inline-copy {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-left: 5px;
+  color: var(--graft-faint);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 100ms ease,
+    background 100ms ease,
+    color 100ms ease;
+}
+.message-copy.inline-copy svg {
+  width: 14px;
+  height: 14px;
+}
+.message-row.assistant:hover .message-copy.inline-copy,
+.message-row.assistant:focus-within .message-copy.inline-copy,
+.message-copy.inline-copy:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.message-copy-tail {
+  display: flex;
+  justify-content: flex-end;
+  height: 0;
+  overflow: visible;
+}
 .message-copy-state {
   position: absolute;
   bottom: 22px;
@@ -688,13 +727,6 @@ summary:focus-visible {
 }
 .message-time {
   padding: 0 var(--graft-s-2);
-  color: var(--graft-faint);
-  font-size: var(--graft-fs-md);
-  font-variant-numeric: tabular-nums;
-}
-/* An answer's duration starts flush with the answer's text, like the words above it. */
-.message-duration {
-  padding: 0 var(--graft-s-2) 0 0;
   color: var(--graft-faint);
   font-size: var(--graft-fs-md);
   font-variant-numeric: tabular-nums;
@@ -1822,6 +1854,15 @@ summary:focus-visible {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.composer .stop-icon-button,
+.stop-icon-button {
+  background: color-mix(in srgb, var(--graft-text) 14%, transparent);
+  color: var(--graft-text);
+}
+.composer .stop-icon-button:hover:not(:disabled),
+.stop-icon-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--graft-text) 22%, transparent);
+}
 .stop-icon-button svg {
   display: block;
   width: 14px;
@@ -2867,7 +2908,8 @@ body[data-host="panel"] .composer-meta .pi-picker-effort .pi-picker-menu {
 .turn-work .message-row {
   margin: 0;
 }
-.turn-work .message-actions {
+.turn-work .message-actions,
+.turn-work .inline-copy-anchor {
   display: none;
 }
 .turn-work .thinking-detail {
@@ -2981,7 +3023,7 @@ body:not([data-embedded="true"]):not([data-host="panel"]) .transcript {
   line-height: 20px;
 }
 .turn-work {
-  padding-top: 4px;
+  padding-top: 2px;
 }
 
 .sidebar-top {
@@ -4192,6 +4234,12 @@ body[data-host="orb"] .composer-meta {
 
 /* The chat turn, OG Codex: flat and borderless. Upgrades: quieter 13px rows on a 28px rhythm so
    the answer leads, one monochrome breath on the live step only, smooth disclosure folds. */
+.transcript-turn {
+  margin-bottom: 10px;
+}
+.transcript-turn:not([open]) {
+  margin-bottom: 6px;
+}
 .transcript-turn > summary,
 .activity-bundle > summary,
 .activity-step > summary {
@@ -4199,7 +4247,8 @@ body[data-host="orb"] .composer-meta {
   line-height: 20px;
 }
 .transcript-turn > summary {
-  min-height: 24px;
+  min-height: 20px;
+  padding: 0;
 }
 .activity-bundle > summary,
 .activity-step > summary {

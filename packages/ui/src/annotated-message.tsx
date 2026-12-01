@@ -1,9 +1,17 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { ChatMarkdown } from "./chat-markdown.js";
 import { AnnotationSummary } from "./annotation-parts.js";
-export function AnnotatedMessage({ text, user }: { text: string; user: boolean }): ReactElement {
+export function AnnotatedMessage({
+  text,
+  user,
+  endAction,
+}: {
+  text: string;
+  user: boolean;
+  endAction?: ReactNode | undefined;
+}): ReactElement {
   const parsed = user ? parseAnnotations(text) : null;
-  if (!parsed) return <ChatMarkdown text={text} />;
+  if (!parsed) return <ChatMarkdown text={text} endAction={endAction} />;
   return (
     <>
       {parsed.prompt && <ChatMarkdown text={parsed.prompt} />}

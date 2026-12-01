@@ -1,8 +1,8 @@
-import type { ReactElement, ReactNode } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 
 // The cursor box's quiet parts: the `/` palette (Developer options), Teach's pill, the dot wave and
-// the answer's footer row. Neutral greys on one dark material; the only colour Graft ever adds on
-// the page is the ochre `I'm done` of a hand-off.
+// the answer's inline Copy icon. Neutral greys on one dark material; the only colour Graft ever
+// adds on the page is the ochre `I'm done` of a hand-off.
 
 export interface PaletteVerb {
   verb: "teach" | "watch" | "fill";
@@ -174,15 +174,30 @@ export function SendButton({
   );
 }
 
-/** Hover-only, left-aligned: how long the run took (`33s`) and an icon-only Copy. Nothing else. */
-export function AnswerFoot({ time, onCopy }: { time: string; onCopy(): void }): ReactElement {
+/** Hover-only inline Copy icon right after the last character of the answer. */
+export function InlineCopyButton({ onCopy }: { onCopy(): void }): ReactElement {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const label = copied ? "Copied" : "Copy";
   return (
-    <div className="isl-foot">
-      {time ? <span className="isl-foot-time">{time}</span> : null}
-      <IconButton label="Copy" onClick={onCopy} disabled={false}>
-        <Icon d="M5.5 5.5V3.5h7v7h-2M3.5 5.5h7v7h-7z" />
-      </IconButton>
-    </div>
+    <span className="isl-copy-anchor">
+      <button
+        type="button"
+        className="icon isl-copy"
+        aria-label={label}
+        title={label}
+        onClick={() => {
+          onCopy();
+          setCopied(true);
+        }}
+      >
+        <Icon d={copied ? "M3.5 8.5 6.5 11.5 12.5 5" : "M5.5 5.5V3.5h7v7h-2M3.5 5.5h7v7h-7z"} />
+      </button>
+    </span>
   );
 }
 
@@ -217,31 +232,6 @@ export function TargetChip({
         ×
       </button>
     </span>
-  );
-}
-
-function IconButton({
-  label,
-  onClick,
-  disabled,
-  children,
-}: {
-  label: string;
-  onClick(): void;
-  disabled: boolean;
-  children: ReactNode;
-}): ReactElement {
-  return (
-    <button
-      type="button"
-      className="icon"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {children}
-    </button>
   );
 }
 

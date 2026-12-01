@@ -42,15 +42,7 @@ export function TranscriptTurn({
   const now = useTurnClock(state.active, outer);
   const [showThinking] = useAgentFlag(showThinkingKey, true);
   const seconds = secondsOf(rows, state.steps, state.active ? now : undefined);
-  // One quiet footer under the answer: how long the turn took, and Copy.
-  const answerKey = state.active
-    ? undefined
-    : lastAssistantKey(state.final.length ? state.final : rows);
-  const duration = seconds === undefined ? undefined : formatSeconds(seconds);
-  const final = (row: TranscriptRow): ReactElement =>
-    renderRow(row, actions, true, row.key === answerKey ? duration : undefined);
-  if (!state.hasWork)
-    return <>{rows.map((row) => (row.key === answerKey ? final(row) : renderRow(row, actions)))}</>;
+  if (!state.hasWork) return <>{rows.map((row) => renderRow(row, actions, !showThinking))}</>;
   return (
     <>
       {state.before.map((row) => renderRow(row, actions))}
@@ -80,18 +72,9 @@ export function TranscriptTurn({
           {showThinking && <TurnThinking rows={state.final} />}
         </div>
       </details>
-      {state.final.map(final)}
+      {state.final.map((row) => renderRow(row, actions, true))}
     </>
   );
-}
-
-/** The turn's answer: its last assistant message, which carries the turn's footer. */
-function lastAssistantKey(rows: readonly TranscriptRow[]): string | undefined {
-  for (let index = rows.length - 1; index >= 0; index -= 1) {
-    const row = rows[index];
-    if (row?.kind === "entry" && row.entry.message?.role === "assistant") return row.key;
-  }
-  return undefined;
 }
 
 /** The user stopped this turn: its last assistant message ended as aborted. */
@@ -181,18 +164,9 @@ function renderRow(
   row: TranscriptRow,
   actions: TranscriptActions,
   hideThinking = false,
-  duration?: string,
 ): ReactElement {
   if (row.kind === "tool-group") return <ChatActivityGroup key={row.key} group={row.group} />;
-  return (
-    <TranscriptMessage
-      key={row.key}
-      row={row}
-      hideThinking={hideThinking}
-      duration={duration}
-      {...actions}
-    />
-  );
+  return <TranscriptMessage key={row.key} row={row} hideThinking={hideThinking} {...actions} />;
 }
 /**
  * The turn's header once it has finished: `Worked for 33s`, or plain `Worked` when no time is

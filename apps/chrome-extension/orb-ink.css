@@ -93,23 +93,53 @@
   font-size: var(--graft-fs-sm);
   letter-spacing: -0.015em;
 }
-.isl-foot {
-  display: flex;
+.isl-copy-anchor {
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 24px;
+  width: 0;
+  height: 1em;
+  overflow: visible;
+  vertical-align: -0.18em;
+  user-select: none;
+}
+.isl-copy {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-left: 4px;
   opacity: 0;
+  pointer-events: none;
   color: var(--faint);
-  font-size: var(--graft-fs-sm);
-  font-variant-numeric: tabular-nums;
   transition: opacity var(--graft-island-spring);
 }
-.island:hover .isl-foot,
-.isl-foot:focus-within {
+.isl-copy svg {
+  width: 13px;
+  height: 13px;
+}
+.island:hover .isl-copy,
+.isl-copy:focus-visible {
   opacity: 1;
+  pointer-events: auto;
+}
+.isl-answer-copy-tail {
+  display: flex;
+  justify-content: flex-end;
+  height: 0;
+  overflow: visible;
+}
+.island[data-state="answer"] .isl-answer {
+  margin: 0 0 10px;
+  padding-right: 24px;
+}
+.island[data-state="answer"] .isl-run-tabs {
+  margin: 0 0 10px;
+}
+.island[data-state="answer"] .isl-context {
+  margin-top: 0;
 }
 .island[data-state="answer"] .isl-input {
-  padding-top: 6px;
+  padding-top: 4px;
 }
 @media (prefers-reduced-motion: reduce) {
   .ink-dots[data-live="true"] i {
@@ -247,7 +277,11 @@ button.icon svg {
   justify-content: flex-end;
   gap: 4px;
   /* The ↗ ink ends on the same right edge as the transcript's bubbles and text. */
-  padding: 8px 18px 4px 14px;
+  padding: 6px 18px 0 14px;
+}
+.isl-transcript-head button.icon {
+  width: 24px;
+  height: 24px;
 }
 .isl-transcript-body {
   /* A fixed cap: the frame sizes itself to the box, so a viewport-relative cap would collapse. */
@@ -261,11 +295,20 @@ button.icon svg {
   height: auto;
   min-height: 0;
   overflow: visible;
-  padding: 4px 14px 8px;
+  padding: 2px 14px 8px;
   background: transparent;
 }
 .isl-transcript-body .message-row {
   margin-bottom: 12px;
+}
+.isl-transcript-body .message-row.user {
+  margin: 8px 12px 10px 0;
+}
+.isl-transcript-body .message-row.user:first-child {
+  margin-top: 4px;
+}
+.isl-transcript-body .turn-work .message-row {
+  margin: 0;
 }
 .isl-transcript-body .message-markdown,
 .isl-transcript-body .message-text {

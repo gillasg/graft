@@ -85,6 +85,15 @@ select option,
   background: var(--text);
   color: var(--canvas);
 }
+.composer .stop-icon-button,
+.stop-icon-button {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  color: var(--text);
+}
+.composer .stop-icon-button:hover:not(:disabled),
+.stop-icon-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 22%, transparent);
+}
 .home-send-button:disabled,
 .send-button:disabled {
   background: var(--surface);
