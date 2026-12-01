@@ -31,7 +31,7 @@ test("the transcript rail has one notch per user message, with a preview", () =>
   assert.match(html, /Message 2 of 2: Now compare two/);
 });
 
-test("assistant actions no longer pin answers to home", () => {
+test("an answer's footer is only its duration and Copy", () => {
   const message = entry("a1", "assistant", "Answer", "stop").message;
   const html = renderToStaticMarkup(
     createElement(MessageActions, {
@@ -40,8 +40,11 @@ test("assistant actions no longer pin answers to home", () => {
       onBranchEntry: () => undefined,
       actionsDisabled: false,
       text: "Answer",
+      duration: "33s",
     }),
   );
   assert.doesNotMatch(html, /Pin answer|Keep this answer/);
-  assert.match(html, /message-branch/);
+  assert.doesNotMatch(html, /message-branch|message-time|Retry|⚡/);
+  assert.match(html, /<span class="message-duration">33s<\/span>/);
+  assert.match(html, /aria-label="Copy assistant message"/);
 });

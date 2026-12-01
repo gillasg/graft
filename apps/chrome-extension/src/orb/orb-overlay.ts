@@ -1,7 +1,7 @@
 import {
   CURSOR_INSTALL,
-  CURSOR_STOP,
-  CURSOR_TRANSCRIPT,
+  ORB_BOX_MODE,
+  type OrbBoxMode,
   type OrbToContent,
   type OrbVisualState,
 } from "./orb-messages.js";
@@ -13,6 +13,7 @@ import {
   cursorBus,
   setOverlayOwnsPill,
   setOverlayTakesHandoff,
+  type HandoffIslandRequest,
 } from "@browserkit/engine/cursor-bus";
 import {
   UNIFIED_OVERLAY_ATTR,
@@ -23,9 +24,9 @@ import type { OrbBox, OrbCursorStep } from "./orb-run.js";
 import type { OrbLayout } from "./orb-messages.js";
 import { OVERLAY_STYLE } from "./orb-overlay-style.js";
 import { escapeAction, tuckOnPageChange, type EscapeAction } from "./orb-box-rules.js";
-import { AWAY_EVENTS, FOCUS_TOUCH_MS, iconButton, pillExtent, send } from "./orb-overlay-parts.js";
+import { AWAY_EVENTS, FOCUS_TOUCH_MS, anchoredPlace } from "./orb-overlay-parts.js";
 import { handoffHidesRun, watchHandoffAsk } from "./orb-handoff-watch.js";
-import { HandoffIsland, enterIsland, islandPlace, morphIsland } from "./orb-handoff-island.js";
+import { handoffRequest, islandPlace } from "./orb-handoff-island.js";
 import {
   loadOrbPosition,
   saveOrbPosition,
@@ -33,12 +34,13 @@ import {
   type OrbPosition,
 } from "./orb-position.js";
 
-// The cursor's pill, hit target and ask box. The glyph is the shared page cursor (one shape for
-// the summon and for the agent's steps). This layer remembers where it was left, drags it, and
-// steps out of the way while the agent drives that same glyph. The pill says what it is doing,
-// with ☰ (the transcript, in the side panel) and ■ (stop). Nothing here ever dims or blurs the page.
-// Done or couldn't finish: one line, which fades after a few seconds unless hovered. A recording
-// hides this layer; the engine decides whether the glyph itself stays.
+// The cursor's hit target and its one box. The glyph is the shared page cursor (one shape for the
+// summon and for the agent's steps). This layer remembers where it was left, drags it, and steps
+// out of the way while the agent drives that same glyph. The box is a single frame that morphs:
+// open, it is the compose field, the answer or the live transcript; folded while a run goes on, it
+// is the one-line working bar beside the cursor, or the compact hand-off ask. It never swaps to a
+// second surface. Nothing here ever dims or blurs the page. A finished run's bar fades after a
+// few seconds unless hovered. A recording hides this layer; the engine decides about the glyph.
 
 const DEFAULT_PANEL = { width: 400, height: 96 };
 /** Pointer summon: 400px to compose, 440px for an answer. Keyboard summon: 480px, centred. */
@@ -49,6 +51,8 @@ export const BOX_WIDTH = {
   wide: 560,
   keyboard: 480,
   teach: 340,
+  handoff: 340,
+  transcript: 440,
 } as const;
 /** The working line hugs its words, from this narrow up to the compose width. */
 const WORKING_MIN = 120;
@@ -58,10 +62,9 @@ const EDGE = 16;
 const POINTER_GAP = 6;
 /** Transparent room orb.html keeps around the box (`#root` padding), so its rounded corners and
  * shadow never clip at the frame's edge. The frame is this much larger on every side. */
-export const FRAME_PAD = 12;
+export const FRAME_PAD = 16;
 const DRAG_SLOP = 4;
 const HIT_SIZE = 32;
-const PILL_HEIGHT = 34;
 const RESULT_MS = 6000;
 
 interface Point {
@@ -107,8 +110,6 @@ export class OrbOverlay {
   private readonly host = document.createElement("div");
   private readonly hit = document.createElement("button");
   private readonly frame = document.createElement("iframe");
-  private readonly pill = document.createElement("div");
-  private readonly pillLabel = document.createElement("button");
   private label = "";
   private readonly systemReducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   private reducedMotion = this.systemReducedMotion;
@@ -133,11 +134,14 @@ export class OrbOverlay {
   /** Frame cap: the cursor eases over hundreds of ms, so 30 fps is already more than enough. */
   private frameLast = 0;
   private readonly frameGap = 1000 / 30;
-  /** Cached once per label change; reading offsetWidth every frame forces a synchronous layout. */
-  private pillWidth = 0;
   private pageTouchedAt = 0;
-  /** Where the pill last sat beside the cursor: the asking island grows from there. */
-  private pillAt: Point = { x: EDGE, y: EDGE };
+  /** Closed, with a run (or its hand-off) still showing: the box is the one-line bar. */
+  private folded = false;
+  /** A finished run's bar faded away unhovered. */
+  private faded = false;
+  /** Where the folded bar sat: the box opens from here, in place, and folds back to it. */
+  private anchor: Point | undefined;
+  private modeKey = "";
   private frameW = -1;
   private frameH = -1;
   /** False until the saved position loads, so a new page never shows the cursor sliding in. */
@@ -149,11 +153,8 @@ export class OrbOverlay {
   /** The engine's hand-off card is on the page: it is the one surface, this layer steps aside. */
   private handoffAsk = false;
   private readonly stopHandoffWatch: () => void;
-  /** The hand-off the engine handed this island: the pill morphs into it, then back. */
-  private readonly island = new HandoffIsland(document, () =>
-    morphIsland(this.pill, this.reducedMotion, () => this.updatePill(), this.later.bind(this)),
-  );
-  private islandH = PILL_HEIGHT;
+  /** The hand-off the engine handed this box: it asks in the same frame, then folds back. */
+  private handoff: HandoffIslandRequest | undefined;
 
   constructor(
     readonly tabId: number,
@@ -195,12 +196,15 @@ export class OrbOverlay {
     return ["thinking", "working", "needs", "paused"].includes(this.state);
   }
 
+  /** `keyboard` set: a fresh summon, which opens beside the pointer or centred, not in place. */
   showBubble(focus = true, keyboard?: boolean): void {
-    if (keyboard !== undefined) this.keyboard = keyboard;
+    if (keyboard !== undefined) {
+      this.keyboard = keyboard;
+      if (!this.open) this.anchor = undefined;
+    }
     this.open = true;
-    this.updatePill();
-    this.frame.classList.remove("off");
-    requestAnimationFrame(() => this.frame.classList.add("on"));
+    this.updateBox();
+    this.reveal();
     if (focus) {
       // Twice: now, and once the frame is painted, so typing lands in the field, not the page.
       this.frame.focus();
@@ -213,12 +217,21 @@ export class OrbOverlay {
 
   hideBubble(): void {
     this.open = false;
-    this.updatePill();
+    this.updateBox();
+    this.wake();
+  }
+
+  private reveal(): void {
+    this.frame.classList.remove("off");
+    requestAnimationFrame(() => this.frame.classList.add("on"));
+  }
+
+  private conceal(): void {
+    this.anchor = undefined;
     this.frame.classList.remove("on");
     this.later(() => {
-      if (!this.open) this.frame.classList.add("off");
+      if (!this.open && !this.folded) this.frame.classList.add("off");
     }, 450);
-    this.wake();
   }
 
   apply(message: OrbToContent): void {
@@ -234,6 +247,8 @@ export class OrbOverlay {
         height: clampSize(message.height - FRAME_PAD * 2, 32, innerHeight - EDGE * 2),
       };
     } else if (message.kind === "graft.orb.prefs") this.setReducedMotion(message.reduceMotion);
+    else if (message.kind === "graft.orb.expand") this.showBubble(true);
+    else if (message.kind === "graft.orb.mode-ask") this.tellBox(true);
   }
 
   /** A recording hides the pill and the box. The shared glyph follows the engine's own rule. */
@@ -243,69 +258,67 @@ export class OrbOverlay {
     setOverlayTakesHandoff(!on);
     this.host.style.display = on ? "none" : "";
     if (!on) this.ensureCursor();
-    this.updatePill();
+    this.updateBox();
     this.wake();
   }
 
-  private updatePill(): void {
-    // One working pill: it stays up while the agent drives the page (the painter hands it its
-    // caption), so nothing vanishes between asking and working.
-    const asking = this.island.active;
-    const aside = handoffHidesRun(this.state, this.handoffAsk) || asking;
-    const show = asking || this.pillWanted(aside);
-    if (!show) this.releasePillLayout();
-    if (show && this.pill.hidden && !this.reducedMotion) enterIsland(this.pill);
-    this.pill.hidden = !show;
-    this.pill.dataset.state = this.state;
-    this.pill.classList.toggle("asking", asking);
+  /** One box: open, folded to the working bar (or the hand-off ask), or gone. */
+  private updateBox(): void {
+    const aside = handoffHidesRun(this.state, this.handoffAsk) && !this.handoff;
+    const folded = this.foldTo(aside);
     this.syncMarks(aside);
-    // One layout read when the label changes, instead of one on every animation frame.
-    this.pillWidth = this.pill.hidden ? 0 : pillExtent(this.pill);
-    this.islandH = this.pill.offsetHeight || PILL_HEIGHT;
-    // The one working pill beside the cursor: this layer's (or its open box) while it shows a
-    // run still going; the page painter's own pill otherwise. Never both, never neither. A
-    // finished line fading at home never hides the pill of a run driving this tab from elsewhere.
-    // While the hand-off card is up this layer still owns the pill, so the painter's does not
-    // stand in for it: the card is the only thing on the page.
-    setOverlayOwnsPill(!this.recording && (asking || this.runOwnsPill(show || aside)));
+    this.tellBox();
+    // The one working surface beside the cursor: this box while it shows a run still going (or
+    // asks for one); the page painter's own pill otherwise. Never both, never neither.
+    const owns = Boolean(this.handoff) || (this.running && (folded || this.open || aside));
+    setOverlayOwnsPill(!this.recording && owns);
     this.wake();
   }
 
-  /** A run still going shows its pill here, in the open box, or in the hand-off beside it. */
-  private runOwnsPill(visible: boolean): boolean {
-    return this.running && (visible || this.open);
+  /** Folds to the bar (or the hand-off) while closed with a run showing; else hides. */
+  private foldTo(aside: boolean): boolean {
+    const wanted = Boolean(this.handoff) || this.barWanted(aside);
+    const folded = !this.open && !this.recording && wanted;
+    if (folded !== this.folded) {
+      this.folded = folded;
+      if (folded) this.reveal();
+    }
+    if (!this.open && !folded) this.conceal();
+    return folded;
   }
 
-  /** The working pill outside a hand-off: a run with words to show while the box is closed. */
-  private pillWanted(aside: boolean): boolean {
-    return !this.open && this.state !== "listening" && this.label !== "" && !aside;
+  /** The working bar outside a hand-off: a run with words to show while the box is closed. */
+  private barWanted(aside: boolean): boolean {
+    return this.state !== "listening" && this.label !== "" && !aside && !this.faded;
   }
 
   private syncMarks(aside: boolean): void {
     // No hit target (and so no stray pointer) while the agent drives or the box is open.
     this.host.toggleAttribute("data-run", this.state === "thinking" || this.state === "working");
     this.host.toggleAttribute("data-open", this.open);
+    this.host.toggleAttribute("data-folded", this.folded);
     this.host.toggleAttribute("data-handoff", aside);
-    this.pillLabel.textContent = this.label;
-    this.pillLabel.title = this.label;
   }
 
-  /** The hand-off card came or went: the pill and the box morph out, then straight back. */
+  /** Tells this tab's orb.html whether it is folded and what the hand-off asks. */
+  private tellBox(force = false): void {
+    const mode: OrbBoxMode = {
+      kind: ORB_BOX_MODE,
+      folded: this.folded && !this.open,
+      handoff: this.handoff ?? null,
+      caption: this.running ? this.label : "",
+    };
+    const key = JSON.stringify(mode);
+    if (key === this.modeKey && !force) return;
+    this.modeKey = key;
+    if (chrome.runtime?.id) void chrome.runtime.sendMessage(mode).catch(() => undefined);
+  }
+
+  /** The hand-off card came or went: the box steps aside, then straight back. */
   private setHandoffAsk(on: boolean): void {
     if (on === this.handoffAsk) return;
     this.handoffAsk = on;
-    this.updatePill();
-  }
-
-  private holdPillLayout(): void {
-    const width = this.pillLabel.offsetWidth;
-    if (width > 0) this.pillLabel.style.minWidth = `${width}px`;
-    this.pill.classList.add("hold-layout");
-  }
-
-  private releasePillLayout(): void {
-    this.pillLabel.style.minWidth = "";
-    this.pill.classList.remove("hold-layout");
+    this.updateBox();
   }
 
   /** The setting in Graft adds to the system's reduce-motion; it never turns that off. */
@@ -356,83 +369,49 @@ export class OrbOverlay {
     this.frame.title = "Graft";
     this.frame.className = "off";
     this.frame.setAttribute("allowtransparency", "true");
-    this.buildPill();
-    layer.append(this.hit, this.pill, this.frame);
+    this.frame.addEventListener("mouseenter", () => {
+      this.hovered = true;
+    });
+    this.frame.addEventListener("mouseleave", () => {
+      this.hovered = false;
+      this.scheduleFade();
+    });
+    layer.append(this.hit, this.frame);
     shadow.append(style, layer);
     // An extension reload leaves the old script's cursor on the page with nothing driving it.
     const unified = "[" + UNIFIED_OVERLAY_ATTR + '="' + UNIFIED_OVERLAY_VALUE + '"]';
     for (const stale of document.querySelectorAll(unified)) stale.remove();
     // One opaque, unbranded marker: the engine leaves this subtree out of the page state the
-    // agent reads, and its value says it is the one overlay (cursor + pill).
+    // agent reads, and its value says it is the one overlay (cursor + box).
     this.host.setAttribute(UNIFIED_OVERLAY_ATTR, UNIFIED_OVERLAY_VALUE);
     this.host.setAttribute("aria-hidden", "true");
     document.documentElement.append(this.host);
   }
 
-  /** The pill: what it is doing (click to ask again), ☰ the transcript, ■ stop. */
-  private buildPill(): void {
-    this.pill.className = "pill";
-    this.pill.hidden = true;
-    // The same 2×2 Dynamic Ink wave as the box's working line.
-    const spin = document.createElement("span");
-    spin.className = "spin ink-dots";
-    spin.dataset.live = "true";
-    spin.setAttribute("aria-hidden", "true");
-    for (let i = 0; i < 4; i++) spin.append(document.createElement("i"));
-    this.pillLabel.className = "label";
-    this.pillLabel.type = "button";
-    // Mid-run the pill opens the live transcript; otherwise it opens the box to ask again.
-    this.pillLabel.addEventListener("click", () =>
-      this.running ? send(CURSOR_TRANSCRIPT) : this.showBubble(true, false),
-    );
-    const transcript = iconButton("☰", "Open the transcript in the side panel", () =>
-      send(CURSOR_TRANSCRIPT),
-    );
-    const stop = iconButton("■", "Stop", () => send(CURSOR_STOP));
-    stop.classList.add("stop");
-    this.pill.append(spin, this.pillLabel, transcript, stop, this.island.view);
-    this.pill.addEventListener("mouseenter", () => {
-      this.hovered = true;
-      this.pill.classList.remove("fading");
-    });
-    this.pill.addEventListener("mouseleave", () => {
-      this.hovered = false;
-      this.releasePillLayout();
-      this.pillWidth = this.pill.hidden ? 0 : pillExtent(this.pill);
-      this.scheduleFade();
-    });
-  }
-
-  private syncPillLayoutHold(next: OrbVisualState): void {
-    const settled = next === "done" || next === "error";
-    const wasRunning = this.state === "thinking" || this.state === "working";
-    if (this.hovered && !this.pill.hidden && wasRunning && settled) this.holdPillLayout();
-    else if (next === "thinking" || next === "working") this.releasePillLayout();
-  }
-
   private setVisual(state: OrbVisualState, label: string): void {
     const wasRunning = this.state === "thinking" || this.state === "working";
-    this.syncPillLayoutHold(state);
     this.state = state;
     this.label = state === "listening" ? "" : label;
     if (state !== "working") this.showCursor();
     if (state !== "needs") this.spotlight(null);
-    this.updatePill();
-    this.pill.classList.remove("fading");
+    this.faded = false;
+    this.updateBox();
     clearTimeout(this.fadeTimer);
     this.scheduleFade();
     // A question or finished answer comes back to the user even after navigation or agent clicks
-    // folded the box to the working pill; focus stays put so we never interrupt typing elsewhere.
+    // folded the box to the working bar; it opens in place, and focus stays put.
     const expandAnswer = (state === "done" || state === "error") && wasRunning;
     if ((state === "needs" || expandAnswer) && !this.open) this.showBubble(false);
   }
 
-  /** A result or a failure is one line that goes after a few seconds, unless hovered. */
+  /** A finished bar goes after a few seconds, unless hovered or opened. */
   private scheduleFade(): void {
     if (this.state !== "done" && this.state !== "error") return;
     clearTimeout(this.fadeTimer);
     this.fadeTimer = window.setTimeout(() => {
-      if (!this.hovered && !this.open) this.pill.classList.add("fading");
+      if (this.hovered || this.open) return;
+      this.faded = true;
+      this.updateBox();
     }, RESULT_MS);
   }
 
@@ -441,7 +420,7 @@ export class OrbOverlay {
     if (!steps[0] || this.acting) return;
     this.acting = true;
     this.hit.hidden = true;
-    this.updatePill();
+    this.updateBox();
   }
 
   private showCursor(): void {
@@ -504,6 +483,7 @@ export class OrbOverlay {
     this.drag = undefined;
     this.wake();
     if (!moved) {
+      this.anchor = undefined;
       if (this.open) this.hideBubble();
       // A click on the cursor is a pointer summon: open beside it, even after a keyboard one.
       else this.showBubble(true, false);
@@ -595,23 +575,13 @@ export class OrbOverlay {
     });
   }
 
-  /** Beside the pointer, keyboard-centred, or Teach's bottom-centre pill: see `framePlace`. */
+  /** Open: beside the pointer, keyboard-centred, Teach's bottom pill, or grown in place from
+   * where the folded bar sat. Folded: the bar rides beside the cursor; a hand-off sits by its target. */
   private placeFrame(at: Point): void {
-    if (!this.open) return; // the closed box is visibility:hidden; don't lay it out every frame
-    // Width follows the current summon (a pointer summon after a keyboard one is narrower again);
-    // the working line hugs its words. Never wider than the viewport leaves room for.
-    const width = Math.min(
-      this.layout === "working" ? this.panel.width : boxWidth(this.layout, this.keyboard),
-      Math.max(WORKING_MIN, innerWidth - EDGE * 2),
-    );
+    if (!this.open && !this.folded) return; // the closed box is hidden; don't lay it out
+    const width = Math.min(this.frameWidth(), Math.max(WORKING_MIN, innerWidth - EDGE * 2));
     const { height } = this.panel;
-    const place = framePlace({
-      at,
-      width,
-      height,
-      viewport: { width: innerWidth, height: innerHeight },
-      mode: dockedLayout(this.layout) ? this.layout : this.keyboard ? "keyboard" : "pointer",
-    });
+    const place = this.boxPlace(at, width, height);
     const frameW = width + FRAME_PAD * 2;
     const frameH = height + FRAME_PAD * 2;
     if (frameW !== this.frameW) {
@@ -627,48 +597,64 @@ export class OrbOverlay {
     this.frame.style.transformOrigin = place.origin;
   }
 
+  /** Width follows the current summon; the working bar and the hand-off hug their words. */
+  private frameWidth(): number {
+    const hugs = this.folded || this.layout === "working";
+    return hugs ? this.panel.width : boxWidth(this.layout, this.keyboard);
+  }
+
+  private boxPlace(at: Point, width: number, height: number): Place {
+    const viewport = { width: innerWidth, height: innerHeight };
+    if (this.open && this.layout === "teach")
+      return framePlace({ at, width, height, viewport, mode: "teach" });
+    // Every open face grows from one top-left corner, so compose → working bar → transcript is
+    // the same box changing size in place, never a jump.
+    if (this.open && this.anchor)
+      return anchoredPlace(this.anchor, { width, height }, viewport, EDGE);
+    if (this.open) {
+      const place = framePlace({
+        at,
+        width,
+        height,
+        viewport,
+        mode: this.keyboard ? "keyboard" : "pointer",
+      });
+      this.anchor = { x: place.left, y: place.top };
+      return place;
+    }
+    const size = { w: width, h: height };
+    const view = { w: innerWidth, h: innerHeight };
+    // The bar and the cursor are one unit: it rides beside the cursor's tip wherever the agent
+    // moves it, flipped and clamped inside the viewport. A hand-off sits beside its target.
+    const spot = this.handoff
+      ? islandPlace({
+          ...(this.handoff.box ? { box: this.handoff.box } : {}),
+          from: this.anchor ?? pillBeside(at, size, view, EDGE),
+          size,
+          viewport: view,
+        })
+      : pillBeside(at, size, view, EDGE);
+    this.anchor = spot;
+    return { left: spot.x, top: spot.y, origin: "0 0" };
+  }
+
   private placeChrome(at: Point): void {
     const { x, y } = at;
     this.hit.style.visibility = this.placed ? "" : "hidden";
     this.hit.style.transform = `translate(${x - HIT_SIZE / 2}px, ${y - HIT_SIZE / 2}px)`;
-    this.placePill(x, y);
     this.placeFrame(at);
   }
 
-  private placePill(x: number, y: number): void {
-    if (this.pill.hidden) return;
-    if (this.island.active) return this.placeIsland();
-    // The pill and the cursor are one unit: it rides beside the cursor's tip wherever the agent
-    // moves it (and at home when summoned), flipped and clamped inside the viewport.
-    const place = pillBeside(
-      { x, y },
-      { w: this.pillWidth, h: PILL_HEIGHT },
-      { w: innerWidth, h: innerHeight },
-    );
-    this.pill.style.transform = `translate(${place.x}px, ${place.y}px)`;
-    this.pillAt = place;
-  }
-
-  /** The asking island grows from where the pill was, or sits 12px beside the target's ring. */
-  private placeIsland(): void {
-    const at = islandPlace({
-      ...(this.island.request?.box ? { box: this.island.request.box } : {}),
-      from: this.pillAt,
-      size: { w: this.pillWidth, h: this.islandH },
-      viewport: { w: innerWidth, h: innerHeight },
-    });
-    this.pill.style.transform = `translate(${at.x}px, ${at.y}px)`;
-  }
-
   private readonly onHandoff = (event: Event): void => {
-    this.island.handle((event as CustomEvent<unknown>).detail);
+    this.handoff = handoffRequest((event as CustomEvent<unknown>).detail);
+    this.updateBox();
   };
 
   private readonly onCaption = (event: Event): void => {
     const text = (event as CustomEvent<{ text?: unknown }>).detail?.text;
     if (typeof text !== "string" || !text || !this.running) return;
     this.label = text;
-    this.updatePill();
+    this.updateBox();
     this.wake();
   };
 
@@ -727,6 +713,8 @@ export class OrbOverlay {
 /** `measured`: the working line's own width (it hugs its words), between 120 and the compose width. */
 export function boxWidth(layout: OrbLayout, keyboard: boolean, measured?: number): number {
   if (layout === "teach") return BOX_WIDTH.teach;
+  if (layout === "handoff") return BOX_WIDTH.handoff;
+  if (layout === "transcript") return keyboard ? BOX_WIDTH.keyboard : BOX_WIDTH.transcript;
   if (layout === "working")
     return clampSize(
       Math.ceil(measured && Number.isFinite(measured) ? measured : BOX_WIDTH.compose),
@@ -749,7 +737,7 @@ export function framePlace(input: {
   height: number;
   viewport: { width: number; height: number };
   mode: "pointer" | "keyboard" | "teach" | "working";
-}): { left: number; top: number; origin: string } {
+}): Place {
   const { at, width, height, viewport, mode } = input;
   const maxLeft = Math.max(EDGE, viewport.width - width - EDGE);
   const maxTop = Math.max(EDGE, viewport.height - height - EDGE);
@@ -787,9 +775,10 @@ export function framePlace(input: {
 
 const WORKING_INSET = 18;
 
-/** Layouts docked at the bottom edge instead of beside the pointer. */
-function dockedLayout(layout: OrbLayout): layout is "teach" | "working" {
-  return layout === "teach" || layout === "working";
+interface Place {
+  left: number;
+  top: number;
+  origin: string;
 }
 
 function clampSize(value: number, min: number, max: number): number {

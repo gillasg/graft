@@ -1,20 +1,23 @@
-/* The cursor's ask box, opened beside the cursor. Always dark, whatever the page or theme,
-   because it sits on other people's sites, in the cursor pill's colour. It is only ever a compose
-   field: the transcript lives in the side panel. */
-/* The cursor's ask box, opened beside the pointer (or centred from the keyboard). Always Dynamic
-   Ink obsidian glass, whatever the page or theme, because it sits on other people's sites. The
-   dual hairline (a light inset, a dark outer) keeps it legible on white and on black pages. It
-   never dims or blurs the page. The only colour it ever shows is a hand-off's ochre, elsewhere. */
-/* ui-tokens.css sets `color-scheme: dark` on :root. A framed document whose colour scheme differs
-   from the page's (a light page like Wikipedia) gets an opaque canvas from Chromium, which shows as
-   a black square behind the rounded box. The frame always keeps the page's scheme, and its own
-   canvas stays transparent: the box paints its own glass. */
+/* The side panel's transcript styles, in a lower cascade layer: the expanded box renders the very
+   same turns, tools and thinking, while every rule below (the box's own) still wins. */
+@import url("chat.css") layer(transcript);
+
+/* The cursor's one box, beside the pointer (or centred from the keyboard). Always the shared
+   neutral dark material, whatever the page or theme, because it sits on other people's sites: a
+   translucent hairline, a top light catch and a soft layered shadow keep it legible on white and
+   on black pages. It never dims or blurs the page. The only colour it ever shows is a hand-off's
+   ochre. ui-tokens.css sets `color-scheme: dark` on :root. A framed document whose colour scheme
+   differs from the page's (a light page like Wikipedia) gets an opaque canvas from Chromium,
+   which shows as a black square behind the rounded box. The frame always keeps the page's
+   scheme, and its own canvas stays transparent: the box paints its own material. */
 :root,
 html {
   color-scheme: normal !important;
 }
 html,
 body {
+  min-width: 0 !important;
+  min-height: 0 !important;
   margin: 0;
   background: transparent !important;
   overflow: hidden;
@@ -23,7 +26,7 @@ body {
 /* Breathing room inside the frame so the rounded corners and the outer shadow never clip. */
 #root {
   display: block;
-  padding: var(--orb-frame-pad, 12px);
+  padding: var(--orb-frame-pad, 16px);
 }
 
 .island {
@@ -31,12 +34,13 @@ body {
   --faint: var(--graft-island-faint);
   box-sizing: border-box;
   width: 100%;
-  padding: 8px 8px 8px 14px;
+  padding: 8px 8px 8px 12px;
   /* One shape in every state: a stadium at one-row height, a crisp rounded box when it grows. */
   border-radius: 18px;
   background: var(--graft-island-bg);
-  /* Top-lit hairline and a tight dark framing edge only: never a drop shadow beneath. */
-  box-shadow: var(--graft-island-edge);
+  /* A translucent hairline, a top light catch and a soft ambient shadow that stays inside the
+     frame's transparent room. */
+  box-shadow: var(--graft-island-elev);
   -webkit-font-smoothing: antialiased;
   letter-spacing: -0.011em;
   color: var(--graft-island-text);
@@ -145,13 +149,6 @@ textarea {
 
 textarea::placeholder {
   color: var(--faint);
-}
-
-.isl-ask {
-  margin: 0 0 6px;
-  color: var(--graft-island-ink);
-  font-size: var(--graft-fs-md);
-  line-height: 1.45;
 }
 
 .isl-notice {
@@ -503,29 +500,6 @@ button.icon:hover,
     box-shadow: inset 0 0 0 1px var(--graft-island-wash-24);
   }
 }
-.isl-working {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 8px;
-  padding: 5px 10px;
-  border-radius: var(--graft-r-full);
-  color: var(--graft-island-text);
-  font-size: var(--graft-fs-sm);
-  white-space: nowrap;
-}
-.isl-working-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.isl-keys {
-  flex: none;
-  display: inline-flex;
-  gap: 8px;
-  padding-left: 4px;
-}
-
 /* Teach: a bottom-centre pill. The page under it stays fully usable. */
 .isl-teach-pill {
   display: flex;
@@ -665,45 +639,15 @@ button.icon:hover,
   text-align: right;
 }
 
-.isl-line {
-  margin: 0 0 6px;
-  color: var(--graft-island-text);
-}
-.isl-line-more {
-  margin-top: 4px;
-  padding: 0;
-  color: var(--muted);
-  font-size: var(--graft-fs-xs);
-}
-.isl-line-more:hover {
-  background: transparent;
-  color: var(--graft-island-ink);
-}
-
-/* Error: a neutral card, the whole cause wrapping in full, Retry and Open in panel. */
-.isl-error {
+/* A turn that ended in an error says so in place, the composer right below it. */
+.isl-error-line {
   margin: 0 0 8px;
-}
-.isl-error-title {
-  margin: 0;
-  color: var(--graft-island-ink);
-  font-weight: 500;
-}
-.isl-error-text {
-  margin: 2px 0 0;
   color: var(--muted);
-  white-space: normal;
   overflow-wrap: anywhere;
 }
-.isl-error-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 8px;
-}
-.isl-error-retry {
-  box-shadow: inset 0 0 0 1px var(--graft-island-wash-24);
+.isl-error-title {
   color: var(--graft-island-ink);
+  font-weight: 500;
 }
 .isl-quiet {
   color: var(--muted);

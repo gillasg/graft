@@ -1,6 +1,6 @@
 import type { AnswerFooter, AnswerLine } from "./answer-lines.js";
 
-// A finished turn shows one quiet duration under its answer: `33s`, or `⚡ 0.4s` on a fast path.
+// A finished turn shows one quiet duration under its answer: `33s`, never a badge.
 // It is the only duration the turn shows, so the daemon's own speed receipt and timing
 // notices fold into it rather than sitting under it with a second, contradicting number.
 
@@ -43,9 +43,9 @@ export function receiptVia(footer: AnswerFooter | undefined): string {
   return "";
 }
 
-/** `33s`, or `⚡ 0.4s` when a fast path (a skill, a Site API, a replay) answered. */
-export function receiptText(seconds: number, via: string): string {
-  return via ? `⚡ ${formatSeconds(seconds)}` : formatSeconds(seconds);
+/** `33s`: the same plain duration whether or not a fast path answered. */
+export function receiptText(seconds: number): string {
+  return formatSeconds(seconds);
 }
 
 /** The footer without the lines the receipt already says (its time and what made it fast). */

@@ -94,10 +94,9 @@ test("the working box hugs its words, between 120px and the compose width", () =
   assert.equal(orb.boxWidth("wide", false), 560);
 });
 
-test("the working line has no dead space before esc", async () => {
+test("the working bar hugs its words with no dead space", async () => {
   const css = await read("../orb.css");
-  const keys = css.slice(css.indexOf(".isl-keys {"), css.indexOf("}", css.indexOf(".isl-keys {")));
-  assert.doesNotMatch(keys, /margin-left: auto/);
+  assert.doesNotMatch(css, /\.isl-keys \{/);
   const ink = await read("../orb-ink.css");
   const working = ink.slice(
     ink.indexOf('.island[data-state="working"] {'),
@@ -105,13 +104,9 @@ test("the working line has no dead space before esc", async () => {
   );
   assert.match(working, /width: max-content/);
   assert.match(working, /max-width: 400px/);
-  const page = await read("../src/orb/orb-page.ts");
-  assert.match(
-    page,
-    /layout === "working" && island \? island\.getBoundingClientRect\(\)\.width \+ pad/,
-  );
-  const style = await read("../src/orb/orb-overlay-style.ts");
-  assert.match(style, /\.pill \{[^}]*width: max-content; min-width: 0; max-width: 360px/);
+  const page = await read("../src/orb/orb-page-box.ts");
+  assert.match(page, /const hugs = layout === "working" && island;/);
+  assert.match(page, /hugs \? island\.getBoundingClientRect\(\)\.width \+ pad/);
 });
 
 test("a wide answer table scrolls in its strip and the box never outgrows the viewport", async () => {

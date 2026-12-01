@@ -9,20 +9,26 @@ export interface MessageActionProps {
   onBranchEntry?: ((entryId: string) => Promise<void> | void) | undefined;
   actionsDisabled: boolean;
   text: string;
+  /** `33s`: the turn's duration, shown on its answer instead of a clock time. */
+  duration?: string | undefined;
 }
 
 export function MessageActions(props: MessageActionProps): ReactElement {
   const isUser = props.message?.role === "user";
   return (
     <div className={`message-actions ${isUser ? "for-user" : "for-assistant"}`}>
-      <MessageTime entry={props.entry} />
+      {isUser ? (
+        <MessageTime entry={props.entry} />
+      ) : props.duration ? (
+        <span className="message-duration">{props.duration}</span>
+      ) : null}
       <CopyAction text={props.text} isUser={isUser} />
       <RoleAction props={props} isUser={isUser} />
     </div>
   );
 }
 
-/** Edit for a user message, branch for an assistant one. */
+/** Edit for a user message. An answer's footer is only its duration and Copy. */
 function RoleAction({
   props,
   isUser,
@@ -30,23 +36,15 @@ function RoleAction({
   props: MessageActionProps;
   isUser: boolean;
 }): ReactElement | null {
-  if (isUser)
-    return props.entry && props.onEditEntry ? (
-      <EntryAction
-        kind="edit"
-        entryId={props.entry.entryId}
-        action={props.onEditEntry}
-        disabled={props.actionsDisabled}
-      />
-    ) : null;
-  return props.entry && props.onBranchEntry ? (
+  if (!isUser || !props.entry || !props.onEditEntry) return null;
+  return (
     <EntryAction
-      kind="branch"
+      kind="edit"
       entryId={props.entry.entryId}
-      action={props.onBranchEntry}
+      action={props.onEditEntry}
       disabled={props.actionsDisabled}
     />
-  ) : null;
+  );
 }
 
 function CopyAction({ text, isUser }: { text: string; isUser: boolean }): ReactElement | null {

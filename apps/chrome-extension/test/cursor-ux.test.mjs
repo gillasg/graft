@@ -19,6 +19,7 @@ async function load() {
       `export * from ${JSON.stringify(src + "orb/orb-target-rules.ts")};`,
       `export * from ${JSON.stringify(src + "orb/orb-answer.tsx")};`,
       `export * from ${JSON.stringify(src + "orb/orb-view-parts.tsx")};`,
+      `export * from ${JSON.stringify(src + "orb/orb-bars.tsx")};`,
       `export * from ${JSON.stringify(src + "manage-tab.ts")};`,
       `export { boostToTurnOff, enabledBoostCount } from ${JSON.stringify(src + "site-facts.ts")};`,
       `export { mcpSnippet } from ${JSON.stringify(src + "offer-actions.ts")};`,
@@ -196,7 +197,7 @@ test("the / palette is exactly three verbs, with Open in panel as its footer", (
   const html = renderToStaticMarkup(
     createElement(ux.Palette, { draft: "/", selected: 0, onPick() {} }),
   );
-  assert.match(html, /Open in panel/);
+  assert.match(html, /Open in Side Panel/);
   assert.doesNotMatch(html, /\/panel/);
 });
 
@@ -216,28 +217,30 @@ test("Teach is a pill that says what it picked up, singular for one", () => {
   assert.match(pill, /aria-label="Stop teaching"/);
 });
 
-test("working, footer and error parts carry no emoji, counters or colour", () => {
+test("the working bar and the footer carry no emoji, badges or stray glyphs", () => {
+  const noop = () => {};
   const working = renderToStaticMarkup(
-    createElement(ux.WorkingPill, { text: "Reading editions on Steam" }),
+    createElement(ux.WorkingBar, {
+      text: "Reading editions on Steam",
+      live: true,
+      onExpand: noop,
+      onStop: noop,
+      onPopOut: noop,
+    }),
   );
   assert.match(working, /ink-dots/);
   assert.match(working, /data-live="true"/);
-  assert.doesNotMatch(working, /◌|· \d/);
-  const foot = renderToStaticMarkup(createElement(ux.AnswerFoot, { time: "13:47", onCopy() {} }));
-  assert.match(foot, />13:47</);
+  assert.match(working, /aria-label="Stop"/);
+  assert.equal(working.match(/aria-label="Open in Side Panel"/g)?.length, 1, "one ↗ only");
+  assert.doesNotMatch(working, /[◌☰✕↗■]|Running|Pending/u);
+  assert.match(working, /stroke-width="1\.5"/);
+  assert.doesNotMatch(working, /stroke-width="1\.[234]"/);
+  const foot = renderToStaticMarkup(createElement(ux.AnswerFoot, { time: "33s", onCopy() {} }));
+  assert.match(foot, />33s</);
   assert.match(foot, /aria-label="Copy"/);
-  assert.doesNotMatch(foot, /Wrong|Retry|Why|via|[⧉👎↻]/u);
-  const error = renderToStaticMarkup(
-    createElement(ux.ErrorCard, {
-      title: "Couldn't finish",
-      text: "Steam asked for a sign-in before showing the editions.",
-      onRetry() {},
-      onPanel() {},
-    }),
-  );
-  assert.match(error, /Steam asked for a sign-in before showing the editions\./);
-  assert.match(error, />Retry</);
-  assert.match(error, />Open in panel</);
+  assert.doesNotMatch(foot, /Wrong|Retry|Why|via|\d\d:\d\d|[⧉👎↻⚡]/u);
+  assert.equal(ux.ErrorCard, undefined, "no standalone error card");
+  assert.equal(ux.WorkingPill, undefined);
 });
 
 test("Manage reuses an open home.html tab, never the side panel's", () => {

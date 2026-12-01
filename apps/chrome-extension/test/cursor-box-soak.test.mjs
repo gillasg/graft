@@ -129,7 +129,7 @@ test("clicks away are heard as pointer, mouse and touch; Esc on the page stops o
   const overlay = await read("../src/orb/orb-overlay.ts");
   assert.match(overlay, /document\.addEventListener\(kind, this\.clickAway, true\)/);
   assert.match(overlay, /document\.addEventListener\("focusin", this\.focusMoved, true\)/);
-  assert.match(overlay, /this\.running \? send\(CURSOR_TRANSCRIPT\)/);
+  assert.match(overlay, /message\.kind === "graft\.orb\.expand"\) this\.showBubble\(true\)/);
   const content = await read("../src/orb/orb-content.ts");
   assert.match(content, /overlay\.escapeAction\(\)/);
   assert.match(content, /kind: CURSOR_STOP/);

@@ -7,8 +7,8 @@ import { TurnThinking } from "./turn-thinking.js";
 import type { AnswerOffer } from "./answer-lines.js";
 import { runVisibleInterval } from "./visible-work.js";
 import { showThinkingKey, useAgentFlag } from "./agent-tab-view.js";
-import { describeToolAction } from "./chat-activity-summary.js";
 import { formatSeconds } from "./turn-receipt.js";
+import { mergeHiddenThinking } from "./transcript-assistant-entry.js";
 export interface TranscriptActions {
   actionsDisabled: boolean;
   onEditEntry?: (entryId: string) => Promise<void> | void;
@@ -41,8 +41,15 @@ export function TranscriptTurn({
   const outer = useRef<HTMLDetailsElement>(null);
   const now = useTurnClock(state.active, outer);
   const [showThinking] = useAgentFlag(showThinkingKey, true);
-  if (!state.hasWork) return <>{rows.map((row) => renderRow(row, actions))}</>;
   const seconds = secondsOf(rows, state.steps, state.active ? now : undefined);
+  // One quiet footer under the answer: how long the turn took, and Copy.
+  const answerKey = state.active
+    ? undefined
+    : lastAssistantKey(state.final.length ? state.final : rows);
+  const final = (row: TranscriptRow): ReactElement =>
+    renderRow(row, actions, true, row.key === answerKey ? formatSeconds(seconds) : undefined);
+  if (!state.hasWork)
+    return <>{rows.map((row) => (row.key === answerKey ? final(row) : renderRow(row, actions)))}</>;
   return (
     <>
       {state.before.map((row) => renderRow(row, actions))}
@@ -54,7 +61,7 @@ export function TranscriptTurn({
       >
         <summary>
           <span className="activity-duration">
-            {state.active ? workingLine(seconds, state.steps) : "Show work"}
+            {state.active ? `Working · ${formatSeconds(seconds)}` : "Show work"}
           </span>
           {!state.active && state.stopped ? (
             <span className="turn-stopped" data-testid="turn-stopped">
@@ -74,16 +81,18 @@ export function TranscriptTurn({
           {showThinking && <TurnThinking rows={state.final} />}
         </div>
       </details>
-      {state.final.map((row) => renderRow(row, actions, true))}
+      {state.final.map(final)}
     </>
   );
 }
 
-/** `Working · 4s — Reading editions on Steam`: the elapsed time and the step in plain words. */
-function workingLine(seconds: number, steps: readonly ToolStep[]): string {
-  const current = [...steps].reverse().find((step) => step.state === "running") ?? steps.at(-1);
-  const prose = current ? describeToolAction(current) : "";
-  return `Working · ${formatSeconds(seconds)}${prose ? ` — ${prose}` : ""}`;
+/** The turn's answer: its last assistant message, which carries the turn's footer. */
+function lastAssistantKey(rows: readonly TranscriptRow[]): string | undefined {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (row?.kind === "entry" && row.entry.message?.role === "assistant") return row.key;
+  }
+  return undefined;
 }
 
 /** The user stopped this turn: its last assistant message ended as aborted. */
@@ -138,15 +147,18 @@ function TurnWork({
   actions: TranscriptActions;
   showThinking: boolean;
 }): ReactElement {
+  // Hidden thinking leaves no gap: the tool batches it split read as one group.
+  const shown = mergeHiddenThinking(rows, !showThinking);
+  const tail = rows.at(-1) === latest ? shown.at(-1) : undefined;
   return (
     <>
-      {rows.map((row) =>
+      {shown.map((row) =>
         row.kind === "tool-group" ? (
           <ChatActivityGroup
             key={row.key}
             group={row.group}
             aggregateOnly
-            streaming={active && row === latest}
+            streaming={active && row === tail}
           />
         ) : (
           renderRow(row, actions, !showThinking)
@@ -175,10 +187,19 @@ function renderRow(
   row: TranscriptRow,
   actions: TranscriptActions,
   hideThinking = false,
+  duration?: string,
 ): ReactElement {
   if (row.kind === "tool-group")
     return <ChatActivityGroup key={row.key} group={row.group} aggregateOnly />;
-  return <TranscriptMessage key={row.key} row={row} hideThinking={hideThinking} {...actions} />;
+  return (
+    <TranscriptMessage
+      key={row.key}
+      row={row}
+      hideThinking={hideThinking}
+      duration={duration}
+      {...actions}
+    />
+  );
 }
 /** The turn's own span: its start, and its last event unless it is still running. */
 function secondsOf(

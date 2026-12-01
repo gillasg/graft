@@ -137,9 +137,6 @@ test("the lines render under an answer, with the offer's own words beside its bu
       onOffer(offer) {
         picked = offer.followUp;
       },
-      onRetry() {
-        picked = "retry";
-      },
       copyText: "The answer.",
       duration: "33s",
     }),
@@ -151,7 +148,7 @@ test("the lines render under an answer, with the offer's own words beside its bu
   assert.match(html, />Get all</);
   assert.doesNotMatch(html, /Wrong answer/);
   assert.match(html, /aria-label="Copy"/);
-  assert.match(html, /aria-label="Retry"/);
+  assert.doesNotMatch(html, /aria-label="Retry"|⚡/);
   assert.match(html, /answer-duration">33s</);
   assert.equal(picked, "");
 });

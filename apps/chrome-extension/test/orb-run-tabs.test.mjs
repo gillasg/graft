@@ -25,7 +25,8 @@ async function load(t) {
     entry,
     [
       `export * from ${JSON.stringify(src + "orb/orb-run-tabs.ts")};`,
-      `export { RunTabPills, WorkingPill, workingLine } from ${JSON.stringify(src + "orb/orb-view-parts.tsx")};`,
+      `export { RunTabPills } from ${JSON.stringify(src + "orb/orb-view-parts.tsx")};`,
+      `export { WorkingBar, barText } from ${JSON.stringify(src + "orb/orb-bars.tsx")};`,
     ].join("\n"),
   );
   const outfile = join(directory, "bundle.mjs");
@@ -103,18 +104,22 @@ test("background tabs are listed without touching the user's tab, and one click 
   assert.equal(jumped, undefined);
 });
 
-test("the working line is one calm timed phrase", async (t) => {
+test("the working bar's words are one line that never wraps", async (t) => {
   const ux = await load(t);
-  assert.equal(
-    ux.workingLine("Reading\n  the inbox", 1_000, 5_400),
-    "Working · 4s — Reading the inbox",
+  assert.equal(ux.barText("Reading\n  the inbox"), "Reading the inbox");
+  const bar = renderToStaticMarkup(
+    createElement(ux.WorkingBar, {
+      text: "Reading",
+      live: true,
+      startedAt: Date.now() - 2_000,
+      onExpand() {},
+      onStop() {},
+      onPopOut() {},
+    }),
   );
-  assert.equal(ux.workingLine("Reading", undefined), "Reading");
-  const pill = renderToStaticMarkup(
-    createElement(ux.WorkingPill, { text: "Reading", startedAt: Date.now() - 2_000 }),
-  );
-  assert.match(pill, /Working · 2s — Reading/);
-  assert.doesNotMatch(pill, /<br|\n/);
+  assert.match(bar, />Reading</);
+  assert.match(bar, /class="isl-bar-time">2s</);
+  assert.doesNotMatch(bar, /<br|\n/);
 });
 
 test("Escape and a click outside tuck the box away; pills use design tokens only", async () => {

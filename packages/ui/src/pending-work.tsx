@@ -26,7 +26,7 @@ export function PendingWork({
       {waiting ? (
         <span className="graft-sr">{connecting ? "Connecting…" : "Starting…"}</span>
       ) : (
-        <span>{`Working for ${Math.floor((now - start) / 1000)}s`}</span>
+        <span>{`Working · ${Math.floor((now - start) / 1000)}s`}</span>
       )}
     </div>
   );

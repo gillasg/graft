@@ -271,7 +271,7 @@ test("the cursor's box always composes: a chat continues there and its transcrip
   assert.doesNotMatch(chat, /<iframe/);
   assert.match(chat, /Reply…/);
   assert.match(chat, /Open in Side Panel/);
-  // A question shows above the field, and the answer is typed right there.
+  // A question is the compact hand-off bar, and the answer is typed right there.
   const ask = renderToStaticMarkup(
     createElement(view.OrbBox, {
       model: { ...boxModel, chatId: "c1", ask: "Which size?" },
@@ -279,7 +279,8 @@ test("the cursor's box always composes: a chat continues there and its transcrip
     }),
   );
   assert.match(ask, /Which size\?/);
-  assert.match(ask, /Type the answer here/);
+  assert.match(ask, /data-state="handoff"/);
+  assert.match(ask, /aria-label="Type the answer"/);
 });
 
 test("the orb's position defaults to bottom-left and ignores junk", async () => {

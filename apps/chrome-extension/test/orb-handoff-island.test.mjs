@@ -105,101 +105,35 @@ async function loadIsland() {
 
 const islandModule = await loadIsland();
 
-function fakeNode(tag) {
-  const listeners = {};
-  return {
-    tagName: tag.toUpperCase(),
-    attributes: {},
-    children: [],
-    value: "",
-    textContent: "",
-    setAttribute(name, value) {
-      this.attributes[name] = value;
-    },
-    addEventListener(kind, run) {
-      (listeners[kind] ??= []).push(run);
-    },
-    fire(kind, event = {}) {
-      for (const run of listeners[kind] ?? []) run({ stopPropagation() {}, ...event });
-    },
-    append(...kids) {
-      this.children.push(...kids);
-    },
-  };
-}
-
-function makeIsland() {
-  const made = [];
-  const doc = {
-    createElement: (tag) => {
-      const node = fakeNode(tag);
-      made.push(node);
-      return node;
-    },
-  };
-  const sent = [];
-  let changes = 0;
-  const island = new islandModule.HandoffIsland(
-    doc,
-    () => changes++,
-    (tabId, answer) => sent.push({ tabId, answer }),
-  );
-  const buttons = made.filter((node) => node.tagName === "BUTTON");
-  return {
-    island,
-    sent,
-    changes: () => changes,
-    made,
-    field: made.find((node) => node.tagName === "INPUT"),
-    done: buttons.find((node) => node.className === "done"),
-    skip: buttons.find((node) => node.className === "cancel"),
-  };
-}
-
-test("a hand-off fills the island's own view; no second card is built", () => {
-  const t = makeIsland();
-  const before = t.made.length;
-  t.island.handle({ tabId: 7, message: "Please solve the hCaptcha" });
-  assert.equal(t.island.active, true);
-  assert.equal(t.made.length, before, "showing the ask creates no new element");
-  assert.equal(t.island.view.children[0].textContent, "Please solve the hCaptcha");
-  assert.equal(t.field.placeholder, "Or type the answer here…");
-  assert.equal(t.done.textContent, "I'm done");
-  assert.equal(t.changes(), 1, "the overlay morphs once into the ask");
+test("a hand-off request is read off the bus; a clear or a bad tab ends it", () => {
+  const request = islandModule.handoffRequest({
+    tabId: 7,
+    message: "Please solve the hCaptcha",
+    confirm: "Pay $42.10",
+    box: { x: 1, y: 2, width: 3, height: 4 },
+  });
+  assert.deepEqual(request, {
+    tabId: 7,
+    message: "Please solve the hCaptcha",
+    confirm: "Pay $42.10",
+    box: { x: 1, y: 2, width: 3, height: 4 },
+  });
+  assert.equal(islandModule.handoffRequest({ tabId: 7 }).message, "Graft needs you in this tab.");
+  assert.equal(islandModule.handoffRequest({ clear: true }), undefined);
+  assert.equal(islandModule.handoffRequest({ tabId: "7", message: "x" }), undefined);
+  assert.equal(islandModule.handoffRequest(null), undefined);
 });
 
-test("I'm done, a typed answer with Enter, Skip and Esc answer the engine and morph back", () => {
-  const cases = [
-    [(t) => t.done.fire("click"), "done"],
-    [(t) => ((t.field.value = "  42 "), t.done.fire("click")), { answer: "42" }],
-    [
-      (t) => ((t.field.value = "abc"), t.field.fire("keydown", { key: "Enter" })),
-      { answer: "abc" },
-    ],
-    [(t) => t.skip.fire("click"), "cancelled"],
-    [(t) => t.field.fire("keydown", { key: "Escape" }), "cancelled"],
-  ];
-  for (const [act, answer] of cases) {
-    const t = makeIsland();
-    t.island.handle({ tabId: 3, message: "Sign in" });
-    act(t);
-    assert.deepEqual(t.sent, [{ tabId: 3, answer }]);
-    assert.equal(t.island.active, false, "the island is the Working pill again");
-    assert.equal(t.changes(), 2);
-    t.done.fire("click");
-    assert.equal(t.sent.length, 1, "a second click after the answer sends nothing");
-  }
-});
-
-test("the engine ending the hand-off restores the island without an answer", () => {
-  const t = makeIsland();
-  t.island.handle({ tabId: 1, message: "Approve", confirm: "Pay $42.10" });
-  assert.equal(t.done.textContent, "Pay $42.10");
-  t.island.handle({ clear: true });
-  assert.equal(t.island.active, false);
-  assert.deepEqual(t.sent, []);
-  t.island.handle({ clear: true });
-  assert.equal(t.changes(), 2, "a clear with nothing asked changes nothing");
+test("the answer field shows only when the ask wants something typed", () => {
+  for (const ask of [
+    "Enter the 6-digit code we sent",
+    "Type the OTP from your phone",
+    "Which plan should I pick?",
+    "Choose a seat",
+  ])
+    assert.equal(islandModule.wantsTypedAnswer(ask), true, ask);
+  for (const ask of ["Please solve the hCaptcha", "Sign in to continue", "Approve the payment"])
+    assert.equal(islandModule.wantsTypedAnswer(ask), false, ask);
 });
 
 test("the asking island grows in place, or sits beside the target, inside the viewport", () => {
@@ -214,19 +148,17 @@ test("the asking island grows in place, or sits beside the target, inside the vi
   });
 });
 
-test("the overlay owns the ask on the bus and the island adds no branded marker", async () => {
+test("the overlay owns the ask on the bus and hands it to its one box, no second surface", async () => {
   const { readFile } = await import("node:fs/promises");
   const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
   const overlay = await read("../src/orb/orb-overlay.ts");
   const island = await read("../src/orb/orb-handoff-island.ts");
   assert.match(overlay, /setOverlayTakesHandoff\(true\)/);
   assert.match(overlay, /setOverlayTakesHandoff\(false\)/);
-  assert.match(
-    overlay,
-    /this\.pill\.append\([^)]*this\.island\.view\)/,
-    "the ask lives in the pill",
-  );
+  assert.match(overlay, /this\.handoff = handoffRequest\(/);
+  assert.match(overlay, /handoff: this\.handoff \?\? null/, "the ask goes to the box's frame");
+  assert.doesNotMatch(overlay, /createElement\("div"\)[\s\S]*className = "pill"|this\.pill\b/);
   for (const source of [overlay, island])
     assert.doesNotMatch(source, /data-graft|data-ux-|setAttribute\("id"|\.id = "graft/);
-  assert.doesNotMatch(island, /createElement\("iframe"\)|documentElement/);
+  assert.doesNotMatch(island, /createElement|documentElement/);
 });

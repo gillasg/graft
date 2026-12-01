@@ -1,5 +1,6 @@
 import type { OrbBox, OrbCursorStep, OrbStatus } from "./orb-run.js";
 import type { SummonInfo } from "./orb-target.js";
+import type { HandoffIslandRequest } from "@browserkit/engine/cursor-bus";
 
 // Messages between the orb's three parts:
 // - the service worker (shortcut, nonce),
@@ -30,13 +31,29 @@ export type OrbToContent =
   | { kind: "graft.orb.hide"; keepRunning: boolean }
   | { kind: "graft.orb.prefs"; reduceMotion: boolean }
   /** The target chip: dropped (× or Backspace), or hovered (outline the element again). */
-  | { kind: "graft.orb.target"; action: "drop" | "hover" | "unhover" };
+  | { kind: "graft.orb.target"; action: "drop" | "hover" | "unhover" }
+  /** The folded working bar was clicked: the same box opens in place on the live transcript. */
+  | { kind: "graft.orb.expand" }
+  /** orb.html loaded: say again whether the box is folded and what the hand-off asks. */
+  | { kind: "graft.orb.mode-ask" };
 
 /**
  * How the box sits: beside the pointer (400, answer 440, an answer with a wide table 560),
  * keyboard-centred (480), Teach's pill, or the working line, which hugs its own words.
  */
-export type OrbLayout = "compose" | "answer" | "wide" | "working" | "teach";
+export type OrbLayout =
+  "compose" | "answer" | "wide" | "working" | "teach" | "handoff" | "transcript";
+
+/** Content script → this tab's orb.html: the one box is folded (closed, run still showing), and
+ * the hand-off it asks the user, if any. Sent with chrome.runtime.sendMessage, filtered by tab. */
+export const ORB_BOX_MODE = "graft.orb.box-mode";
+export interface OrbBoxMode {
+  kind: typeof ORB_BOX_MODE;
+  folded: boolean;
+  handoff: HandoffIslandRequest | null;
+  /** The engine's latest step caption while the agent drives the page. */
+  caption: string;
+}
 
 /** orb.html → content script: what the last summon pointed at (asked once the box has loaded). */
 export const ORB_SUMMON_INFO = "graft.orb.summon-info";
@@ -131,6 +148,8 @@ const CONTENT_KINDS = new Set([
   "graft.orb.hide",
   "graft.orb.prefs",
   "graft.orb.target",
+  "graft.orb.expand",
+  "graft.orb.mode-ask",
 ]);
 
 export function isOrbToContent(value: unknown): value is OrbToContent {
