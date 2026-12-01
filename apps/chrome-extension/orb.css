@@ -580,7 +580,7 @@ button.icon:hover,
   color: var(--graft-island-ink);
 }
 .isl-answer strong {
-  font-weight: 500;
+  font-weight: 600;
   color: var(--graft-island-ink);
 }
 .isl-answer code {

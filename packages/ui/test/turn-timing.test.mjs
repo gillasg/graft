@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TranscriptModel } from "../dist/index.js";
-import { transcriptTurns, turnSummary } from "../dist/transcript-turn.js";
+import { transcriptTurns, turnSummary, workedLabel } from "../dist/transcript-turn.js";
 
 function entry(entryId, timestamp, message) {
   return { entryId, parentEntryId: null, category: "message", timestamp, message };
@@ -24,6 +24,17 @@ const toolResult = (entryId, timestamp, toolCallId) =>
     content: [{ type: "text", text: "ok" }],
     isError: false,
   });
+
+test("a finished turn's header says how long it worked, never a generic label", () => {
+  assert.equal(workedLabel(33), "Worked for 33s");
+  assert.equal(workedLabel(72), "Worked for 1m 12s");
+  assert.equal(workedLabel(0), "Worked for 0s");
+  assert.equal(workedLabel(undefined), "Worked", "only when no time is known at all");
+});
+
+test("a turn with no timed events reports no duration rather than 0s", () => {
+  assert.deepEqual(turnSummary([], false, 0), { active: false, seconds: undefined });
+});
 
 test("an earlier turn's duration stays fixed while the next turn runs", () => {
   const transcript = new TranscriptModel();

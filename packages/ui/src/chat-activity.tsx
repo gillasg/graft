@@ -1,12 +1,5 @@
 import { FileLink } from "./file-links.js";
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import type { ToolGroup, ToolStep } from "./transcript-model.js";
 import {
   describeToolAction,
@@ -23,63 +16,30 @@ import { ToolImages } from "./tool-images.js";
 import { ToolNarration } from "./tool-narration.js";
 import { StepMeta } from "./run-cards.js";
 import { formatProgress } from "./run-model.js";
-import { runVisibleInterval } from "./visible-work.js";
 
+/** One turn's tool calls as its rows. The turn's header (its duration) is drawn by the turn. */
 export function ChatActivityGroup({
   group,
-  aggregateOnly = false,
   streaming = false,
   children,
 }: {
   group: ToolGroup;
-  aggregateOnly?: boolean;
   streaming?: boolean;
   children?: ReactNode;
 }): ReactElement | null {
-  const activityDetails = useRef<HTMLDetailsElement>(null);
-  const initialized = useRef(false);
   const active = latestRunningStep(group);
-  const now = useActivityClock(Boolean(active));
-  useLayoutEffect(() => {
-    if (!active && !streaming && activityDetails.current) activityDetails.current.open = false;
-    if (!initialized.current && active && activityDetails.current)
-      activityDetails.current.open = true;
-    initialized.current = true;
-  }, [Boolean(active), streaming]);
-
   if (!group.steps.length) return null;
   const action = latestAction(group, active);
   if (!action) return null;
-  const failed = group.steps.some((step) => step.isError);
-  const pending = group.steps.some((step) => step.state === "pending");
-  const elapsed = groupElapsed(group, active, now);
-  const content = (
-    <ActivityBundle
-      group={group}
-      action={action}
-      failed={failed}
-      children={children}
-      streaming={streaming}
-    />
-  );
-  if (aggregateOnly) return <div className="activity-group">{content}</div>;
   return (
     <div className="activity-group">
-      <details
-        ref={activityDetails}
-        className="activity-card"
-        data-running={String(Boolean(active))}
-        data-pending={String(pending)}
-        data-failed={String(failed)}
-      >
-        <summary>
-          <span className="activity-duration">
-            {active || pending ? "Working" : "Worked"} · {formatDuration(elapsed)}
-          </span>
-          <DisclosureChevron />
-        </summary>
-        {content}
-      </details>
+      <ActivityBundle
+        group={group}
+        action={action}
+        failed={group.steps.some((step) => step.isError)}
+        children={children}
+        streaming={streaming}
+      />
     </div>
   );
 }
@@ -122,11 +82,7 @@ function ToolStepRow({
         {step.state === "running" && step.progress && (
           <span className="run-step-meta">{formatProgress(step.progress)}</span>
         )}
-        {label && (
-          <span className={`activity-state-badge ${step.isError ? "is-error" : "is-running"}`}>
-            {label}
-          </span>
-        )}
+        {label && <span className="activity-state-badge">{label}</span>}
         <DisclosureChevron />
       </summary>
       <ToolNarration step={step} />
@@ -180,21 +136,6 @@ function latestAction(group: ToolGroup, active: ToolStep | undefined): ToolStep 
   return [...(leaves.length ? leaves : group.steps)].sort(
     (left, right) => (right.lastActivityAt ?? 0) - (left.lastActivityAt ?? 0),
   )[0];
-}
-
-function groupElapsed(group: ToolGroup, active: ToolStep | undefined, now: number): number {
-  const start = Math.min(...group.steps.map((step) => step.startedAt));
-  const end = active
-    ? now
-    : Math.max(...group.steps.map((step) => step.endedAt ?? step.lastActivityAt ?? step.startedAt));
-  return Math.max(0, Math.floor((end - start) / 1000));
-}
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remaining = seconds % 60;
-  return remaining ? `${minutes}m ${remaining}s` : `${minutes}m`;
 }
 
 function toolStateLabel(step: ToolStep): string {
@@ -299,17 +240,6 @@ function latestRunningStep(group: ToolGroup): ToolStep | undefined {
   return group.steps
     .filter((step) => step.state === "running")
     .sort((left, right) => (right.lastActivityAt ?? 0) - (left.lastActivityAt ?? 0))[0];
-}
-
-function useActivityClock(active: boolean): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!active) return;
-    // Finished chats stay mounted (an eval leaves one tab per task). Ticking an elapsed-time
-    // label in a hidden tab re-renders the whole transcript four times a second for nothing.
-    return runVisibleInterval(() => setNow(Date.now()), 1000);
-  }, [active]);
-  return now;
 }
 
 function measured(step: ToolStep): number | undefined {

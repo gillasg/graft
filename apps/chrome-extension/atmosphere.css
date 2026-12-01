@@ -452,7 +452,7 @@ body[data-host="panel"] .home-start {
   margin: 0;
   flex: none;
   border-radius: var(--graft-r-half);
-  background: var(--surface-raised);
+  background: transparent;
   color: var(--muted);
   line-height: 1;
 }

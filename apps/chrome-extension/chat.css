@@ -431,7 +431,7 @@ summary:focus-visible {
   align-items: flex-end;
   flex-direction: column;
   justify-content: flex-end;
-  margin: var(--graft-s-4) var(--graft-s-3) var(--graft-s-10) 0;
+  margin: var(--graft-s-4) var(--graft-s-3) var(--graft-s-3) 0;
   gap: 0;
 }
 .message-row.user:has(.message-context) .message-content {
@@ -686,9 +686,15 @@ summary:focus-visible {
   color: var(--graft-text);
   white-space: nowrap;
 }
-.message-time,
-.message-duration {
+.message-time {
   padding: 0 var(--graft-s-2);
+  color: var(--graft-faint);
+  font-size: var(--graft-fs-md);
+  font-variant-numeric: tabular-nums;
+}
+/* An answer's duration starts flush with the answer's text, like the words above it. */
+.message-duration {
+  padding: 0 var(--graft-s-2) 0 0;
   color: var(--graft-faint);
   font-size: var(--graft-fs-md);
   font-variant-numeric: tabular-nums;
@@ -1084,7 +1090,7 @@ summary:focus-visible {
 .activity-bundle > summary {
   display: flex;
   min-width: 0;
-  min-height: 28px;
+  min-height: 24px;
   align-items: center;
   gap: var(--graft-s-3);
   color: var(--graft-swatch-b7b7b7);
@@ -1104,22 +1110,13 @@ summary:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A failed step says so in one quiet clay word: no pill, no fill. The run goes on past it. */
 .activity-state-badge {
   flex: none;
-  padding: 1px 5px;
-  border-radius: var(--graft-r-sm);
-  background: color-mix(in srgb, var(--graft-swatch-666666) 36%, transparent);
-  color: var(--graft-swatch-c4c4c4);
-  font-size: var(--graft-fs-xs);
-  font-weight: 520;
-  line-height: 1.4;
-}
-.activity-state-badge.is-error {
-  background: color-mix(in srgb, var(--graft-swatch-858580) 34%, transparent);
-  color: var(--graft-swatch-e0e0de);
-}
-.activity-state-badge.is-running {
-  color: var(--graft-swatch-929292);
+  color: var(--graft-error);
+  font-size: var(--graft-fs-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .activity-icon[data-kind="browser"],
@@ -1139,7 +1136,7 @@ summary:focus-visible {
 .activity-step > summary {
   display: flex;
   min-width: 0;
-  min-height: 28px;
+  min-height: 24px;
   align-items: center;
   gap: var(--graft-s-2);
   color: var(--graft-swatch-a5a5a5);
@@ -2387,11 +2384,15 @@ body[data-host="panel"] {
 body[data-host="panel"] .composer-dock {
   background: transparent;
 }
+/* One crisp hairline. The island edge drew a ring plus a top highlight: a double line. */
 body[data-host="panel"] .composer {
-  border-color: transparent;
+  border: 1px solid var(--graft-c-ffffff-8);
   border-radius: var(--graft-r-xl);
   background: var(--graft-island-bg);
-  box-shadow: var(--graft-island-edge);
+  box-shadow: none;
+}
+body[data-host="panel"] .composer:focus-within {
+  border-color: var(--graft-island-line-strong);
 }
 body[data-host="panel"] .chat-main {
   height: auto;
@@ -2531,7 +2532,7 @@ body[data-host="panel"] .composer-meta .pi-picker-effort .pi-picker-menu {
 
 /* Trace geometry: the same icon column at each disclosure level. */
 .transcript-turn {
-  margin-bottom: 18px;
+  margin-bottom: var(--graft-s-3);
 }
 .transcript-turn > summary {
   font-size: var(--graft-fs-lg);
@@ -2555,12 +2556,6 @@ body[data-host="panel"] .composer-meta .pi-picker-effort .pi-picker-menu {
   color: var(--graft-c-949494);
   gap: 12px;
   line-height: 24px;
-}
-.activity-bundle > summary {
-  min-height: 36px;
-}
-.activity-step > summary {
-  min-height: 40px;
 }
 .activity-chevron {
   flex: none;
@@ -2879,12 +2874,6 @@ body[data-host="panel"] .composer-meta .pi-picker-effort .pi-picker-menu {
   margin: 0;
 }
 /* Work steps sit as one even list: each Thinking row and each tool row the same height. */
-.turn-work .thinking-detail > summary {
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-}
-
 .pi-session-columns .pi-tree-entry,
 .pi-session-columns .pi-command-row {
   border: 0;
@@ -3110,6 +3099,11 @@ body[data-host="panel"] .composer-meta {
   justify-content: flex-end;
   padding-inline: 0;
   gap: 8px;
+}
+/* The composer's loading swarm sat alone in the panel's bottom-right corner, reading as a
+   stray mark. The box already hides it the same way; the status line says when Graft connects. */
+body[data-host="panel"] .composer-meta .model-loading {
+  display: none;
 }
 
 .loaded-resources {
@@ -3984,7 +3978,7 @@ body:has(.composer-context-slot .browser-context-chip) .graft-browser-previews {
 }
 .turn-work .activity-bundle > summary,
 .turn-work .activity-step > summary {
-  min-height: 28px;
+  min-height: 24px;
 }
 .thinking-detail {
   cursor: pointer;
@@ -3992,7 +3986,7 @@ body:has(.composer-context-slot .browser-context-chip) .graft-browser-previews {
 }
 .thinking-detail .thinking-label {
   display: flex;
-  min-height: 28px;
+  min-height: 24px;
   align-items: center;
 }
 .thinking-detail:hover,
@@ -4205,11 +4199,11 @@ body[data-host="orb"] .composer-meta {
   line-height: 20px;
 }
 .transcript-turn > summary {
-  min-height: 28px;
+  min-height: 24px;
 }
 .activity-bundle > summary,
 .activity-step > summary {
-  min-height: 28px;
+  min-height: 24px;
 }
 .transcript-turn > summary .turn-stopped {
   flex: none;
