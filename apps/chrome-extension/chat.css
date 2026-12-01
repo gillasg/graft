@@ -593,9 +593,10 @@ summary:focus-visible {
 .message-row.user .message-content {
   max-width: min(78%, 680px);
   padding: 10px 15px;
-  border: 1px solid var(--graft-line);
-  border-radius: var(--graft-r-19);
-  background: var(--graft-surface-raised);
+  border: 0;
+  border-radius: var(--graft-r-14);
+  /* Text at 8% over the canvas: a soft elevated grey on the dark shell, a light grey in light mode. */
+  background: color-mix(in srgb, var(--graft-text) 8%, var(--graft-canvas));
   color: var(--graft-text);
   font-size: var(--graft-fs-15);
   line-height: 1.45;
@@ -1784,27 +1785,33 @@ summary:focus-visible {
   border-radius: var(--graft-r-half);
 }
 .attach-button {
-  background: var(--graft-swatch-434343);
+  background: transparent;
   color: var(--graft-swatch-a7a7a7);
   font-size: var(--graft-fs-2xl);
   font-weight: 300;
   line-height: 1;
 }
+.attach-button:hover {
+  background: var(--graft-island-wash);
+}
 .attach-button:disabled {
   opacity: 1;
   cursor: not-allowed;
 }
+/* Send: the text colour as a solid disc with the canvas as its arrow (white on dark, ink on light).
+   The disabled state is a dim disc with a muted arrow; the extra .composer class outranks the
+   older disabled rule in atmosphere.css. */
 .send-button {
-  background: var(--graft-swatch-f3f3f3);
-  color: var(--graft-swatch-232323);
+  background: var(--graft-text);
+  color: var(--graft-canvas);
   cursor: pointer;
 }
 .send-button:hover {
-  background: var(--graft-swatch-ffffff);
+  background: color-mix(in srgb, var(--graft-text) 85%, transparent);
 }
-.send-button:disabled {
-  background: var(--graft-swatch-f3f3f3);
-  color: var(--graft-faint);
+.composer .send-button:disabled {
+  background: color-mix(in srgb, var(--graft-text) 10%, transparent);
+  color: var(--graft-muted);
   cursor: default;
 }
 .send-button svg {
@@ -2380,11 +2387,6 @@ body[data-host="panel"] {
 body[data-host="panel"] .composer-dock {
   background: transparent;
 }
-body[data-host="panel"] .message-row.user .message-content {
-  border-color: transparent;
-  background: var(--graft-island-bg);
-  box-shadow: var(--graft-island-edge);
-}
 body[data-host="panel"] .composer {
   border-color: transparent;
   border-radius: var(--graft-r-xl);
@@ -2396,7 +2398,7 @@ body[data-host="panel"] .chat-main {
   min-height: 0;
 }
 body[data-host="panel"] .transcript {
-  padding: var(--graft-s-5) var(--graft-s-3) 130px;
+  padding: var(--graft-s-5) 14px 130px;
 }
 body[data-host="panel"] .composer-dock {
   padding: 0 var(--graft-s-2) var(--graft-s-3);
@@ -2968,7 +2970,7 @@ body[data-host="panel"] .composer-meta .pi-picker-effort .pi-picker-menu {
   padding-top: 100px;
 }
 /* Narrow chats (Split View): keep the transcript clear of the floating sidebar and new-chat buttons. */
-body:not([data-embedded="true"]) .transcript {
+body:not([data-embedded="true"]):not([data-host="panel"]) .transcript {
   padding-left: max(56px, calc((100% - 940px) / 2));
 }
 .message-markdown,
