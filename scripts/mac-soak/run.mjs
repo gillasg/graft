@@ -1,0 +1,262 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { launchChrome } from "./cli-exec.mjs";
+import { buildFilmstrip } from "./filmstrip.mjs";
+import { runBrowserPhase } from "./phase-browser.mjs";
+import { runFeaturesPhase } from "./phase-features.mjs";
+import { runHealthPhase } from "./phase-health.mjs";
+import { runHygienePhase } from "./phase-hygiene.mjs";
+import { runMcpPhase } from "./phase-mcp.mjs";
+import { renderSoakReport, runQaAndSpendPhase } from "./phase-qa.mjs";
+import { runRealSitesPhase } from "./phase-real-sites.mjs";
+import { runUiPhase } from "./phase-ui.mjs";
+import { aggregateSpend } from "./spend.mjs";
+
+export const DEFAULT_QA_MODEL = "opencode-go/deepseek-v4.1-flash#high";
+
+const FLAG_MAP = {
+  "--out": "outDir",
+  "--model": "model",
+  "--thinking": "thinking",
+  "--site": "site",
+  "--qa": "qaRaw",
+  "--qa-model": "qaModel",
+  "--opencode": "opencodeBin",
+  "--chrome": "chromePath",
+  "--profile": "profileDir",
+  "--extension": "extensionDir",
+  "--cdp-port": "cdpPort",
+};
+
+export function parseSoakArgs(argv) {
+  const opts = {
+    outDir: resolve("mac-soak-artifacts"),
+    model: "google/gemini-4-hydrogen",
+    thinking: "medium",
+    qaModel: DEFAULT_QA_MODEL,
+    opencodeBin: process.env.OPENCODE_BIN || "opencode",
+    qaTimeoutMs: 720_000,
+    site: "https://openlibrary.org",
+    qa: true,
+    dryRun: false,
+    cdpPort: 9222,
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--dry-run") {
+      opts.dryRun = true;
+      continue;
+    }
+    const key = FLAG_MAP[arg];
+    if (key && argv[i + 1]) opts[key] = argv[++i];
+  }
+  if (opts.qaRaw !== undefined) opts.qa = opts.qaRaw !== "false" && opts.qaRaw !== "0";
+  opts.cdpPort = Number(opts.cdpPort) || 9222;
+  opts.outDir = resolve(String(opts.outDir));
+  return opts;
+}
+
+async function runWithTimeout(name, timeoutMs, fn) {
+  const started = Date.now();
+  let timer;
+  try {
+    const result = await Promise.race([
+      fn(),
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`${name} timed out after ${timeoutMs}ms`)),
+          timeoutMs,
+        );
+      }),
+    ]);
+    return { name, ok: Boolean(result?.ok), durationMs: Date.now() - started, detail: result };
+  } catch (error) {
+    return {
+      name,
+      ok: false,
+      durationMs: Date.now() - started,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const DRY_PHASES = [
+  "phase1-health-daemon",
+  "phase2-cursor-box",
+  "phase3-browser-capabilities",
+  "phase4-site-abilities-mcp",
+  "phase5-boosts-watchers-record-keychain",
+  "phase6-real-big-sites",
+  "phase7-hygiene",
+  "phase8-filmstrip",
+];
+
+async function runDryPlan(ctx) {
+  const phases = DRY_PHASES.map((name) => ({
+    name,
+    ok: true,
+    durationMs: 0,
+    detail:
+      name === "phase8-filmstrip"
+        ? { ok: true, dryRun: true, skipped: true, reason: "dry-run" }
+        : { ok: true, dryRun: true },
+  }));
+  const mcpProof = {
+    dryRun: true,
+    site: ctx.site,
+    stdio: { ok: true },
+    streamableHttp: { ok: true, unauthStatus: 401 },
+    abilitiesTest: { ok: true },
+    rungZero: { ok: true, modelCalls: 0 },
+    openapi: { ok: true, pathCount: 2 },
+  };
+  await writeFile(
+    join(ctx.outDir, "mcp-proof.json"),
+    `${JSON.stringify(mcpProof, null, 2)}\n`,
+    "utf8",
+  );
+  const spend = aggregateSpend({
+    chatResults: [
+      { model: ctx.model, usage: { turns: 1, input: 1000, cacheRead: 200, output: 100 } },
+    ],
+  });
+  await writeFile(join(ctx.outDir, "spend.json"), `${JSON.stringify(spend, null, 2)}\n`, "utf8");
+  const hygiene = {
+    ok: true,
+    dryRun: true,
+    daemon: { soak: { newBlocks: 0, newTotalMs: 0, newMaxMs: 0 } },
+    tabs: { leakedTabs: 0 },
+    bookmarks: { duplicates: 0 },
+  };
+  const qaAudit = ctx.qa
+    ? {
+        ok: true,
+        dryRun: true,
+        driver: { model: ctx.qaModel, usage: { input: 0, cacheRead: 0, output: 0 } },
+        critique: {
+          overallPass: true,
+          summary: "Dry run",
+          findings: [{ level: "P2", area: "qa", finding: "dry run", followUp: "none" }],
+          visionFindings: [],
+        },
+      }
+    : null;
+  if (qaAudit) {
+    await writeFile(
+      join(ctx.outDir, "qa-audit.json"),
+      `${JSON.stringify(qaAudit, null, 2)}\n`,
+      "utf8",
+    );
+  }
+  return { phases, spend, qaAudit, hygiene };
+}
+
+function livePhaseTable(ctx) {
+  return [
+    { name: "phase1-health-daemon", timeoutMs: 120_000, run: () => runHealthPhase(ctx) },
+    { name: "phase2-cursor-box", timeoutMs: 660_000, run: () => runUiPhase(ctx) },
+    { name: "phase3-browser-capabilities", timeoutMs: 360_000, run: () => runBrowserPhase(ctx) },
+    { name: "phase4-site-abilities-mcp", timeoutMs: 540_000, run: () => runMcpPhase(ctx) },
+    {
+      name: "phase5-boosts-watchers-record-keychain",
+      timeoutMs: 300_000,
+      run: () => runFeaturesPhase(ctx),
+    },
+    { name: "phase6-real-big-sites", timeoutMs: 900_000, run: () => runRealSitesPhase(ctx) },
+    { name: "phase7-hygiene", timeoutMs: 120_000, run: () => runHygienePhase(ctx) },
+    {
+      name: "phase8-filmstrip",
+      timeoutMs: 300_000,
+      run: () => buildFilmstrip({ outDir: ctx.outDir, cdpPort: ctx.cdpPort }),
+    },
+  ];
+}
+
+async function maybeLaunchBrowser(ctx) {
+  if (!ctx.chromePath || !ctx.extensionDir || !ctx.profileDir) return undefined;
+  return launchChrome({
+    chromePath: ctx.chromePath,
+    extensionDir: ctx.extensionDir,
+    profileDir: ctx.profileDir,
+    cdpPort: ctx.cdpPort,
+    logPath: join(ctx.outDir, "chrome.log"),
+  });
+}
+
+function captureBaselines(ctx, outcome) {
+  if (outcome.name === "phase1-health-daemon" && outcome.detail) {
+    ctx.daemonBefore = outcome.detail.daemon;
+    ctx.tabBaseline = outcome.detail.tabBaseline;
+  }
+}
+
+async function runLivePlan(ctx, customPhases) {
+  const browser = await maybeLaunchBrowser(ctx);
+  const phases = [];
+  const allChatResults = [];
+  let hygiene;
+  try {
+    for (const step of customPhases ?? livePhaseTable(ctx)) {
+      const outcome = await runWithTimeout(step.name, step.timeoutMs, step.run);
+      phases.push(outcome);
+      captureBaselines(ctx, outcome);
+      if (Array.isArray(outcome.detail?.chatResults))
+        allChatResults.push(...outcome.detail.chatResults);
+      if (outcome.name === "phase7-hygiene") hygiene = outcome.detail;
+    }
+    const qaRes = await runQaAndSpendPhase(ctx, phases, allChatResults, hygiene);
+    phases.push({
+      name: "phase9-qa-spend",
+      ok: qaRes.ok,
+      durationMs: 0,
+      error: qaRes.qaAudit?.error,
+    });
+    return { phases, spend: qaRes.spend, qaAudit: qaRes.qaAudit, hygiene };
+  } finally {
+    await browser?.close().catch(() => undefined);
+  }
+}
+
+export async function runMacSoak(argv = process.argv.slice(2), overrides = {}) {
+  const ctx = parseSoakArgs(argv);
+  await mkdir(join(ctx.outDir, "screenshots"), { recursive: true });
+  const outcome = ctx.dryRun ? await runDryPlan(ctx) : await runLivePlan(ctx, overrides.phases);
+  const ok = outcome.phases.every((phase) => phase.ok);
+  const summary = {
+    ok,
+    mode: ctx.dryRun ? "dry-run" : "live",
+    model: ctx.model,
+    thinking: ctx.thinking,
+    qaModel: ctx.qaModel,
+    site: ctx.site,
+    phases: outcome.phases,
+    spend: outcome.spend,
+    hygiene: outcome.hygiene,
+  };
+  await writeFile(
+    join(ctx.outDir, "summary.json"),
+    `${JSON.stringify(summary, null, 2)}\n`,
+    "utf8",
+  );
+  const report = renderSoakReport({
+    ctx,
+    phases: outcome.phases,
+    spend: outcome.spend,
+    qaAudit: outcome.qaAudit,
+    hygiene: outcome.hygiene,
+  });
+  await writeFile(join(ctx.outDir, "mac-soak-report.md"), report, "utf8");
+  return summary;
+}
+
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+if (isMain) {
+  const summary = await runMacSoak();
+  process.stdout.write(
+    `${JSON.stringify({ ok: summary.ok, mode: summary.mode, totalUsd: summary.spend.total.costUsd, totalInr: summary.spend.total.costInr })}\n`,
+  );
+  if (!summary.ok) process.exitCode = 1;
+}

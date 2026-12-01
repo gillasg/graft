@@ -1,0 +1,315 @@
+name: Mac soak
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model for Graft itself (provider/id)
+        required: false
+        default: google/gemini-4-hydrogen
+        type: string
+      thinking:
+        description: Thinking level for Graft's model
+        required: false
+        default: medium
+        type: choice
+        options:
+          - low
+          - medium
+          - high
+      qa_model:
+        description: Model for the OpenCode QA pilot (provider/id#variant)
+        required: false
+        default: opencode-go/deepseek-v4.1-flash#high
+        type: string
+      fresh_mcp_site:
+        description: Public site for fresh Site-to-API + live MCP (stdio and Streamable HTTP) soak
+        required: false
+        default: https://openlibrary.org
+        type: string
+      run_qa_agent:
+        description: Run the autonomous OpenCode QA pilot and Retina screenshot inspection
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  soak:
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure Graft model auth
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SOAK_MODEL: ${{ inputs.model }}
+          SOAK_THINKING: ${{ inputs.thinking }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GEMINI_API_KEY:-}" ]; then
+            echo "GEMINI_API_KEY secret is empty or unset." >&2
+            exit 1
+          fi
+          umask 077
+          mkdir -p "$HOME/.pi/agent"
+          chmod 700 "$HOME/.pi" "$HOME/.pi/agent"
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const dir = path.join(process.env.HOME, ".pi", "agent");
+            const model = process.env.SOAK_MODEL || "google/gemini-4-hydrogen";
+            const parts = model.split("/");
+            const defaultProvider = parts[0] || "google";
+            const defaultModel = parts.slice(1).join("/") || "gemini-4-hydrogen";
+            const auth = { google: { type: "api_key", key: process.env.GEMINI_API_KEY } };
+            const settings = {
+              defaultProvider,
+              defaultModel,
+              defaultThinkingLevel: process.env.SOAK_THINKING || "medium",
+            };
+            fs.writeFileSync(path.join(dir, "auth.json"), JSON.stringify(auth, null, 2) + "\n", { mode: 0o600 });
+            fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings, null, 2) + "\n", { mode: 0o600 });
+          '
+          chmod 600 "$HOME/.pi/agent/auth.json" "$HOME/.pi/agent/settings.json"
+
+      - name: Install OpenCode QA driver
+        run: |
+          set -euo pipefail
+          bin="$HOME/.opencode/bin/opencode"
+          if [ ! -x "$bin" ]; then
+            curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path
+          fi
+          if [ ! -x "$bin" ]; then
+            echo "OpenCode did not install at $bin" >&2
+            exit 1
+          fi
+          printf '%s\n' "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          "$bin" --version
+
+      - name: Import OpenCode QA auth
+        env:
+          OPENCODE_AUTH_JSON: ${{ secrets.OPENCODE_AUTH_JSON }}
+          RUN_QA_AGENT: ${{ inputs.run_qa_agent }}
+        run: |
+          set -euo pipefail
+          if [ "${RUN_QA_AGENT:-true}" != "true" ]; then
+            echo "QA pilot disabled for this run."
+            exit 0
+          fi
+          if [ -z "${OPENCODE_AUTH_JSON:-}" ]; then
+            echo "::error title=Missing OPENCODE_AUTH_JSON::run_qa_agent is true but the OPENCODE_AUTH_JSON secret is empty; add it before running the soak." >&2
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$OPENCODE_AUTH_JSON" | opencode --standalone auth import
+          opencode --standalone auth list
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.4.0
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Resolve pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store and node_modules
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.pnpm-store.outputs.path }}
+            node_modules
+            apps/**/node_modules
+            packages/**/node_modules
+            browser/node_modules
+            browser/apps/**/node_modules
+            browser/packages/**/node_modules
+          key: graft-pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Cache Chrome for Testing
+        uses: actions/cache@v4
+        with:
+          path: .slice0-audit/chrome-for-testing-157.0.8103.78
+          key: chrome-for-testing-157.0.8103.78-mac-arm64
+
+      - name: Install Chrome for Testing
+        run: |
+          set -euo pipefail
+          dir=".slice0-audit/chrome-for-testing-157.0.8103.78"
+          bin="$dir/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+          if [ ! -f "$bin" ]; then
+            mkdir -p "$dir"
+            curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/mac-arm64/chrome-mac-arm64.zip" -o "$dir/chrome.zip"
+            unzip -q "$dir/chrome.zip" -d "$dir"
+            rm -f "$dir/chrome.zip"
+          fi
+          chmod +x "$bin"
+          xattr -dr com.apple.quarantine "$dir/chrome-mac-arm64/Google Chrome for Testing.app" || true
+          printf 'SOAK_CHROME_BIN=%s\n' "$PWD/$bin" >> "$GITHUB_ENV"
+
+      - name: Build Graft
+        run: pnpm build
+
+      - name: Install native host, daemon, and CLI
+        run: |
+          set -euo pipefail
+          node apps/native-host/scripts/install.mjs
+          node apps/cli/dist/cli.js install
+          printf '%s\n' "$HOME/.local/bin" >> "$GITHUB_PATH"
+          profile="$RUNNER_TEMP/graft-chrome-profile"
+          mkdir -p "$profile/NativeMessagingHosts"
+          manifest="$HOME/Library/Application Support/Google/Chrome for Testing/NativeMessagingHosts/com.graft.native_host.json"
+          if [ ! -f "$manifest" ]; then
+            echo "Native messaging manifest missing at $manifest" >&2
+            exit 1
+          fi
+          cp "$manifest" "$profile/NativeMessagingHosts/com.graft.native_host.json"
+          printf 'SOAK_CHROME_PROFILE=%s\n' "$profile" >> "$GITHUB_ENV"
+          printf 'SOAK_EXTENSION_DIR=%s\n' "$PWD/apps/chrome-extension/native-dist" >> "$GITHUB_ENV"
+          printf 'SOAK_OUT_DIR=%s\n' "$RUNNER_TEMP/mac-soak-artifacts" >> "$GITHUB_ENV"
+
+      - name: Grant screen capture and accessibility permission
+        run: |
+          set -euo pipefail
+          node_bin="$(command -v node)"
+          ffmpeg_bin="$(command -v ffmpeg || true)"
+          ffprobe_bin="$(command -v ffprobe || true)"
+          python3 - "$node_bin" "$ffmpeg_bin" "$ffprobe_bin" <<'PY'
+          import os, sqlite3, sys, time
+          home = os.environ["HOME"]
+          clients = [p for p in ["/usr/sbin/screencapture", "/usr/bin/osascript", "/bin/bash", "/bin/zsh"] + sys.argv[1:] if p]
+          services = ["kTCCServiceScreenCapture", "kTCCServiceAccessibility"]
+          db = os.path.join(home, "Library/Application Support/com.apple.TCC/TCC.db")
+          if os.path.exists(db):
+              con = sqlite3.connect(db, timeout=10)
+              cols = [row[1] for row in con.execute("pragma table_info(access)")]
+              now = int(time.time())
+              for service in services:
+                  for client in clients:
+                      row = {name: None for name in cols}
+                      row["service"] = service
+                      row["client"] = client
+                      if "client_type" in row: row["client_type"] = 1
+                      if "auth_value" in row: row["auth_value"] = 2
+                      if "allowed" in row: row["allowed"] = 1
+                      if "auth_reason" in row: row["auth_reason"] = 4
+                      if "auth_version" in row: row["auth_version"] = 1
+                      if "prompt_count" in row: row["prompt_count"] = 0
+                      if "indirect_object_identifier_type" in row: row["indirect_object_identifier_type"] = 0
+                      if "indirect_object_identifier" in row: row["indirect_object_identifier"] = "UNUSED"
+                      if "flags" in row: row["flags"] = 0
+                      if "last_modified" in row: row["last_modified"] = now
+                      if "boot_uuid" in row: row["boot_uuid"] = "UNUSED"
+                      if "last_reminded" in row: row["last_reminded"] = now
+                      con.execute("DELETE FROM access WHERE service=? AND client=?", (service, client))
+                      con.execute(f"INSERT INTO access ({','.join(cols)}) VALUES ({','.join('?' for _ in cols)})", [row[n] for n in cols])
+              con.commit()
+              con.close()
+          PY
+          sudo /usr/bin/python3 - "$node_bin" "$ffmpeg_bin" "$ffprobe_bin" <<'PY'
+          import sqlite3, sys, time
+          clients = [p for p in ["/usr/sbin/screencapture", "/usr/bin/osascript", "/bin/bash", "/bin/zsh"] + sys.argv[1:] if p]
+          services = ["kTCCServiceScreenCapture", "kTCCServiceAccessibility"]
+          db = "/Library/Application Support/com.apple.TCC/TCC.db"
+          con = sqlite3.connect(db, timeout=10)
+          cols = [row[1] for row in con.execute("pragma table_info(access)")]
+          now = int(time.time())
+          for service in services:
+              for client in clients:
+                  row = {name: None for name in cols}
+                  row["service"] = service
+                  row["client"] = client
+                  if "client_type" in row: row["client_type"] = 1
+                  if "auth_value" in row: row["auth_value"] = 2
+                  if "allowed" in row: row["allowed"] = 1
+                  if "auth_reason" in row: row["auth_reason"] = 4
+                  if "auth_version" in row: row["auth_version"] = 1
+                  if "prompt_count" in row: row["prompt_count"] = 0
+                  if "indirect_object_identifier_type" in row: row["indirect_object_identifier_type"] = 0
+                  if "indirect_object_identifier" in row: row["indirect_object_identifier"] = "UNUSED"
+                  if "flags" in row: row["flags"] = 0
+                  if "last_modified" in row: row["last_modified"] = now
+                  if "boot_uuid" in row: row["boot_uuid"] = "UNUSED"
+                  if "last_reminded" in row: row["last_reminded"] = now
+                  con.execute("DELETE FROM access WHERE service=? AND client=?", (service, client))
+                  con.execute(f"INSERT INTO access ({','.join(cols)}) VALUES ({','.join('?' for _ in cols)})", [row[n] for n in cols])
+          con.commit()
+          con.close()
+          PY
+          sudo killall tccd || true
+          plist="$HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist"
+          mkdir -p "$(dirname "$plist")"
+          for bin in /usr/sbin/screencapture /usr/bin/osascript /bin/bash /bin/zsh "$node_bin" "$ffmpeg_bin" "$ffprobe_bin"; do
+            if [ -n "$bin" ]; then defaults write "$plist" "$bin" -date "3024-01-01 00:00:00 +0000"; fi
+          done
+          killall cfprefsd || true
+
+      - name: Check filmstrip toolchain
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1; then
+            echo "ffmpeg available: $(ffmpeg -version | head -n 1)"
+          else
+            echo "ffmpeg is not installed; the filmstrip renders mac-soak-grid.png through headless Chrome instead."
+          fi
+
+      - name: Run Mac soak
+        env:
+          GRAFT_SOAK_MODEL: ${{ inputs.model }}
+          GRAFT_SOAK_THINKING: ${{ inputs.thinking }}
+          GRAFT_SOAK_QA_MODEL: ${{ inputs.qa_model }}
+          GRAFT_SOAK_SITE: ${{ inputs.fresh_mcp_site }}
+          GRAFT_SOAK_QA: ${{ inputs.run_qa_agent }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$SOAK_OUT_DIR"
+          node scripts/mac-soak/run.mjs \
+            --out "$SOAK_OUT_DIR" \
+            --model "$GRAFT_SOAK_MODEL" \
+            --thinking "$GRAFT_SOAK_THINKING" \
+            --qa-model "$GRAFT_SOAK_QA_MODEL" \
+            --site "$GRAFT_SOAK_SITE" \
+            --qa "$GRAFT_SOAK_QA" \
+            --chrome "$SOAK_CHROME_BIN" \
+            --profile "$SOAK_CHROME_PROFILE" \
+            --extension "$SOAK_EXTENSION_DIR"
+
+      - name: Clean up temporary auth
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$HOME/.pi/agent/auth.json" "$HOME/.pi/agent/settings.json" "$RUNNER_TEMP/mac-soak-tmp-auth"
+          rm -rf "$HOME/.local/share/opencode" "$HOME/.config/opencode" "$HOME/.local/state/opencode"
+          rm -rf "$HOME/Library/Application Support/opencode" "$HOME/Library/Caches/opencode" "$HOME/Library/Logs/opencode"
+
+      - name: Pre-upload leak guard
+        id: leak_guard
+        if: always()
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENCODE_AUTH_JSON: ${{ secrets.OPENCODE_AUTH_JSON }}
+        run: |
+          set -euo pipefail
+          out_dir="${{ runner.temp }}/mac-soak-artifacts"
+          mkdir -p "$out_dir"
+          node scripts/mac-soak/leak-guard.mjs --dir "$out_dir" --redact --fail-on-leak
+
+      - name: Upload soak artifacts
+        if: always() && steps.leak_guard.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-soak-artifacts
+          path: ${{ runner.temp }}/mac-soak-artifacts
+          if-no-files-found: warn
+          retention-days: 14
