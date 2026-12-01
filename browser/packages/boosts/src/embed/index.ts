@@ -1,5 +1,5 @@
 import { useHostSiteMapper } from "../background/integrations.js";
-import { normalizeBoost } from "../shared/bundle.js";
+import { boostFingerprint, normalizeBoost } from "../shared/bundle.js";
 import { errorText, type Reply } from "../shared/messages.js";
 import { boostMatches } from "../shared/match.js";
 import type { Boost, HealthReport } from "../shared/types.js";
@@ -204,6 +204,27 @@ const contentHandlers: Record<string, Handler> = {
     chrome.scripting.removeCSS({ target: frameTarget(sender), css: String(m.css), origin: "USER" }),
 };
 
+const CHANGE_WAIT_MS = 5_000;
+
+/** Settles when the work does or after `ms`, whichever is first; never rejects. */
+function withinMs(ms: number, work: Promise<unknown>): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void work
+      .catch(() => undefined)
+      .then(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+  });
+}
+
+/** A stored boost identical to this id-less save (a retry), so it updates instead of copying. */
+async function sameBoost(input: Record<string, unknown>): Promise<Boost | undefined> {
+  const wanted = boostFingerprint(normalizeBoost(input));
+  return (await allBoosts()).find((boost) => boostFingerprint(boost) === wanted);
+}
+
 export function startBoostEngine(options: BoostEngineOptions): BoostEngine {
   setStorePrefix("boosts:");
   setRuleRange(500_000, 599_999);
@@ -213,12 +234,17 @@ export function startBoostEngine(options: BoostEngineOptions): BoostEngine {
     chain = chain
       .catch(() => undefined)
       .then(async () => {
-        await Promise.allSettled([
-          syncScripts(),
-          syncNetwork(),
-          syncContentScript(options.contentScript),
-        ]);
-        await refreshTabs();
+        // Bounded: one tab or API call that never answers used to wedge this shared chain, so
+        // every later save hung (while still storing the boost) until Chrome restarted.
+        await withinMs(
+          CHANGE_WAIT_MS,
+          Promise.allSettled([
+            syncScripts(),
+            syncNetwork(),
+            syncContentScript(options.contentScript),
+          ]),
+        );
+        await withinMs(CHANGE_WAIT_MS, refreshTabs());
       });
     return chain;
   };
@@ -254,9 +280,11 @@ export function startBoostEngine(options: BoostEngineOptions): BoostEngine {
     rememberView,
     forgetView,
     async save(input) {
-      const existing = typeof input.id === "string" ? await getBoost(input.id) : undefined;
+      const existing =
+        typeof input.id === "string" ? await getBoost(input.id) : await sameBoost(input);
       const boost = normalizeBoost({
         ...input,
+        ...(existing ? { id: existing.id } : {}),
         created: existing?.created,
         order: existing?.order ?? (await allBoosts()).length,
       });

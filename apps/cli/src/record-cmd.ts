@@ -39,7 +39,7 @@ import {
 } from "./record-state.js";
 import { saveTabTakes, type SavedTake } from "./record-takes.js";
 import { attachTerminal, keptTerminal, readRecording, runTerminal } from "./record-terminal.js";
-import { stutterVerdict } from "./record-truth.js";
+import { dropFrames, stutterVerdict } from "./record-truth.js";
 
 export const log = (line: string): boolean => process.stdout.write(line + "\n");
 
@@ -307,19 +307,25 @@ async function stop(host: DaemonHost, args: Args): Promise<number> {
   const events = trace ? eventsFromTrace(trace, state.startedAt) : [];
   const clips = await clipsForStop(host, state, events, clip);
   await releaseTabTakes(host, state);
+  // Decided before events.json is written, so a refused take says so in the folder itself, not
+  // only in the exit code (a refused 12% take otherwise looked like a good one).
+  const verdict = stutterVerdict(clip, args.flags?.["allow-stutter"] === true);
+  const recording = stopRecording(
+    clip,
+    clips,
+    events,
+    keptTerminal(folder),
+    traceNote(state.chatId, trace !== undefined),
+  );
   await writeEvents(
     folder,
-    stopRecording(
-      clip,
-      clips,
-      events,
-      keptTerminal(folder),
-      traceNote(state.chatId, trace !== undefined),
-    ),
+    verdict.message ? { ...recording, stutter: verdict.message } : recording,
   );
   log(`Stopped. ${state.frames} frames, ${events.length} action(s). Folder: ${folder}`);
   if (state.encodePid) log("clip.mp4 is encoding in the background (--defer-clip).");
-  const verdict = stutterVerdict(clip, args.flags?.["allow-stutter"] === true);
+  const keepFrames = args.flags?.["keep-frames"] === true;
+  if (dropFrames(folder, { keepFrames, deferred: Boolean(state.encodePid) }))
+    log("Removed the raw frames (clip.mp4 holds the take; --keep-frames keeps them).");
   if (verdict.message) log(verdict.message);
   return verdict.code;
 }
@@ -349,7 +355,7 @@ export function recordCommand(original: Command | undefined, host: DaemonHost): 
     group: original?.group ?? "Browser",
     summary: "record the real Chrome window or screen into a raw video + events folder",
     help: `Usage: graft record start [--window chrome|--screen|--tabs] [--out <dir>] [--fps 30] [--chat <id>] [--no-mouse] [--browser <name>] [--display :N]
-       graft record stop [--out <dir>] [--chat <id>] [--defer-clip] [--allow-stutter]
+       graft record stop [--out <dir>] [--chat <id>] [--defer-clip] [--allow-stutter] [--keep-frames]
        graft record terminal --out <dir> --run "<command>"
        graft record gif|video|trace …   (the original screen recordings)
 
@@ -361,7 +367,9 @@ navigate and tab switch Graft did (from --chat's trace) on the clip's clock.
 terminal records a command and its output into that folder's events.json. Run it after
 start and before stop.
 stop refuses (exit 1) a take where ffmpeg dropped or duplicated over 0.5% of frames;
---allow-stutter keeps it with a warning, for quick review clips on a busy machine.
+--allow-stutter keeps it with a warning, for quick review clips on a busy machine. Either way
+events.json's stutter field says why. Once clip.mp4 is written the raw frames are removed
+(--keep-frames keeps them); --defer-clip returns at once on long takes and keeps them.
 --no-mouse keeps the OS pointer out of the frames (only Graft's cursor is on camera).
 --browser picks one connected Chrome profile; stop follows the one start used. --display
 overrides DISPLAY for capture, xdotool and xwininfo on Linux.`,

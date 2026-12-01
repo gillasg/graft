@@ -69,3 +69,9 @@ test("no chooser on the page: nothing happens", async () => {
   page = { chooser: null };
   assert.deepEqual(await passAccountChooser(1, "iceman.exe", fake), { kind: "none" });
 });
+
+test("one account drawn twice in a chooser is picked without asking", () => {
+  const twice = [{ label: "graftaeon@gmail.com" }, { label: "GraftAeon@gmail.com " }];
+  assert.equal(matchAccount(twice, undefined), 0);
+  assert.equal(matchAccount([{ label: "a@x.com" }, { label: "b@x.com" }], undefined), -1);
+});

@@ -125,6 +125,8 @@ export type RecordingEvents = {
   terminal?: TerminalCast;
   /** Set when the action list is incomplete (no trace was reachable at stop time). */
   note?: string;
+  /** Set when the take stutters past the limit: why it was refused (or kept with --allow-stutter). */
+  stutter?: string;
 };
 
 /**

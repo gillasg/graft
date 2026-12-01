@@ -208,3 +208,36 @@ test("collisions suffix and notes append", async () => {
     assert.match(notes, /second/);
   });
 });
+
+test("a replay closes the tabs its host opened, whether it answers or fails", async () => {
+  await withHome(async () => {
+    await saveAbility(
+      base({ ways: [{ kind: "api", operation: "search", params: { q: "{{inputs.q}}" } }] }),
+    );
+    let released = 0;
+    const ok = await runAbility(
+      "example.com",
+      "search",
+      {},
+      { host: { call: async () => ({ rows: [1] }), release: async () => void released++ } },
+    );
+    assert.ok(ok.result);
+    assert.equal(released, 1);
+    await assert.rejects(
+      runAbility(
+        "example.com",
+        "search",
+        {},
+        {
+          host: {
+            call: async () => {
+              throw new Error("api down");
+            },
+            release: async () => void released++,
+          },
+        },
+      ),
+    );
+    assert.equal(released, 2);
+  });
+});

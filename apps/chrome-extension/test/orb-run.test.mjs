@@ -288,3 +288,30 @@ test("the orb's position defaults to bottom-left and ignores junk", async () => 
   assert.deepEqual(position.parseOrbPosition({ left: "x", bottom: 2 }), { left: 56, bottom: 56 });
   assert.deepEqual(position.parseOrbPosition({ left: 300, bottom: -4 }), { left: 300, bottom: 0 });
 });
+
+const aborted = {
+  kind: "entry-added",
+  entry: { message: { role: "assistant", content: [], stopReason: "aborted" } },
+};
+
+test("a stopped run with no answer or steps settles as Stopped, never stuck on Thinking", () => {
+  const run = play([[aborted], [{ kind: "run-state", state: "idle" }]]);
+  assert.equal(run.status, "done");
+  assert.equal(run.label, "Stopped");
+});
+
+test("a stop that arrives after the run settled relabels it Stopped", () => {
+  const run = play([
+    [{ kind: "tool-start", toolCallId: "t1", toolName: "browser_code", arguments: {} }],
+    [{ kind: "run-state", state: "idle" }],
+    [aborted],
+  ]);
+  assert.equal(run.status, "done");
+  assert.equal(run.label, "Stopped");
+});
+
+test("after a stop, a new prompt in the same chat starts a fresh run", () => {
+  const stopped = play([[aborted], [{ kind: "run-state", state: "idle" }]]);
+  const next = orb.applyEvent(stopped, { kind: "run-state", state: "running-unconfirmed" }, 2000);
+  assert.equal(next.status, "thinking");
+});

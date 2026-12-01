@@ -36,11 +36,26 @@ if (!__tab) {
     const __own = __same.find((t) => t.active) || __same[0];
     if (__own) __tab = await browser.attachTab(__own.target);
   } catch { __tab = undefined; }
-  if (!__tab) __tab = await browser.openTab(${JSON.stringify(home)}, { active: false });
+  if (!__tab) { __tab = await browser.openTab(${JSON.stringify(home)}, { active: false }); (globalThis.__abilityOpened ??= []).push(__tab); }
   __store[__origin] = __tab;
 }
 `;
 }
+
+/**
+ * Closes the background tabs ability cells opened in this session, so a replay or a scheduled
+ * check never leaves its tab behind. The caller's tab and the user's own tabs are only attached,
+ * never opened, so they stay.
+ */
+export const RELEASE_TABS_CODE = `(async () => {
+const __opened = globalThis.__abilityOpened ?? [];
+globalThis.__abilityOpened = [];
+for (const __store of [globalThis.__abilityTabs ?? {}, globalThis.__siteToApiTabs ?? {}])
+  for (const __key of Object.keys(__store)) if (__opened.includes(__store[__key])) delete __store[__key];
+let __closed = 0;
+for (const __t of __opened) { try { await __t.close(); __closed++; } catch {} }
+return __closed;
+})()`;
 
 /** A script cell: `fn(page, bu, inputs)` on the site's tab; a throw comes back with whether the page was touched. */
 export function siteScriptCode(

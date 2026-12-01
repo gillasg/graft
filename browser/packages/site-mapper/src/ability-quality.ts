@@ -8,7 +8,13 @@ import type { Ability } from "./abilities.js";
 import { rowsOf } from "./ability-records.js";
 
 export type OutputFinding =
-  "empty_field" | "leftover" | "duplicate_rows" | "constant_field" | "card_text" | "truncated";
+  | "empty_field"
+  | "zero_field"
+  | "leftover"
+  | "duplicate_rows"
+  | "constant_field"
+  | "card_text"
+  | "truncated";
 
 export interface OutputIssue {
   check: OutputFinding;
@@ -74,7 +80,7 @@ function fieldIssues(key: string, rows: Record<string, unknown>[]): OutputIssue[
   const values = rows.map((row) => row[key]);
   if (values.every(isBlank))
     return [{ check: "empty_field", field: key, detail: `${key} is empty in every row` }];
-  const issues: OutputIssue[] = [];
+  const issues: OutputIssue[] = zeroIssues(key, values);
   const texts = values.filter((value): value is string => typeof value === "string");
   const leftover = texts.find((text) => LEFTOVER.test(text));
   if (leftover)
@@ -100,6 +106,28 @@ function fieldIssues(key: string, rows: Record<string, unknown>[]): OutputIssue[
       detail: `${key} is "${texts[0]}" in every row`,
     });
   return issues;
+}
+
+/** Share of rows a number may be 0 in before the field reads as unmapped (DEV.to reading time 0
+ * on 4 of 5 rows passed every test: a parse that fell back to 0 looks like a value). */
+const ZERO_SHARE = 0.75;
+
+function zeroIssues(key: string, values: readonly unknown[]): OutputIssue[] {
+  const numbers = values.filter(
+    (value) =>
+      typeof value === "number" ||
+      (typeof value === "string" && /^\s*-?\d+(?:\.\d+)?\s*$/.test(value)),
+  );
+  if (values.length < 3 || numbers.length !== values.length) return [];
+  const zeros = numbers.filter((value) => Number(value) === 0).length;
+  if (zeros / values.length < ZERO_SHARE) return [];
+  return [
+    {
+      check: "zero_field",
+      field: key,
+      detail: `${key} is 0 in ${zeros} of ${values.length} rows (likely not read from the page)`,
+    },
+  ];
 }
 
 /** Throws when the output lint finds a problem; the message says what to fix. */

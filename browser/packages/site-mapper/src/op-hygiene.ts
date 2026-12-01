@@ -6,25 +6,32 @@
 import type { Operation } from "./types.js";
 
 const ACCOUNT_WORDS =
-  /\b(?:update|change|set|edit|reset|generate[d]?)[\s_-]*(?:user[\s_-]*name|usernames?|password|email|phone|handle)s?\b|\b(?:sign[\s_-]*up|register|delete[\s_-]*account|deactivate)\b/i;
+  /\b(?:update|change|set|edit|reset|generate[d]?)[\s_-]*(?:user[\s_-]*name|usernames?|password|email|phone|handle)s?\b|\b(?:sign[\s_-]*up|register|registration|onboarding|delete[\s_-]*account|deactivate)\b/i;
 const TOKEN_WORDS =
-  /\b(?:realtime|session|access|refresh|auth|csrf|xsrf|id)[\s_-]*tokens?\b|\/token\b/i;
+  /\b(?:realtime|session|access|refresh|auth|csrf|xsrf|id|captcha)[\s_-]*tokens?\b|\/token\b/i;
+// The page reporting on itself (its errors, its events, experiment exposure): never a call to offer.
+const SELF_REPORT =
+  /\/(?:client[-_]?errors?|error[-_]?logs?|events|expose[-_]?variant)(?:\/|\s|$)|\bexpose[\s_-]*variant\b/i;
 
 function spaced(text: string): string {
   return text.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
 }
 
 /** True for sign-in/token plumbing or a change to the account itself. */
-export function isAccountOperation(operation: Pick<Operation, "id" | "path" | "role">): boolean {
+export function isAccountOperation(operation: HygieneOperation): boolean {
   if (operation.role === "auth") return true;
-  const text = `${spaced(operation.id)} ${operation.path}`;
-  return TOKEN_WORDS.test(text) || ACCOUNT_WORDS.test(text);
+  // A GraphQL endpoint shares one path; its operation name says what the call is.
+  const named = operation.match?.field?.value ?? operation.match?.graphql?.operationName;
+  const text = `${spaced(operation.id)} ${operation.path} ${named ? spaced(named) : ""}`;
+  return TOKEN_WORDS.test(text) || ACCOUNT_WORDS.test(text) || SELF_REPORT.test(text);
 }
 
+type HygieneOperation = Pick<Operation, "id" | "path" | "role"> & {
+  match?: { field?: { value?: string }; graphql?: { operationName?: string } } | undefined;
+};
+
 /** The operations to offer an agent: everything except account and token plumbing. */
-export function offeredOperations<T extends Pick<Operation, "id" | "path" | "role">>(
-  operations: readonly T[],
-): T[] {
+export function offeredOperations<T extends HygieneOperation>(operations: readonly T[]): T[] {
   return operations.filter((operation) => !isAccountOperation(operation));
 }
 

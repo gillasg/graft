@@ -27,6 +27,7 @@ import { refreshInventoryTab } from "./native-inventory-client.js";
 import { BrowserActionError, assertOpenable, sameIdentity } from "./native-browser-common.js";
 import { navigateReady } from "./native-browser-navigation.js";
 import { navigationFailure } from "./native-browser-load-result.js";
+import { retryBlankOpen } from "./native-browser-blank-open.js";
 import { settleOpenedTab } from "./native-browser-tab-replaced.js";
 import { noteAgentNavigation, setAgentOpenedTab } from "./evidence/dialogs.js";
 import { captureFromTabStart } from "./native-browser-network.js";
@@ -91,12 +92,10 @@ async function finishOpen(
     step.ownerTitle ?? ownerTitle(request.chatId),
   );
   if (step.quiet) await enableQuietTab(created.id, { ads: step.ads === true });
-  const navigation = await navigateOpenedTab(
+  const navigation = await retryBlankOpen(
     created.id,
     step.url,
-    step.timeoutMs,
-    step.referer,
-    step.window,
+    await navigateOpenedTab(created.id, step.url, step.timeoutMs, step.referer, step.window),
   );
   assertRequestActive(request);
   const { id, tab } = await settleOpenedTab(created.id, refreshInventoryTab);
