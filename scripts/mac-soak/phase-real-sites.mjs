@@ -61,7 +61,7 @@ async function copyShot(ctx, saved, name) {
 function visitCellCode(url, shotName) {
   return [
     `const page = await browser.openTab(${JSON.stringify(url)});`,
-    "await page.waitForLoad().catch(() => undefined);",
+    "await page.waitForLoad({ timeout: 20000 }).catch(() => undefined);",
     "await page.waitForTimeout(1200);",
     'const title = await page.title().catch(() => "");',
     "const status = await page.evaluate(() => performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0).catch(() => 0);",
@@ -158,6 +158,17 @@ function actionCell(urls, recipes) {
   ].join("\n");
 }
 
+/** `browser.pool` answers [{ok, item, value | error}], not the worker's value alone. */
+export function poolEntry(entry) {
+  const wrapped = Boolean(entry) && Object.hasOwn(entry, "item");
+  const value = wrapped ? (entry.value ?? {}) : (entry ?? {});
+  return {
+    url: wrapped ? entry.item : value?.url,
+    value,
+    ok: entry?.ok !== false && !value?.error,
+  };
+}
+
 async function runActionSweep(ctx, cleanSites) {
   const targets = cleanSites.slice(0, MAX_ACTION_SITES);
   if (targets.length === 0) return [];
@@ -177,12 +188,13 @@ async function runActionSweep(ctx, cleanSites) {
     return [];
   }
   const acted = [];
-  for (const item of details) {
-    const site = targets.find((entry) => entry.site === item?.url);
+  for (const entry of details) {
+    const { url, value, ok } = poolEntry(entry);
+    const site = targets.find((candidate) => candidate.site === url);
     if (!site) continue;
-    const screenshot = await copyShot(ctx, item?.saved, `site-actions-${site.slug}.png`);
-    site.actions = { ok: !item?.error, ...item, saved: undefined, screenshot };
-    if (!item?.error) acted.push(site.slug);
+    const screenshot = await copyShot(ctx, value?.saved, `site-actions-${site.slug}.png`);
+    site.actions = { ok, ...value, saved: undefined, screenshot };
+    if (ok) acted.push(site.slug);
   }
   return acted;
 }

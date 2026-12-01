@@ -193,13 +193,16 @@ function captureBaselines(ctx, outcome) {
   }
 }
 
-async function runLivePlan(ctx, customPhases) {
-  const browser = await maybeLaunchBrowser(ctx);
+async function runLivePlan(ctx, overrides = {}) {
+  const launch = overrides.launchBrowser ?? maybeLaunchBrowser;
+  const browser = await launch(ctx);
   const phases = [];
+  // Shared with the crash writer, so a throw before the last phase still reports the ones run.
+  ctx.phases = phases;
   const allChatResults = [];
   let hygiene;
   try {
-    for (const step of customPhases ?? livePhaseTable(ctx)) {
+    for (const step of overrides.phases ?? livePhaseTable(ctx)) {
       const outcome = await runWithTimeout(step.name, step.timeoutMs, step.run);
       phases.push(outcome);
       captureBaselines(ctx, outcome);
@@ -220,22 +223,33 @@ async function runLivePlan(ctx, customPhases) {
   }
 }
 
-export async function runMacSoak(argv = process.argv.slice(2), overrides = {}) {
-  const ctx = parseSoakArgs(argv);
-  await mkdir(join(ctx.outDir, "screenshots"), { recursive: true });
-  const outcome = ctx.dryRun ? await runDryPlan(ctx) : await runLivePlan(ctx, overrides.phases);
-  const ok = outcome.phases.every((phase) => phase.ok);
+function errorStack(error) {
+  return error instanceof Error ? (error.stack ?? error.message) : String(error);
+}
+
+/**
+ * Even a crash before phase one leaves diagnostics behind: crash.log carries the full stack and
+ * a partial report names the crash, so the artifact upload never finds an empty directory.
+ */
+export async function writeCrashArtifacts(ctx, error) {
+  const stack = errorStack(error);
+  const phases = Array.isArray(ctx.phases) ? ctx.phases : [];
+  const spend = aggregateSpend({});
   const summary = {
-    ok,
+    ok: false,
+    crashed: true,
     mode: ctx.dryRun ? "dry-run" : "live",
     model: ctx.model,
     thinking: ctx.thinking,
     qaModel: ctx.qaModel,
     site: ctx.site,
-    phases: outcome.phases,
-    spend: outcome.spend,
-    hygiene: outcome.hygiene,
+    phases,
+    spend,
+    hygiene: null,
+    error: stack.split("\n")[0],
   };
+  await mkdir(ctx.outDir, { recursive: true }).catch(() => undefined);
+  await writeFile(join(ctx.outDir, "crash.log"), `${new Date().toISOString()}\n${stack}\n`, "utf8");
   await writeFile(
     join(ctx.outDir, "summary.json"),
     `${JSON.stringify(summary, null, 2)}\n`,
@@ -243,20 +257,63 @@ export async function runMacSoak(argv = process.argv.slice(2), overrides = {}) {
   );
   const report = renderSoakReport({
     ctx,
-    phases: outcome.phases,
-    spend: outcome.spend,
-    qaAudit: outcome.qaAudit,
-    hygiene: outcome.hygiene,
+    phases,
+    spend,
+    qaAudit: null,
+    hygiene: null,
+    crash: stack,
   });
   await writeFile(join(ctx.outDir, "mac-soak-report.md"), report, "utf8");
   return summary;
 }
 
+export async function runMacSoak(argv = process.argv.slice(2), overrides = {}) {
+  const ctx = parseSoakArgs(argv);
+  try {
+    await mkdir(join(ctx.outDir, "screenshots"), { recursive: true });
+    const outcome = ctx.dryRun ? await runDryPlan(ctx) : await runLivePlan(ctx, overrides);
+    const ok = outcome.phases.every((phase) => phase.ok);
+    const summary = {
+      ok,
+      mode: ctx.dryRun ? "dry-run" : "live",
+      model: ctx.model,
+      thinking: ctx.thinking,
+      qaModel: ctx.qaModel,
+      site: ctx.site,
+      phases: outcome.phases,
+      spend: outcome.spend,
+      hygiene: outcome.hygiene,
+    };
+    await writeFile(
+      join(ctx.outDir, "summary.json"),
+      `${JSON.stringify(summary, null, 2)}\n`,
+      "utf8",
+    );
+    const report = renderSoakReport({
+      ctx,
+      phases: outcome.phases,
+      spend: outcome.spend,
+      qaAudit: outcome.qaAudit,
+      hygiene: outcome.hygiene,
+    });
+    await writeFile(join(ctx.outDir, "mac-soak-report.md"), report, "utf8");
+    return summary;
+  } catch (error) {
+    await writeCrashArtifacts(ctx, error).catch(() => undefined);
+    throw error;
+  }
+}
+
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
 if (isMain) {
-  const summary = await runMacSoak();
-  process.stdout.write(
-    `${JSON.stringify({ ok: summary.ok, mode: summary.mode, totalUsd: summary.spend.total.costUsd, totalInr: summary.spend.total.costInr })}\n`,
-  );
-  if (!summary.ok) process.exitCode = 1;
+  try {
+    const summary = await runMacSoak();
+    process.stdout.write(
+      `${JSON.stringify({ ok: summary.ok, mode: summary.mode, totalUsd: summary.spend.total.costUsd, totalInr: summary.spend.total.costInr })}\n`,
+    );
+    if (!summary.ok) process.exitCode = 1;
+  } catch (error) {
+    process.stderr.write(`mac soak stopped: ${errorStack(error)}\n`);
+    process.exitCode = 1;
+  }
 }

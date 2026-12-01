@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { launchChrome, parseTrailingJson, spawnWithLogFile } from "./cli-exec.mjs";
 import { diffDaemonAudit, parseDaemonBlocks } from "./daemon-audit.mjs";
 import {
   buildFilmstrip,
@@ -35,6 +37,9 @@ import {
 } from "./opencode-run.mjs";
 import { buildQaArgs, buildQaBrief, QA_RESULT_MARKER } from "./qa-brief.mjs";
 import { detectSiteBlock, findRealSite, REAL_SITES, siteHost } from "./real-sites.mjs";
+import { attentionMatches, skipReasonOf } from "./phase-features.mjs";
+import { READ_WEB_ARGS } from "./phase-browser.mjs";
+import { poolEntry } from "./phase-real-sites.mjs";
 import { DEFAULT_QA_MODEL, parseSoakArgs, runMacSoak } from "./run.mjs";
 import {
   INR_PER_USD,
@@ -516,4 +521,114 @@ test("runMacSoak dry-run and isolated phase-failure mock produce the full Pass-1
   } finally {
     await rm(out, { recursive: true, force: true });
   }
+});
+
+test("spawnWithLogFile hands spawn a real descriptor and appends stdout and stderr", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mac-soak-fd-"));
+  try {
+    const logPath = join(dir, "child.log");
+    const script = 'process.stdout.write("stdout-line\\n");process.stderr.write("stderr-line\\n")';
+    const { child, closeLog } = spawnWithLogFile(process.execPath, ["-e", script], { logPath });
+    assert.equal(existsSync(logPath), true, "the log file exists before spawn returns");
+    const code = await new Promise((done) => child.once("close", done));
+    closeLog();
+    closeLog();
+    assert.equal(code, 0);
+    const first = await readFile(logPath, "utf8");
+    assert.match(first, /stdout-line/);
+    assert.match(first, /stderr-line/);
+    const again = spawnWithLogFile(process.execPath, ["-e", 'process.stdout.write("appended")'], {
+      logPath,
+    });
+    await new Promise((done) => again.child.once("close", done));
+    again.closeLog();
+    assert.match(await readFile(logPath, "utf8"), /stdout-line[\s\S]*appended/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("mac-soak never passes a write stream where spawn wants a file descriptor", async () => {
+  const source = await readFile(join(REPO_ROOT, "scripts", "mac-soak", "cli-exec.mjs"), "utf8");
+  assert.equal(source.includes("createWriteStream("), false);
+  assert.ok(source.includes("openSync(logPath"));
+});
+
+test("launchChrome names a missing Chrome binary instead of failing on stdio", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mac-soak-launch-"));
+  try {
+    await assert.rejects(
+      launchChrome({
+        chromePath: join(dir, "no-chrome"),
+        extensionDir: dir,
+        profileDir: join(dir, "profile"),
+        cdpPort: 9,
+        logPath: join(dir, "chrome.log"),
+      }),
+      /Chrome binary not found/,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a crash before phase one still writes crash.log and a partial report", async () => {
+  const out = await mkdtemp(join(tmpdir(), "mac-soak-crash-"));
+  try {
+    const failure = new Error("TypeError [ERR_INVALID_ARG_VALUE]: the argument 'stdio' is invalid");
+    await assert.rejects(
+      runMacSoak(["--out", out, "--qa", "false"], {
+        launchBrowser: async () => {
+          throw failure;
+        },
+      }),
+      /stdio/,
+    );
+    const crash = await readFile(join(out, "crash.log"), "utf8");
+    assert.match(crash, /ERR_INVALID_ARG_VALUE/);
+    assert.match(crash, /mac-soak\.test\.mjs/);
+    const report = await readFile(join(out, "mac-soak-report.md"), "utf8");
+    assert.match(report, /## Crash/);
+    assert.match(report, /ERR_INVALID_ARG_VALUE/);
+    const summary = JSON.parse(await readFile(join(out, "summary.json"), "utf8"));
+    assert.equal(summary.crashed, true);
+    assert.equal(summary.ok, false);
+    assert.deepEqual(summary.phases, []);
+  } finally {
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
+test("soak CLI contracts match the real commands: web search, attention and pool", () => {
+  assert.deepEqual(READ_WEB_ARGS.search.slice(0, 2), ["crawl", "search"]);
+  assert.equal(READ_WEB_ARGS.search.includes("--engine"), false);
+  assert.ok(READ_WEB_ARGS.crawl.includes("--json"));
+
+  assert.equal(attentionMatches({ entries: [{ routineId: "r1" }] }, "r1"), true);
+  assert.equal(attentionMatches({ entries: [], failing: [{ routineId: "r1" }] }, "r1"), true);
+  assert.equal(attentionMatches({ entries: [] }, "r1"), false);
+  assert.equal(
+    skipReasonOf({ lastRun: { state: "skipped", error: "SKIPPED: check false" } }),
+    "check false",
+  );
+  assert.equal(skipReasonOf({ lastRun: { state: "failed", error: "boom" } }), null);
+
+  assert.deepEqual(poolEntry({ ok: true, item: "u", value: { url: "u", title: "t" } }), {
+    url: "u",
+    value: { url: "u", title: "t" },
+    ok: true,
+  });
+  assert.deepEqual(poolEntry({ ok: false, item: "u", error: "boom" }), {
+    url: "u",
+    value: {},
+    ok: false,
+  });
+});
+
+test("parseTrailingJson reads the cell value after its log lines, not the first brace", () => {
+  assert.deepEqual(parseTrailingJson('[ok] clicked\n{"detail":1}\n'), { detail: 1 });
+  assert.deepEqual(parseTrailingJson('[ok] {"note":"x"}\n{"detail":2}'), { detail: 2 });
+  assert.deepEqual(parseTrailingJson('[\n  {"a":1}\n]\n'), [{ a: 1 }]);
+  assert.equal(parseTrailingJson("no json here"), undefined);
+  assert.equal(parseTrailingJson(""), undefined);
 });

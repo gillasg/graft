@@ -76,16 +76,16 @@ async function actCell() {
   };
 }
 
+// `graft search` searches chats and saved answers, not the web; the web search is
+// `graft crawl search`. The crawl reads the page as Markdown (--json), the search prints rows.
+export const READ_WEB_ARGS = {
+  crawl: ["crawl", "https://en.wikipedia.org/wiki/Apollo_11", "--limit", "1", "--json"],
+  search: ["crawl", "search", "Apollo 11", "--limit", "3"],
+};
+
 async function crawlAndSearch() {
-  const crawl = await runGraft(
-    ["crawl", "https://en.wikipedia.org/wiki/Apollo_11", "--limit", "2"],
-    {
-      timeoutMs: 90_000,
-    },
-  );
-  const search = await runGraft(["search", "Apollo 11", "--engine", "web", "--limit", "3"], {
-    timeoutMs: 90_000,
-  });
+  const crawl = await runGraft(READ_WEB_ARGS.crawl, { timeoutMs: 90_000 });
+  const search = await runGraft(READ_WEB_ARGS.search, { timeoutMs: 90_000 });
   return {
     ok:
       crawl.code === 0 &&

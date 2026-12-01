@@ -1,11 +1,13 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseTrailingJson, runGraft } from "./cli-exec.mjs";
 
 const TEST_HOST = "mac-soak-keychain.example.test";
 const TEST_USER = "soak-keychain-user";
 const VAULT_SERVICE = "graft-agent-vault";
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const KEYCHAIN_ENTRY = join(REPO_ROOT, "browser", "packages", "credentials", "dist", "index.js");
 
 function vaultDataDir() {
   if (process.env.BROWSERKIT_HOME) return process.env.BROWSERKIT_HOME;
@@ -16,10 +18,7 @@ function vaultDataDir() {
 }
 
 async function loadKeychainModule() {
-  const url = pathToFileURL(
-    join(process.cwd(), "browser", "packages", "credentials", "dist", "index.js"),
-  ).href;
-  return import(url);
+  return import(pathToFileURL(KEYCHAIN_ENTRY).href);
 }
 
 async function withTimeout(promise, ms, label) {

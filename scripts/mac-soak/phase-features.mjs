@@ -93,14 +93,17 @@ async function routineAfterRun(routineId) {
   );
 }
 
+/** `graft attention list --json` prints `{entries, failing}`, not an array of entries. */
+export function attentionMatches(attention, routineId) {
+  const rows = [...(attention?.entries ?? []), ...(attention?.failing ?? [])];
+  return rows.some((entry) => String(entry?.routineId ?? "") === String(routineId));
+}
+
 async function attentionHasRoutine(routineId) {
   const attention = parseTrailingJson(
     (await runGraft(["attention", "list", "--json"], { timeoutMs: 20_000 })).stdout,
   );
-  return (
-    Array.isArray(attention) &&
-    attention.some((entry) => String(entry.routineId ?? "") === String(routineId))
-  );
+  return attentionMatches(attention, routineId);
 }
 
 async function watcherEvidence() {
@@ -120,10 +123,20 @@ function lastRunOf(item) {
   return item?.lastRun ?? {};
 }
 
+/** A check that did not fire is state "skipped" with "SKIPPED: <why>" in lastRun.error. */
+export function skipReasonOf(item) {
+  const last = lastRunOf(item);
+  if (last.state !== "skipped") return null;
+  const text = String(last.error ?? "")
+    .replace(/^SKIPPED:\s*/i, "")
+    .trim();
+  return text || "skipped";
+}
+
 async function verifyWatcherLifecycle() {
   const evidence = await watcherEvidence();
   try {
-    const skipReason = lastRunOf(evidence.skipped).reason ?? null;
+    const skipReason = skipReasonOf(evidence.skipped);
     const failError = lastRunOf(evidence.failed).error ?? null;
     const checks = [
       Boolean(evidence.skipId),
