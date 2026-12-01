@@ -622,7 +622,7 @@ var bu = Object.freeze({
     if (options.wait === true) return __handoffUntilClear(message, target, options);
     __handedOff = true;
     var spotlight = options.selector ? await browser.page(target).locator(options.selector).boundingBox().catch(() => null) : null;
-    var request = {message: String(message ?? '').slice(0, 500), target, ...meta, ...(spotlight ? {spotlight} : {})};
+    var request = {message: String(message ?? '').slice(0, 500), target, ...meta, ...(spotlight ? {spotlight} : {}), ...(options.field !== undefined ? {field: options.field} : {})};
     // {wait: false}: the same as {start: true}; the hand-off stays on the "Waiting on you" list
     // (graft attention, the side panel) until the user finishes it, and the cell goes on.
     if (options.start || options.wait === false) {
@@ -638,7 +638,7 @@ var bu = Object.freeze({
   signIn: async (options = {}) => {
     var target = options.target || __lastTarget;
     if (!target) throw Error('Use bu.use(attachedTarget) or browser.page(target) first');
-    var result = await __call({signIn: {target, ...(options.account ? {account: String(options.account)} : {}), ...(options.method ? {method: String(options.method)} : {})}});
+    var result = await __call({signIn: {target, ...(options.account ? {account: String(options.account)} : {}), ...(options.method ? {method: String(options.method)} : {}), ...(options.challenge ? {challenge: String(options.challenge)} : {})}});
     __states.delete(__key(target));
     return result;
   },

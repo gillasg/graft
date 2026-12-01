@@ -27,6 +27,7 @@ import {
   savedMethods,
   signInByMethod,
   type AuthMethod,
+  withChallengeMethod,
 } from "./native-browser-signin-method.js";
 import {
   forgetFormFrame,
@@ -50,6 +51,8 @@ export interface SignInResult {
   account?: string;
   /** The sign-in method used (Agent Accounts remembers it per site). */
   method?: AuthMethod;
+  /** For NEEDS_CODE: the second-step method the user picked on this site before. */
+  challengeMethod?: string;
   /** A one-touch check was clicked once on the way: whether it let the form through. */
   check?: OneTouchOutcome;
   /** Why it stopped short: the agent decides what to do next (often bu.handoff). */
@@ -116,11 +119,13 @@ const APPROVE_WAIT_MS = 60_000;
 
 export async function signInToPage(
   tabId: number,
-  options: { account?: unknown; method?: unknown },
+  options: { account?: unknown; method?: unknown; challenge?: unknown },
   ask: Ask,
 ): Promise<SignInResult> {
   try {
-    return await signInOnce(tabId, options, ask);
+    const result = await signInOnce(tabId, options, ask);
+    const url = (await chrome.tabs.get(tabId).catch(() => undefined))?.url ?? "";
+    return url ? await withChallengeMethod(result, ask, url, options.challenge) : result;
   } finally {
     forgetFormFrame(tabId);
   }

@@ -45,12 +45,17 @@ export interface WriteFence {
   verifyFirst(): boolean;
   /** A read-back happened: the next step may act again. */
   verified(): void;
+  /** The commit marks entered and not yet read back. */
+  awaitingReadBack(): string[];
+  /** Refuses a second sign-in between a commit and its read-back (second-sign-in.ts). */
+  beforeSignIn(): void;
 }
 
 /** One write session's commit journal. */
 export function createWriteFence(now: () => number = Date.now): WriteFence {
   const marks = new Map<string, FencedCommit>();
   let mustVerify = false;
+  const unread = new Set<string>();
   const markName = (name: unknown): string => {
     const text = String(name ?? "").trim();
     if (!text) throw new Error("enteringCommit(name) needs a non-empty mark name");
@@ -75,6 +80,7 @@ export function createWriteFence(now: () => number = Date.now): WriteFence {
       at: now(),
     };
     marks.set(key, mark);
+    unread.add(key);
     return mark;
   };
   const provesNothingCreated = (refusal: SiteRefusal): boolean => {
@@ -109,6 +115,16 @@ export function createWriteFence(now: () => number = Date.now): WriteFence {
     verifyFirst: () => mustVerify,
     verified: () => {
       mustVerify = false;
+      unread.clear();
+    },
+    awaitingReadBack: () => [...unread],
+    beforeSignIn: () => {
+      if (!unread.size) return;
+      const error = new Error(
+        `SecondSignInRefused: a sign-in would sit between commit "${[...unread].join('", "')}" and its read-back; read the site back first`,
+      );
+      error.name = "SecondSignInRefused";
+      throw error;
     },
   };
 }

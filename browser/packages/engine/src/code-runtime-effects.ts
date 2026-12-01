@@ -86,8 +86,12 @@ function secretEffects(host: EffectHost): Effect<Cell>[] {
       tab: inner("signIn"),
       run: async (cell, value, tabId = 0) => {
         void notePreviewActivity(cell.run.chatId, tabId);
-        const { account, method } = value.signIn as { account?: unknown; method?: unknown };
-        const result = await signInToPage(tabId, { account, method }, (ask) =>
+        const { account, method, challenge } = value.signIn as {
+          account?: unknown;
+          method?: unknown;
+          challenge?: unknown;
+        };
+        const result = await signInToPage(tabId, { account, method, challenge }, (ask) =>
           host.callCore(cell, ask),
         );
         if (result.signedIn === true) {

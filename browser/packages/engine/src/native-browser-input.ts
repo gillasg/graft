@@ -95,6 +95,7 @@ import { send } from "./cdp/send.js";
 import { armIfProtected } from "./native-browser-challenge-page.js";
 import { dispatchPointer } from "./native-browser-pointer.js";
 import { KEY_CODES, KEY_MASKS } from "./native-browser-keys.js";
+import { liveFillValue } from "./native-browser-protected-fill.js";
 
 // A field whose value the password vault may need: a password, or the identity beside it. Other
 // fields do not pay the form probe; an unnamed control always does, since its shape is unknown.
@@ -747,15 +748,14 @@ async function dispatchAction(
     if (pointer === "activate") await onNode(frame, node.backendNodeId, activateNode);
     return { nodeId: node.backendNodeId, frame, ...(measured ? { box: measured } : {}) };
   } else if (request.step.op === "fill") {
-    const tabId = request.step.target.tabId;
-    const value = request.step.value;
+    const value = await liveFillValue(request.step.target.tabId, request.step.value, element);
     let field = { node, frame };
     let typed: { readback?: string; via: FillVia } | undefined;
     for (;;) {
       try {
         // A dialog froze the page mid-fill; once it is answered the value is read back once.
         typed = await deliveredThroughDialog(
-          tabId,
+          request.step.target.tabId,
           fillNode(field.frame, field.node.backendNodeId, value, {
             vault: vaultField(field.node.name),
           }),

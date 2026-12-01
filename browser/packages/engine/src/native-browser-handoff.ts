@@ -16,6 +16,7 @@ import {
 } from "./native-browser-handoff-state.js";
 import { refreshInventoryTab } from "./native-inventory-client.js";
 import { browserSessionOwner } from "./native-browser-session.js";
+import { handoffAnswerType, protectTypedAnswer } from "./handoff-protected.js";
 
 export { handoffFor };
 
@@ -109,13 +110,21 @@ function takeTypedAnswer(tabId: number): string | undefined {
   return answer;
 }
 
-/** A hand-off the user answered by typing into the cursor returns that text. */
-export function answeredHandoff(
+/**
+ * A hand-off the user answered by typing into the cursor returns that text; a sign-in hand-off's
+ * text is a secret and comes back only as a protected handle bound to the tab's origin and field.
+ */
+export async function answeredHandoff(
   tabId: number,
   outcome: "done" | "cancelled",
-): "done" | "cancelled" | { answer: string } {
+  protect: { meta?: HandoffMeta; field?: unknown } = {},
+): Promise<"done" | "cancelled" | { answer: string }> {
   const answer = outcome === "done" ? takeTypedAnswer(tabId) : undefined;
-  return answer !== undefined ? { answer } : outcome;
+  if (answer === undefined) return outcome;
+  const meta = protect.meta ?? {};
+  if (handoffAnswerType(meta) === "text") return { answer };
+  const url = (await chrome.tabs.get(tabId).catch(() => undefined))?.url ?? "";
+  return { answer: protectTypedAnswer(answer, meta, { url, field: protect.field }) };
 }
 
 /**

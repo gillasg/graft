@@ -179,3 +179,45 @@ function siteOf(url: string): string | undefined {
     return undefined;
   }
 }
+
+// The second-step method the user picked on this site (text, email, authenticator, passkey),
+// remembered per site by the machine (credentials/challenge-methods.ts), so a site that offers
+// several is not asked about every time. Only the method name travels, never a code.
+export type ChallengeMethod = "sms" | "email" | "authenticator" | "passkey";
+const CHALLENGE_METHODS: readonly ChallengeMethod[] = ["sms", "email", "authenticator", "passkey"];
+
+export function isChallengeMethodName(value: unknown): value is ChallengeMethod {
+  return CHALLENGE_METHODS.includes(value as ChallengeMethod);
+}
+
+/** The remembered second-step method for this site, when there is one. */
+export async function preferredChallenge(
+  ask: Ask,
+  url: string,
+): Promise<ChallengeMethod | undefined> {
+  const answer = (await ask({ credential: "challenge-method", url }).catch(() => undefined)) as
+    { method?: unknown } | undefined;
+  return isChallengeMethodName(answer?.method) ? answer.method : undefined;
+}
+
+/** Records the second-step method the user picked on this site. */
+export async function rememberChallenge(ask: Ask, url: string, method: unknown): Promise<boolean> {
+  if (!isChallengeMethodName(method)) return false;
+  const answer = (await ask({ credential: "save-challenge-method", url, method }).catch(
+    () => undefined,
+  )) as { saved?: unknown } | undefined;
+  return answer?.saved === true;
+}
+
+/** A sign-in that stopped for a code names the method the user picked here before. */
+export async function withChallengeMethod<T extends { reason?: string; challengeMethod?: string }>(
+  result: T,
+  ask: Ask,
+  url: string,
+  picked: unknown,
+): Promise<T> {
+  if (picked !== undefined) await rememberChallenge(ask, url, picked);
+  if (result.reason !== "NEEDS_CODE") return result;
+  const method = isChallengeMethodName(picked) ? picked : await preferredChallenge(ask, url);
+  return method ? { ...result, challengeMethod: method } : result;
+}

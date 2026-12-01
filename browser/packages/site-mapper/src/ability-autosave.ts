@@ -9,6 +9,7 @@ import type { Ability, AbilityWayScript } from "./abilities.js";
 import { listAbilities, saveAbility } from "./abilities.js";
 import { scriptAuthAction } from "./ability-quality.js";
 import { siteName } from "./registry.js";
+import { embedsProtectedAnswer } from "./protected-marker.js";
 
 /** One finished browser_code run, as far as auto-saving needs it. */
 export interface AutoSaveRun {
@@ -42,7 +43,13 @@ export function autoSaveBlocker(run: AutoSaveRun): string | undefined {
   if (!run.code || !run.code.trim()) return "there is no browser_code to save";
   if (!run.request || !run.request.trim()) return "there is no request to learn from";
   if (scriptAuthAction(run.code)) return "the run signed in, signed out or changed the account";
+  if (embedsProtectedAnswer(run.code)) return "the run used a protected answer";
   return undefined;
+}
+
+/** A typed value worth learning from: never a protected answer handle. */
+function plainTyped(item: { value: string }): boolean {
+  return Boolean(item.value) && !embedsProtectedAnswer(item.value);
 }
 
 /** A literal from the request that should become a caller input. */
@@ -145,7 +152,7 @@ function collectValues(
   // Quoted terms in the request that the script also used are likely to change next time.
   for (const match of request.matchAll(/"([^"]{3,40})"|'([^']{3,40})'/g))
     add(match[1] ?? match[2] ?? "", match[1] ?? match[2] ?? "", "request");
-  for (const item of typed) if (item.value) add(item.value, item.field ?? item.value, "typed");
+  for (const item of typed.filter(plainTyped)) add(item.value, item.field ?? item.value, "typed");
   return found;
 }
 

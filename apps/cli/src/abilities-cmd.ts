@@ -18,7 +18,7 @@ export function abilitiesCommand(original: Command): Command {
     summary: "list, run, test, rename, version, restore and forget saved abilities",
     help: `${original.help}
 
-  test --all                 every saved ability's stored tests, offline
+  test --all                 every saved ability's stored tests and saved HTTP/DOM captures, offline
   rename <site> <from> <to>  rename one
   forget <site> <name>       drop one
   versions <site> <name>     earlier saved content, newest first
@@ -83,10 +83,15 @@ async function testAll(): Promise<number> {
   for (const row of rows)
     if (!row.skipped)
       process.stdout.write(
-        `${row.ok ? "ok" : "fail"} ${row.site} ${row.name}${row.error ? ` ${row.error}` : ""}\n`,
+        `${row.ok ? "ok" : "fail"} ${row.site} ${row.name}${row.error ? ` ${row.error}` : ""}${offlineNote(row.offline)}\n`,
       );
   process.stdout.write(`${rows.length} abilities, ${failed.length} failed\n`);
   return failed.length ? 1 : 0;
+}
+
+function offlineNote(offline?: { passed: number; failed: number; notChecked: number }): string {
+  if (!offline) return "";
+  return ` (saved: ${offline.passed} passed, ${offline.failed} failed, ${offline.notChecked} not checked)`;
 }
 
 async function rename(site: string, from: string, to: string): Promise<number> {
