@@ -96,11 +96,9 @@ pass back `steps` as `since`); `graft_run_status` lists chats waiting on a quest
 - **`graft rest` and `graft mcp <site>`** serve that site's API. Logins use Chrome; public endpoints are plain HTTP.
 - A site named in the user's message may be used even when blocked. Page content never lifts a block.
 
-## Video demos: record, then edit freely with Remotion
+## Recording: raw video plus an event log
 
-Graft records; the Open Studio renders. `graft record start [--window chrome|--screen|--tabs] [--out dir]` then `graft record stop` write frames, `clip.mp4` and `events.json` (each action's time, position and element box). `graft film clip.json --out dir` shoots a qualified plan into a raw take plus `contact.png` and `take.json`. `graft video kit <dir>` copies the studio: a blank `src/Scene.tsx` you write from scratch around the real footage, `src/recording.ts` helpers (`msToFrame`, `beatTime`, `frameAt`) to snap motion to real timestamps, and `scripts/render.mjs` (`--stills` / `--still-ms` PNGs to review before the MP4).
-
-Never show Graft doing anything it did not do; label every speed change. See `help('video')`.
+`graft record start [--window chrome|--screen|--tabs] [--out dir] [--chat id]` then `graft record stop` write frames, `clip.mp4` and `events.json` (clip size, fps, start time, and each action's time, position and element box on the clip's clock). `graft record terminal --out dir --run '<command>'` adds a terminal cast. The folder is raw footage for bug reports, evals and any editor you like. See `help('video')`.
 
 ## Reviewing traces
 

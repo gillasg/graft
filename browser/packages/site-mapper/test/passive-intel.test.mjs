@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -209,15 +208,10 @@ test("graft re har --emit mock replays recorded responses and never forwards", a
   assert.equal(miss.status, 404);
 });
 
-test("graft re har --emit pack writes a site pack whose OpenAPI has observations", async (t) => {
+test("graft re har --emit client writes an OpenAPI with observations", async (t) => {
   const dir = await tempHome(t);
-  const out = join(dir, "shop.zip");
-  const result = await emitFromHar(await writeHar(dir), { emit: "pack", out });
+  const out = join(dir, "client");
+  const result = await emitFromHar(await writeHar(dir), { emit: "client", out });
   assert.equal(result.site, "shop.test");
-  assert.ok(existsSync(out));
-  const { unzipSync, strFromU8 } = await import("fflate");
-  const files = unzipSync(await readFile(out));
-  const name = Object.keys(files).find((path) => /openapi\.json$/.test(path));
-  assert.ok(name, Object.keys(files).join(","));
-  assert.match(strFromU8(files[name]), /x-graft-observations/);
+  assert.match(await readFile(join(out, "openapi.json"), "utf8"), /x-graft-observations/);
 });

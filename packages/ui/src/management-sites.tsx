@@ -5,32 +5,10 @@ import { humanize } from "./management-automations.js";
 import type { ManagementSurfaceProps } from "./management-surface-props.js";
 
 // Mapped sites: health, recipes, the stored session, and real abilities — run an operation or a
-// recipe, export or import a pack or its recipes, clear or switch the stored session. Everything
+// recipe, export or import its recipes, clear or switch the stored session. Everything
 // runs in the daemon with the user's browser session.
 
 type Site = NonNullable<ManagementSnapshotDto["sites"]>[number];
-
-export function ImportPath({
-  chatId,
-  onAction,
-}: {
-  chatId: string;
-  onAction: ManagementSurfaceProps["onAction"];
-}): ReactElement {
-  return (
-    <label className="management-path">
-      Import a site pack
-      <input
-        placeholder="Path to a .zip, then Enter"
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          const path = event.currentTarget.value.trim();
-          if (path) onAction(chatId, "import_site", { path });
-        }}
-      />
-    </label>
-  );
-}
 
 export function SiteAbilities({
   site,
@@ -81,9 +59,6 @@ export function SiteActions({
     <div className="management-actions">
       <button type="button" onClick={onToggle}>
         {open ? "Close" : "Run"}
-      </button>
-      <button type="button" onClick={() => act("export_site", { site: site.site })}>
-        Export pack
       </button>
       <button type="button" onClick={() => act("clear_site_session", { site: site.site })}>
         Clear session

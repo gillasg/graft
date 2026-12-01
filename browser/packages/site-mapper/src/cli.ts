@@ -41,8 +41,8 @@ Map a site
   explore <site> [site ...] [--goal g] [--parallel n]     an AI agent uses each site to map it, in parallel
       --actions                                           also map its actions (like, send, post) in dry run: blocked, never sent
   import <site> <file.har|flows> ...                      add HAR or mitmproxy captures
-  re har <file> --emit client|pack|mock [--out p] [--site s] [--port n]
-                                                          offline: typed client, site pack, or a replay-only mock
+  re har <file> --emit client|mock [--out p] [--site s] [--port n]
+                                                          offline: typed client or a replay-only mock
   build <site> [--until ${STAGES.join("|")}] [--work dir]  rebuild from all flows
   docs <site>                                             its published API documents and GraphQL schemas
   edit <site> "<change>"                                  change the API in plain English
@@ -397,8 +397,8 @@ async function noise(args: Args): Promise<void> {
 async function reCommand(args: Args): Promise<void> {
   const [, what, file] = args.positional;
   const emit = flag(args, "emit");
-  if (what !== "har" || !file || (emit !== "client" && emit !== "pack" && emit !== "mock"))
-    throw new Error("Usage: site-to-api re har <file> --emit client|pack|mock");
+  if (what !== "har" || !file || (emit !== "client" && emit !== "mock"))
+    throw new Error("Usage: site-to-api re har <file> --emit client|mock");
   const { emitFromHar } = await import("./har-emit.js");
   const out = flag(args, "out");
   const site = flag(args, "site");

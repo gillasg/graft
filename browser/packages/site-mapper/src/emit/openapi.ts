@@ -1,7 +1,7 @@
 import { observations } from "./observations.js";
 import { createRedactor, type Redactor } from "../redact.js";
 import { documentedParams } from "../params.js";
-import { publicAbility } from "../ability-publish.js";
+import { publicAbility } from "../ability-public.js";
 import type { Ability } from "../abilities.js";
 import type {
   JsonSchema,

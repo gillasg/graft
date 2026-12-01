@@ -29,13 +29,11 @@ import { setupCommands } from "./setup.js";
 import { loginCommands } from "./model-login-cmd.js";
 import { doctorCommand } from "./doctor.js";
 import { rollbackCommand } from "./rollback.js";
-import { packCommand } from "./pack.js";
 import { reCommand } from "./re-cmd.js";
 import { listTools, runTool } from "./tools.js";
 import { abilitiesCommand } from "./abilities-cmd.js";
 import { probeDaemonActivity, runUpdateWhenIdle } from "./update-idle.js";
-import { filmEntry } from "./film-entry.js";
-import { recordCommand, videoCommand } from "./record-cmd.js";
+import { recordCommand } from "./record-cmd.js";
 
 // Every command Graft has: its own chat commands, then browserkit's commands in the same groups,
 // with the few that are about a bridge or a password-manager folder replaced by Graft's own.
@@ -417,20 +415,6 @@ Returns tab titles and URLs and which is active, only after the user turns on
 "Let outside agents see my open tabs" in Graft Settings. Never page contents.`,
       run: (args) => contextCommand(host, args),
     },
-    {
-      name: "pack",
-      group: "Use sites",
-      summary: "export or import a site with its flows, skills and boosts",
-      help: `Usage: graft pack export <site> --out <file.zip> [--no-boosts] [--json]
-       graft pack import <file.zip> [--json]
-       graft pack enable <site> [--json]
-
-A pack holds a mapped site's model, OpenAPI, client and recorded flows, plus the site skills and
-boosts written for it. Export strips sessions, cookies and credential-bearing request headers and
-bodies. Import writes the site, then saves skills and boosts DISABLED and prints their code; enable
-them with "graft pack enable" after reviewing it.`,
-      run: (args) => packCommand(host, args),
-    },
   ];
 }
 
@@ -511,20 +495,6 @@ with what it has.`,
     },
     ...outsideAgentCommands(host),
     ...chatToolCommands(host),
-    {
-      name: "video",
-      group: "Graft",
-      summary: "copy the Open Studio Remotion kit for editing a recording",
-      help: `Usage: graft video kit <dir>
-
-Copies the Open Studio Remotion kit into <dir>: a blank src/Scene.tsx that plays the raw
-take full-bleed and is rewritten from scratch for each video, RecordingRaw for unedited
-proof, src/recording.ts timing helpers over events.json from \`graft record\`, and
-scripts/render.mjs (MP4 or --stills PNGs for review). Graft records; Remotion renders.
-See the kit's README.`,
-      run: (args) => videoCommand(args),
-    },
-    filmEntry(host),
   ];
 }
 
@@ -718,7 +688,7 @@ browserkit, rebuilds Graft, updates the native host and waits for the extension 
     fetchCommand(host),
     liveCommand(host),
   ];
-  // A command Graft defines itself (pack) replaces browserkit's; help lists each name once.
+  // A command Graft defines itself replaces browserkit's; help lists each name once.
   const taken = new Set(own.map((command) => command.name));
   const commands = BROWSERKIT_COMMANDS.filter((command) => !taken.has(command.name)).map(
     (command) => overrides.get(command.name) ?? command,

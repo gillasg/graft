@@ -12,7 +12,6 @@ import {
   loadModel,
   readFeed,
   readRecipe,
-  readSitePack,
   runRecipe,
   saveRecipe,
   siteName,
@@ -303,16 +302,6 @@ async function remove(args: Args): Promise<number> {
   return 0;
 }
 
-async function packRecipes(args: Args): Promise<number> {
-  // Reading a pack lists what recipes it carries without installing it.
-  const file = args.positional[1];
-  if (!file) throw new Error("Usage: browserkit recipe pack <file.zip>");
-  const pack = await readSitePack(file);
-  const recipes = pack.files.get("recipes.json");
-  printJson(recipes ? JSON.parse(recipes) : { version: 1, recipes: [] });
-  return 0;
-}
-
 async function recipe(args: Args): Promise<number> {
   const action = args.positional[0] ?? "list";
   if (action === "list") return listCommand(args);
@@ -324,7 +313,6 @@ async function recipe(args: Args): Promise<number> {
   if (action === "import") return importCommand(args);
   if (action === "install") return install(args);
   if (action === "delete" || action === "rm") return remove(args);
-  if (action === "pack") return packRecipes(args);
   throw new Error(
     "Usage: browserkit recipe list [site] | show <site> <name> | run <site> <name> | draft <site> | save <file> | export <site> --out f | import <file> [--site] | install <site> | delete <site> <name>",
   );
@@ -348,7 +336,6 @@ export const recipeCommand: Command = {
 A strategy can be a workflow: {"kind": "workflow", "name": "shop-search"} (found in the site's
 pack first, then the host's workflows) or an inline definition. A workflow step can call a recipe
 with its "recipe" action. One store, one name lookup, both commands.
-       browserkit recipe pack <file.zip>
 
 A recipe is one named way to read (or write) a site, stored in the site's pack. Strategies run
 in order: the captured API with cursor paging, then the page, then a script. Records are mapped,

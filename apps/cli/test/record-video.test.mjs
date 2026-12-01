@@ -1,4 +1,4 @@
-// `graft record start|stop` on a fake ffmpeg, and `graft video kit` copying plain template files.
+// `graft record start|stop` on a fake ffmpeg.
 // No display and no real encoder are needed: the fake writes a few frames and answers signals.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -13,7 +13,6 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
-const repo = fileURLToPath(new URL("../../..", import.meta.url));
 
 function fakeFfmpeg(dir) {
   const file = join(dir, "fake-ffmpeg");
@@ -115,40 +114,6 @@ test("graft record start --tabs records the folder and stop finishes it without 
     const events = JSON.parse(readFileSync(join(folder, "events.json"), "utf8"));
     assert.equal(events.clip.source, "tabs");
     assert.ok(Array.isArray(events.events));
-  } finally {
-    await rm(home, { recursive: true, force: true });
-  }
-});
-
-test("graft video kit copies the Remotion starter kit without adding a dependency to Graft", async () => {
-  const home = await mkdtemp(join(tmpdir(), "graft-kit-"));
-  try {
-    const target = join(home, "my-video");
-    const result = await graft(home, ["video", "kit", target]);
-    assert.equal(result.code, 0, result.stderr);
-    assert.match(result.stdout, /Starter kit copied/);
-    for (const file of [
-      "package.json",
-      "README.md",
-      "EVENTS.md",
-      "src/Root.tsx",
-      "src/Scene.tsx",
-      "src/recording.ts",
-      "src/RecordingRaw.tsx",
-      "scripts/render.mjs",
-      "public/frames/000001.jpg",
-    ])
-      assert.ok(existsSync(join(target, file)), `${file} was copied`);
-    const readme = readFileSync(join(target, "README.md"), "utf8");
-    assert.match(readme, /events\.json/);
-    assert.match(readme, /Scene\.tsx/);
-    assert.match(readme, /--stills/);
-    assert.ok(!existsSync(join(target, "src/DirectorCut.tsx")));
-    const graftPackage = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
-    assert.ok(
-      !graftPackage.dependencies?.remotion && !graftPackage.devDependencies?.remotion,
-      "Graft has no Remotion dependency",
-    );
   } finally {
     await rm(home, { recursive: true, force: true });
   }

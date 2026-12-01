@@ -1,5 +1,5 @@
 // A terminal cast beside a tab recording: the command and what it printed, with times on the
-// clip clock. Asciinema-style text is enough for the video kit to draw a pane. On Linux the command
+// clip clock. Asciinema-style text is enough for an editor to draw a pane. On Linux the command
 // runs under a PTY (util-linux `script`), so tools that check for a terminal behave as they would
 // for a person; the kit strips the escapes.
 import { spawn } from "node:child_process";

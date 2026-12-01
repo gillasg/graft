@@ -18,7 +18,6 @@ import { blockGroup } from "./block-sites.js";
 import { formsCommand } from "./forms.js";
 import { tablesCommand } from "./tables.js";
 import { signinCommand } from "./signin.js";
-import { packCommand } from "./pack.js";
 import { useGroup } from "./site-use.js";
 import { siteToolsCommand } from "./site-tools.js";
 import { capabilitiesCommand } from "./capabilities.js";
@@ -64,7 +63,6 @@ export const COMMANDS: Command[] = [
   tablesCommand,
   signinCommand,
   boostsCommand,
-  packCommand,
   workflowCommand,
   cookiesCommand,
   networkCommand,

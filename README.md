@@ -28,7 +28,7 @@ graft heal shop.example --repair # probe every operation for drift, sign-out or 
 ```sh
 graft run "Find the cheapest iPhone 16 128GB on Amazon.in" --json
 graft run --file tasks.txt --parallel 5
-graft abilities            # list, run, test, version and publish saved abilities
+graft abilities            # list, run, test and version saved abilities
 graft doctor               # check every piece; names the one fix if something is missing
 graft login                # connect a model account
 graft mcp                  # stdio MCP server
