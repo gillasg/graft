@@ -20,6 +20,7 @@ import {
   nextHealth,
   networkRules,
   normalizeBoost,
+  boostFingerprint,
   pageKey,
   parseAuthorAnswer,
   parseBundle,
@@ -510,4 +511,14 @@ test("save-time checks: site rules that can never match and selectors that do no
     selectorWarnings(boost).map((w) => w.code),
     ["BAD_SELECTOR"],
   );
+});
+
+test("a retried save of the same boost matches the stored one, a changed one does not", () => {
+  const input = { name: "Dark", sites: [{ type: "domain", value: "dev.to" }], css: "body{}" };
+  const first = normalizeBoost(input, 1);
+  const retry = normalizeBoost(input, 2);
+  assert.notEqual(first.id, retry.id);
+  assert.equal(boostFingerprint(first), boostFingerprint(retry));
+  const changed = normalizeBoost({ ...input, css: "body{color:red}" }, 3);
+  assert.notEqual(boostFingerprint(first), boostFingerprint(changed));
 });

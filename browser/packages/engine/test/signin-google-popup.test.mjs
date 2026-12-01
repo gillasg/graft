@@ -97,3 +97,40 @@ test("a finished email code or link names its passwordless method", () => {
   assert.equal(passwordlessMethodOf({ filled: false, reason: "NO_CODE" }), undefined);
   assert.equal(siteOfUrl("https://www.makemytrip.com/login"), "makemytrip.com");
 });
+
+test("a Continue click that throws TARGET_LOST is retried instead of ending the sign-in", async () => {
+  let polls = 0;
+  let attempts = 0;
+  const run = deps({
+    googleTab: async () => (polls++ < 9 ? 91 : undefined),
+    scanGoogle: async () => ({ kind: "consent", x: 4, y: 4 }),
+    clickGoogle: async () => {
+      attempts++;
+      if (attempts === 1) throw new Error("TARGET_LOST");
+    },
+    timeoutMs: 5_000,
+  });
+  const result = await googleSignIn(run.deps, undefined);
+  assert.equal(result.signedIn, true);
+  assert.ok(attempts >= 2, "Continue clicked again after the lost click");
+});
+
+test("the same Google account listed twice is one account, picked without asking", async () => {
+  let polls = 0;
+  const picked = [];
+  const run = deps({
+    googleTab: async () => (polls++ < 2 ? 91 : undefined),
+    scanGoogle: async () => ({
+      kind: "chooser",
+      accounts: [
+        { email: "agent@gmail.com", x: 1, y: 1 },
+        { email: "Agent@gmail.com", x: 1, y: 9 },
+      ],
+    }),
+    clickGoogle: async (_tab, point) => picked.push(point.email),
+  });
+  const result = await googleSignIn(run.deps, undefined);
+  assert.notEqual(result.reason, "CHOOSE_ACCOUNT");
+  assert.equal(result.signedIn, true);
+  assert.deepEqual(picked, ["agent@gmail.com"]);
+});

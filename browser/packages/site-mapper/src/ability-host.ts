@@ -5,7 +5,12 @@
 import type { AbilityHost } from "./abilities.js";
 import { sharedBridge, type Bridge } from "./runtime/bridge.js";
 import type { RecipeHost } from "./runtime/recipe.js";
-import { siteActCode, siteControlsCode, siteScriptCode } from "./runtime/site-tab.js";
+import {
+  RELEASE_TABS_CODE,
+  siteActCode,
+  siteControlsCode,
+  siteScriptCode,
+} from "./runtime/site-tab.js";
 import { siteHome, siteName } from "./registry.js";
 
 export interface AbilityHostOptions {
@@ -22,7 +27,12 @@ export interface AbilityHostOptions {
 export function abilityHostFor(site: string, options: AbilityHostOptions = {}): AbilityHost {
   const session = options.session ?? `ability-${siteName(site)}`;
   const home = options.url ?? siteHome(siteName(site));
-  const bridge = once(async () => options.bridge ?? (await sharedBridge()));
+  let opened = false;
+  const bridgeOpened = (): boolean => opened || Boolean(options.bridge);
+  const bridge = once(async () => {
+    opened = true;
+    return options.bridge ?? (await sharedBridge());
+  });
   const recipe = once(async () => {
     const { browserRecipeHost } = await import("./runtime/recipe-host.js");
     return browserRecipeHost(site, {
@@ -60,6 +70,10 @@ export function abilityHostFor(site: string, options: AbilityHostOptions = {}): 
         text?: string;
       }[],
     act: async (step) => run(siteActCode(home, step, options.callerTab)),
+    // Only when a bridge was ever opened: a run that never touched a page has no tab to close.
+    release: async () => {
+      if (bridgeOpened()) await run(RELEASE_TABS_CODE);
+    },
   };
 }
 

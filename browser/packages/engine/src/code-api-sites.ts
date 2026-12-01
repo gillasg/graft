@@ -199,12 +199,17 @@ var __runPageAbility = async (plan) => {
   var fn = await (globalThis.__realmEval || (0, eval))('(' + plan.code + ')');
   var current = globalThis.page;
   var tab = current;
+  var opened = false;
   if (!plan.opensOwnTab) {
     try { if (!tab || !new URL(String(await tab.url())).hostname.endsWith(plan.host)) tab = undefined; } catch (error) { tab = undefined; }
-    if (!tab) tab = await browser.openTab('https://' + plan.host + '/');
+    // A tab opened only for this replay closes when it ends; the caller's own tab stays.
+    if (!tab) { tab = await browser.openTab('https://' + plan.host + '/'); opened = true; }
   }
   try { return await fn(tab, bu, plan.input); }
-  finally { if (current) globalThis.page = current; }
+  finally {
+    if (current) globalThis.page = current;
+    if (opened) { try { await tab.close(); } catch (error) { /* already gone */ } }
+  }
 };
 function __abilityOutcome(name, raw, site) {
   var value = raw && typeof raw === 'object' ? raw : {result: raw};

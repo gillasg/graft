@@ -316,6 +316,8 @@ export interface AbilityHost {
     args?: string[];
     target?: { role?: string; name?: string; css?: string; text?: string };
   }) => Promise<unknown>;
+  /** Closes the tabs this host opened for the run (never the user's); called once it ends. */
+  release?: () => Promise<void>;
 }
 
 const TRASH = "trash";
@@ -647,18 +649,35 @@ export async function runAbility(
     ...(options.host ?? defaultHost(site)),
     noteAdapted: (step) => adapted.push(step),
   };
-  const blocked = await preconditionError(ability, host);
-  if (blocked) throw new Error(blocked);
-  const record: RunRecorder = (ok, notes, differ) => recordAbilityRun(ability, ok, notes, differ);
-  const run =
-    ability.kind === "write"
-      ? await executeWrite(ability, inputs, host, options, record)
-      : await executeRead(ability, inputs, host, options, record);
+  const run = await withReleasedTabs(host, () => executeAbility(ability, inputs, host, options));
   return {
     ...run,
     ...(adapted.length ? { adapted } : {}),
     ...(await runExtras(ability, inputs, run, Date.now() - started)),
   };
+}
+
+async function executeAbility(
+  ability: Ability,
+  inputs: Record<string, unknown>,
+  host: AbilityHost,
+  options: AbilityRunOptions,
+): Promise<AbilityRunResult> {
+  const blocked = await preconditionError(ability, host);
+  if (blocked) throw new Error(blocked);
+  const record: RunRecorder = (ok, notes, differ) => recordAbilityRun(ability, ok, notes, differ);
+  return ability.kind === "write"
+    ? executeWrite(ability, inputs, host, options, record)
+    : executeRead(ability, inputs, host, options, record);
+}
+
+/** Runs `work`, then closes the tabs the host opened for it, whether it answered or threw. */
+export async function withReleasedTabs<T>(host: AbilityHost, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } finally {
+    await host.release?.().catch(() => undefined);
+  }
 }
 
 /** What a finished run adds: the receipt, a repair since the last run, and how to undo a write. */

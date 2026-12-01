@@ -65,7 +65,9 @@ export type ChooserOutcome =
 
 /** Index of the entry naming this account: the full name, or an email's local part. */
 export function matchAccount(entries: ChooserEntry[], wanted: string | undefined): number {
-  if (!wanted) return entries.length === 1 ? 0 : -1;
+  // One account drawn twice (a row and its hidden twin) is still the only one.
+  const labels = new Set(entries.map((entry) => entry.label.trim().toLowerCase()));
+  if (!wanted) return entries.length && labels.size === 1 ? 0 : -1;
   const want = wanted.toLowerCase();
   const local = want.split("@")[0] ?? want;
   const exact = entries.findIndex((entry) => entry.label.toLowerCase().includes(want));
@@ -111,7 +113,10 @@ export async function passAccountChooser(
   const index = matchAccount(chooser.entries, wanted);
   const key = index >= 0 ? String(index) : wanted && chooser.other ? "other" : undefined;
   if (key === undefined)
-    return { kind: "choose", accounts: chooser.entries.map((entry) => entry.label) };
+    return {
+      kind: "choose",
+      accounts: [...new Set(chooser.entries.map((entry) => entry.label))],
+    };
   if (!(await page.run(tabId, CLICK(key)).catch(() => false))) return { kind: "none" };
   const account = index >= 0 ? (chooser.entries[index]?.label ?? "") : (wanted ?? "");
   return { kind: "picked", fields: await waitForForm(tabId, page), account };

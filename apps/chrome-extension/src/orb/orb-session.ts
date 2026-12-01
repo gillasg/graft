@@ -150,22 +150,36 @@ export class OrbSession {
   /** Sends the same prompt again in the same chat. */
   async again(text: string): Promise<void> {
     if (!this.chat || !this.chatId) return this.start(text);
+    // A chat line that died under a stop (or a sleeping worker) is followed again first: a
+    // prompt written to a closed socket was silently swallowed and no turn ever started.
+    if (this.chat.socket.readyState !== WebSocket.OPEN) await this.reconnect();
+    if (!this.chat) throw new Error("Graft is not connected.");
     const captured = await this.page();
     const page = captured ? withTarget(captured, this.target) : undefined;
-    await command(this.chat, {
-      operation: "chat.submit",
-      payload: {
-        chatId: this.chatId,
-        text,
-        typedByUser: true,
-        ...(page ? { browserContexts: [page] } : {}),
+    await command(
+      this.chat,
+      {
+        operation: "chat.submit",
+        payload: {
+          chatId: this.chatId,
+          text,
+          typedByUser: true,
+          ...(page ? { browserContexts: [page] } : {}),
+        },
       },
-    });
+      SEND_WAIT_MS,
+    );
   }
 
   async stop(): Promise<void> {
-    if (this.chat && this.chatId)
-      await command(this.chat, { operation: "chat.stop", payload: { chatId: this.chatId } });
+    if (!this.chatId) return;
+    if (this.chat?.socket.readyState !== WebSocket.OPEN) await this.reconnect();
+    if (this.chat)
+      await command(
+        this.chat,
+        { operation: "chat.stop", payload: { chatId: this.chatId } },
+        STOP_WAIT_MS,
+      );
   }
 
   /** Creates a routine in this chat through the routines system (the chat grant covers its own chat). */
@@ -265,6 +279,7 @@ export function withTarget(
 
 const CAPTURE_WAIT_MS = 4_000;
 const SEND_WAIT_MS = 45_000;
+const STOP_WAIT_MS = 10_000;
 export const MODEL_WAIT_MS = 15_000;
 
 /** The work's answer, or undefined once `ms` passed without one. */

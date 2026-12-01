@@ -47,6 +47,22 @@ const asString = (value: unknown): string | undefined =>
   typeof value === "string" && value ? value : undefined;
 
 /** A boost from untrusted JSON (a file, a share code, a model's answer), with defaults filled in. */
+/** What a boost does, without when it was made or where it sits: two saves with the same
+ * fingerprint are the same boost (a save retried after a timeout must not store a copy). */
+export function boostFingerprint(boost: Boost): string {
+  const {
+    id: _id,
+    created: _created,
+    updated: _updated,
+    order: _order,
+    origin: _origin,
+    chat: _chat,
+    ...rest
+  } = boost;
+  void [_id, _created, _updated, _order, _origin, _chat];
+  return JSON.stringify(rest);
+}
+
 export function normalizeBoost(input: unknown, now = Date.now()): Boost {
   const raw = (input ?? {}) as Record<string, unknown>;
   return { ...identity(raw, now), ...parts(raw) };

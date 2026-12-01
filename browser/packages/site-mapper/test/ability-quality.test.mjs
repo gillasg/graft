@@ -77,3 +77,18 @@ test("hardcoded session tokens are refused", () => {
   const clean = { kind: "script", runtime: "page", code: `const t = document.cookie;` };
   assert.equal(embeddedToken({ ...base, ways: [clean] }), undefined);
 });
+
+test("a number that is 0 in most rows is flagged, a few real zeros are not", () => {
+  const rows = [
+    { title: "a", reading_time_minutes: 0 },
+    { title: "b", reading_time_minutes: 0 },
+    { title: "c", reading_time_minutes: 7 },
+    { title: "d", reading_time_minutes: 0 },
+    { title: "e", reading_time_minutes: 0 },
+  ];
+  const issues = lintOutput(rows, ["title", "reading_time_minutes"]);
+  assert.equal(issues[0]?.check, "zero_field");
+  assert.equal(issues[0]?.field, "reading_time_minutes");
+  const fine = rows.map((row, index) => ({ ...row, reading_time_minutes: index % 2 ? 0 : 4 }));
+  assert.deepEqual(lintOutput(fine, ["title", "reading_time_minutes"]), []);
+});

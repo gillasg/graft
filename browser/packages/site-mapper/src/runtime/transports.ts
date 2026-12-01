@@ -7,7 +7,7 @@ import { sharedBridge, type Bridge } from "./bridge.js";
 import { followRedirects, type HopTarget, type SingleHop } from "./net-guard.js";
 import { pinnedRequest } from "./pinned-request.js";
 import type { RuntimeRequest, RuntimeResponse } from "./request.js";
-import { cookieXsrfHeaders } from "../session-headers.js";
+import { PUBLIC_CLIENT_KEY_HEADER, cookieXsrfHeaders } from "../session-headers.js";
 import { cookieHeader, storeSetCookies, type SessionFile } from "./session.js";
 
 // Two ways to make a call:
@@ -31,6 +31,22 @@ export interface Transport {
   /** True when this transport can run now (the page: a browser is connected). */
   connected?(): Promise<boolean>;
   send(request: RuntimeRequest, context: CallContext): Promise<RuntimeResponse>;
+}
+
+/**
+ * A site's public client key (`x-airbnb-api-key`) reaches a page call only from the headers the
+ * site's own code sent lately, which Graft sees in tabs it watched from their first load. With
+ * none seen, the user's open tab can't supply it and the call was refused ("Invalid API key"):
+ * a fresh background tab is opened instead, and its own startup calls carry the key.
+ */
+export function keyedTabCode(home: string, needs: readonly string[]): string {
+  if (!needs.length) return "const __keyless = false;";
+  const url = JSON.stringify(home);
+  const wanted = JSON.stringify(needs.map((name) => name.toLowerCase()));
+  return `
+const __haveKeys = async () => { try { const __seen = (await __call({ sessionHeaders: { url: ${url} } }))?.headers ?? {}; return ${wanted}.every((name) => __seen[name]); } catch { return false; } };
+const __keyless = !(await __haveKeys());
+const __waitKeys = async () => { for (let __i = 0; __i < 20 && !(await __haveKeys()); __i++) await new Promise((r) => setTimeout(r, 250)); };`;
 }
 
 /** The request the engine's page call sends (native-browser-page-call.ts): data only, no code. */
@@ -104,21 +120,26 @@ export class PageTransport implements Transport {
   }
 
   /** The site's tab for `home` in a cell, then `body` run with it as `__tab`. */
-  private cell(home: string, body: string): string {
+  private cell(home: string, body: string, needs: readonly string[] = []): string {
     const origin = JSON.stringify(new URL(home).origin);
     return `
 const __store = (globalThis.__siteToApiTabs ??= {});
-let __tab = __store[${origin}];
+${keyedTabCode(home, needs)}
+let __tab = __keyless ? undefined : __store[${origin}];
 if (__tab) { try { if ((await __tab.inspect(() => location.origin)) !== ${origin}) __tab = undefined; } catch { __tab = undefined; } }
-if (!__tab) {
+if (!__tab && !__keyless) {
   // The user's own open tab of this origin first (the active one if several): no cold start, no new tab.
   try {
     const __same = (await browser.tabs()).filter((t) => { try { return !t.heldByOther && !t.graftUi && new URL(t.url).origin === ${origin}; } catch { return false; } });
     const __own = __same.find((t) => t.active) || __same[0];
-    if (__own) { await browser.attachTab(__own.target); __tab = __own; }
+    if (__own) { await browser.attachTab(__own.target); __tab = __own; __store[${origin}] = __tab; }
   } catch { __tab = undefined; }
-  if (!__tab) __tab = await browser.openTab(${JSON.stringify(home)});
+}
+if (!__tab) {
+  __tab = await browser.openTab(${JSON.stringify(home)});
+  (globalThis.__abilityOpened ??= []).push(__tab);
   __store[${origin}] = __tab;
+  if (__keyless) await __waitKeys();
 }
 ${body}`;
   }
@@ -132,7 +153,9 @@ ${body}`;
   /** One request sent by the engine from the site's tab; the cell never sees sign-in values. */
   async pageCall(home: string, call: Record<string, unknown>): Promise<unknown> {
     const body = `await __call({ pageCall: { target: __tab.target, ...${JSON.stringify(call)} } })`;
-    return (await this.bridge()).run(this.cell(home, body), {
+    const pageHeaders = (call.request as { pageHeaders?: string[] } | undefined)?.pageHeaders ?? [];
+    const needs = pageHeaders.filter((name) => PUBLIC_CLIENT_KEY_HEADER.test(name));
+    return (await this.bridge()).run(this.cell(home, body, needs), {
       session: this.session,
       timeoutMs: 120_000,
     });

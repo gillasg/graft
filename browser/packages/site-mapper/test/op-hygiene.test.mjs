@@ -59,3 +59,23 @@ test("Microsoft OneCollector telemetry is dropped", () => {
   };
   assert.equal(isTelemetry(exchange, url), true);
 });
+
+test("captcha tokens, registration checks, onboarding and self-reports are not offered", () => {
+  const ops = [
+    { id: "createCaptchaToken", path: "/svc/shreddit/graphql", role: "action" },
+    {
+      id: "continuePost",
+      path: "/svc/shreddit/graphql",
+      role: "action",
+      match: { field: { in: "body", name: "operation", value: "IsUsernameValidForRegistration" } },
+    },
+    { id: "continuePost3", path: "/svc/shreddit/partial/P9NNss/onboarding-flow", role: "action" },
+    { id: "createShredditClientErrors", path: "/svc/shreddit/client-errors", role: "action" },
+    { id: "continue", path: "/svc/shreddit/events", role: "action" },
+    { id: "listFeed", path: "/svc/shreddit/feeds/home", role: "read" },
+  ];
+  assert.deepEqual(
+    offeredOperations(ops).map((op) => op.id),
+    ["listFeed"],
+  );
+});
