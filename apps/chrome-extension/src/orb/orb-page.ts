@@ -39,15 +39,15 @@ import {
 import { OrbSession } from "./orb-session.js";
 import { SEND_HOLD_MS, escapeAction } from "./orb-box-rules.js";
 import { loadDraft, rememberChat, rememberedChat, saveDraft, watchPanel } from "./orb-box-sync.js";
-import { answerWide } from "./orb-answer.js";
 import { playSound } from "./orb-sounds.js";
 import { OrbBox, islandState, type OrbTab, type OrbViewModel } from "./orb-view.js";
+import { BoxMode, boxLayout, measureBox } from "./orb-page-box.js";
 import { describeTab } from "./orb-tab-info.js";
 import { localOfferAction } from "../offer-actions.js";
 import { reportWrongInput } from "../answer-offer.js";
 import { openManage } from "../manage-tab.js";
 import { installBrowserPreview } from "../chat-browser-preview.js";
-import type { OrbLayout, OrbShown } from "./orb-messages.js";
+import type { OrbShown } from "./orb-messages.js";
 import {
   applySummon,
   askSummon,
@@ -59,9 +59,10 @@ import {
   type SiteUx,
 } from "./orb-site-ux.js";
 
-// orb.html: the cursor's ask box. Framed by the content script. Starts the chat (or sends the
-// next message in it), folds back to the cursor, and keeps following the chat's events to drive the
-// cursor's pill. The transcript is never shown here: ☰ opens it in the side panel. Each tab's
+// orb.html: the cursor's one box. Framed by the content script. Starts the chat (or sends the
+// next message in it), folds to the working bar beside the cursor, and keeps following the chat's
+// events to drive it; the bar opens the live transcript in place, and ↗ moves it to the side
+// panel. Each tab's
 // cursor keeps its own chat. A tab that never had one shows the chat last used
 // in the orb, but only until the orb is closed there: opened again, it starts fresh, so a message
 // never lands in work running in another tab. The switcher shows another chat; + starts a new one.
@@ -93,14 +94,15 @@ let update: ((next: ReactNode) => void) | undefined;
 /** The chat shown came from another tab's orb, not this tab's own. */
 let borrowed = false;
 let bootedAt = Number.POSITIVE_INFINITY;
-/** The last message sent from here, for Retry. */
-let lastPrompt = "";
 /** `Type / for Teach, Watch, Fill` shows on the first few summons, then never again. */
 const HINT_KEY = "graft-orb-hint-shown";
 const HINT_SUMMONS = 3;
 
 const session = new OrbSession(tabId, {
-  event: (event) => onEvent(event),
+  event: (event) => {
+    box.transcript.apply(event);
+    onEvent(event);
+  },
   snapshot: (entries, runState) => onSnapshot(entries, runState),
   closed: () => void reconnectSession(),
 });
@@ -111,6 +113,12 @@ const RECEIPT_PILL_MS = 6000;
 const STOP_SETTLE_MS = 3000;
 let receiptUntil = 0;
 let receiptPillShown = false;
+const box = new BoxMode({
+  tabId,
+  model,
+  render: () => render(),
+  toContent: (message) => toContent(message),
+});
 const ux: SiteUx = {
   tabId,
   model,
@@ -210,6 +218,8 @@ async function selectChat(chatId: string | undefined, store = true): Promise<voi
   lastState = "";
   model.chatId = chatId;
   model.tabChoices = null;
+  model.expanded = false;
+  box.transcript.setSnapshot([]);
   if (store) remember(chatId);
   render();
   if (!chatId) {
@@ -250,6 +260,7 @@ async function connectSession(): Promise<void> {
 
 function listen(): void {
   sizeWatch.observe(root);
+  box.listen();
   // A click on the cursor focuses the frame without any message; typing must still land in the field.
   addEventListener("focus", () => {
     if (document.activeElement === document.body || !document.activeElement) focusPrompt();
@@ -332,7 +343,6 @@ async function answerWrong(): Promise<void> {
 // folds to the cursor's pill only when the user dismisses it. A chat this cursor already
 // has gets the message as its next turn; otherwise a new chat starts with this tab as context.
 async function submit(text: string): Promise<void> {
-  lastPrompt = text;
   filmBeat("send", { text });
   model.asked = text;
   model.startedAt = Date.now();
@@ -379,6 +389,7 @@ async function submit(text: string): Promise<void> {
 /** A snapshot replaces the run, so the orb shows what the chat page shows; steps it already
  * played do not move the cursor again. */
 function onSnapshot(entries: readonly PiEntryDto[], runState: string): void {
+  box.transcript.setSnapshot(entries);
   run = initialRun();
   for (const entry of entries) onEvent({ kind: "entry-added", entry }, false);
   onEvent({ kind: "run-state", state: runState as "idle" }, false);
@@ -612,10 +623,6 @@ function promote(text?: string): void {
     });
 }
 
-function retry(): void {
-  if (lastPrompt && !model.busy) void submit(lastPrompt);
-}
-
 function copyAnswer(): void {
   const text = (run?.answer ?? model.line?.text ?? "").trim();
   if (text) void navigator.clipboard.writeText(text).catch(() => undefined);
@@ -676,7 +683,7 @@ function removeContext(id: number): void {
 
 function view(): ReactNode {
   return createElement(OrbBox, {
-    model: { ...model },
+    model: { ...model, rows: box.transcript.rows },
     actions: {
       submit: (text) => void submit(text),
       draft: (text) => saveDraft(tabId, text),
@@ -687,7 +694,11 @@ function view(): ReactNode {
       toSidePanel,
       answerOffer: (offer) => void answerOffer(offer),
       answerWrong: () => void answerWrong(),
-      retry,
+      expand: () => box.expand(),
+      collapse: () => box.collapse(),
+      stop: () => void stopRun(),
+      handoffDone: (answer) => box.handoffDone(answer),
+      handoffSkip: () => box.handoffSkip(),
       promote,
       copyAnswer,
       dismissHint,
@@ -713,7 +724,7 @@ function render(): void {
   if (update) update(view());
   else update = mountGraftUi(root, view());
   // A width change alone may not change the root's height, so say the new layout at once.
-  const layout = (model.learning ? "teach" : "") + islandState(model);
+  const layout = boxLayout(model) + islandState(model);
   if (layout !== lastLayout) {
     lastLayout = layout;
     requestAnimationFrame(reportSize);
@@ -730,34 +741,9 @@ function sendPrefs(): void {
 const sizeWatch = new ResizeObserver(() => reportSize());
 
 function reportSize(): void {
-  const box = root.getBoundingClientRect();
-  const state = islandState(model);
   const island = root.querySelector<HTMLElement>(".island");
   if (island) sizeWatch.observe(island);
-  const layout: OrbLayout = model.learning
-    ? "teach"
-    : state === "working"
-      ? "working"
-      : state === "answer" || state === "error"
-        ? answerWide(model.line?.text ?? "")
-          ? "wide"
-          : "answer"
-        : "compose";
-  // The working line hugs its words: the frame is as wide as the box itself, plus its padding.
-  const pad = box.width - contentWidth(root);
-  const width =
-    layout === "working" && island ? island.getBoundingClientRect().width + pad : box.width;
-  toContent({
-    kind: "graft.orb.panel",
-    width: Math.ceil(width),
-    height: Math.ceil(box.height),
-    layout,
-  });
-}
-
-function contentWidth(element: HTMLElement): number {
-  const style = getComputedStyle(element);
-  return element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  toContent(measureBox(root, model));
 }
 
 function toContent(message: OrbToContent): void {

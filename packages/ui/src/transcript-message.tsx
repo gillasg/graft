@@ -14,12 +14,15 @@ export function TranscriptMessage({
   onBranchEntry,
   actionsDisabled,
   hideThinking = false,
+  duration,
 }: {
   row: Exclude<TranscriptRow, { kind: "tool-group" }>;
   onEditEntry?: (entryId: string) => Promise<void> | void;
   onBranchEntry?: (entryId: string) => Promise<void> | void;
   actionsDisabled: boolean;
   hideThinking?: boolean;
+  /** `33s`: how long the turn took, on its answer's footer only. */
+  duration?: string | undefined;
 }): ReactElement | null {
   const { message, entry, isUser, text, className } = messagePresentation(row);
   if (messageIsEmpty(message, hideThinking)) return null;
@@ -44,6 +47,7 @@ export function TranscriptMessage({
           onBranchEntry={onBranchEntry}
           actionsDisabled={actionsDisabled}
           text={text}
+          duration={duration}
         />
       )}
     </article>

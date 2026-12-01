@@ -8,8 +8,8 @@ test("waiting for connection shows Connecting without claiming work has started"
     createElement(ChatTranscript, { rows: [], starting: true, connecting: true }),
   );
   assert.match(html, /Connecting…/);
-  assert.doesNotMatch(html, /Working for/);
+  assert.doesNotMatch(html, /Working · /);
   const started = renderToStaticMarkup(createElement(ChatTranscript, { rows: [], running: true }));
-  assert.match(started, /Working for/);
+  assert.match(started, /Working · /);
   assert.doesNotMatch(started, /Connecting/);
 });

@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
-// The cursor box's quiet parts: the `/` palette (Developer options), Teach's pill,
-// the working pill, the answer's receipt row and the error card. Bone and ash on obsidian; the
-// only colour Graft ever adds on the page is the ochre `I'm done` of a hand-off.
+// The cursor box's quiet parts: the `/` palette (Developer options), Teach's pill, the dot wave and
+// the answer's footer row. Neutral greys on one dark material; the only colour Graft ever adds on
+// the page is the ochre `I'm done` of a hand-off.
 
 export interface PaletteVerb {
   verb: "teach" | "watch" | "fill";
@@ -61,7 +61,7 @@ export function Palette({
         ))}
       </ul>
       <p className="isl-palette-foot">
-        <kbd>⌘↵</kbd> Open in panel
+        <kbd>⌘↵</kbd> Open in Side Panel
       </p>
     </div>
   );
@@ -109,39 +109,6 @@ export function InkDots({ live = false }: { live?: boolean }): ReactElement {
       <i />
       <i />
     </span>
-  );
-}
-
-/** `Working · 4s — Reading editions on Steam`: one calm line; without a start time, the phrase. */
-export function workingLine(text: string, startedAt?: number, now = Date.now()): string {
-  const phrase = text.replace(/\s+/g, " ").trim();
-  if (startedAt === undefined) return phrase;
-  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
-  return phrase ? `Working · ${seconds}s — ${phrase}` : `Working · ${seconds}s`;
-}
-
-/** Working: a compact capsule, the dot wave and one single-line phrase that never wraps. */
-export function WorkingPill({
-  text,
-  startedAt,
-}: {
-  text: string;
-  startedAt?: number | undefined;
-}): ReactElement {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (startedAt === undefined) return undefined;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [startedAt]);
-  return (
-    <p className="isl-working" role="status">
-      <InkDots live />
-      <span className="isl-working-text">{workingLine(text, startedAt, now)}</span>
-      <span className="isl-keys" aria-hidden="true">
-        <kbd>esc</kbd>
-      </span>
-    </p>
   );
 }
 
@@ -207,47 +174,15 @@ export function SendButton({
   );
 }
 
-/** Hover-only, left-aligned: the finish time and an icon-only Copy. Nothing else. */
+/** Hover-only, left-aligned: how long the run took (`33s`) and an icon-only Copy. Nothing else. */
 export function AnswerFoot({ time, onCopy }: { time: string; onCopy(): void }): ReactElement {
   return (
     <div className="isl-foot">
-      {time ? <time className="isl-foot-time">{time}</time> : null}
+      {time ? <span className="isl-foot-time">{time}</span> : null}
       <IconButton label="Copy" onClick={onCopy} disabled={false}>
         <Icon d="M5.5 5.5V3.5h7v7h-2M3.5 5.5h7v7h-7z" />
       </IconButton>
     </div>
-  );
-}
-
-/** Error: a neutral card, the whole cause (wrapping, never cut), Retry and Open in panel. */
-export function ErrorCard({
-  title,
-  text,
-  onRetry,
-  onPanel,
-}: {
-  title: string;
-  text: string;
-  onRetry?: (() => void) | undefined;
-  onPanel?: (() => void) | undefined;
-}): ReactElement {
-  return (
-    <section className="isl-error" role="alert">
-      <p className="isl-error-title">{title}</p>
-      {text && text !== title ? <p className="isl-error-text">{text}</p> : null}
-      <div className="isl-error-actions">
-        {onRetry ? (
-          <button type="button" className="isl-error-retry" onClick={onRetry}>
-            Retry
-          </button>
-        ) : null}
-        {onPanel ? (
-          <button type="button" className="isl-quiet" onClick={onPanel}>
-            Open in panel
-          </button>
-        ) : null}
-      </div>
-    </section>
   );
 }
 
@@ -317,7 +252,7 @@ function Icon({ d }: { d: string }): ReactElement {
         d={d}
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.3"
+        strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
       />

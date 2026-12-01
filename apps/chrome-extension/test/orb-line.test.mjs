@@ -19,6 +19,10 @@ async function view() {
       "export function xrayParts() { return []; }",
       'export const piSlashCommandsKey = "graftPiSlashCommands";',
       "export function useAgentFlag() { return [false, () => {}]; }",
+      "export function formatSeconds(s) { return s + 's'; }",
+      "export function ChatTranscript(props) {",
+      '  return createElement("section", { className: "transcript", "data-rows": props.rows.length, "data-running": String(props.running) });',
+      "}",
       "export function AnswerLines(props) {",
       "  if (!props.footer) return null;",
       '  const text = props.footer.lines.map((line) => line.text || line.label).join(" ");',
@@ -68,7 +72,11 @@ const actions = {
   answerOffer() {},
   answerWrong() {},
   toggleLearning() {},
-  retry() {},
+  expand() {},
+  collapse() {},
+  stop() {},
+  handoffDone() {},
+  handoffSkip() {},
   promote() {},
   copyAnswer() {},
   dismissHint() {},
@@ -77,7 +85,7 @@ const actions = {
   addContext() {},
 };
 
-test("a running step is one breathing pill above the field, with no panel link", async () => {
+test("a running step is the one-line working bar: dots, the step, Stop and one ↗", async () => {
   const orb = await view();
   const html = renderToStaticMarkup(
     createElement(orb.OrbBox, {
@@ -90,15 +98,84 @@ test("a running step is one breathing pill above the field, with no panel link",
     }),
   );
   assert.match(html, /data-state="working"/);
-  assert.match(html, /class="isl-working"/);
+  assert.match(html, /class="isl-bar"[^>]*role="button"/, "the bar opens the transcript");
   assert.match(html, /ink-dots" data-live="true"/);
-  assert.match(html, /Reading your orders/);
-  assert.match(html, /Working · 4s — Reading your orders/, "one calm timed line");
-  assert.doesNotMatch(html, /isl-line-more/);
-  assert.match(html, /<textarea/);
+  assert.match(html, /Reading your orders · 23 found/);
+  assert.match(html, /aria-label="Stop"/);
+  assert.equal(html.match(/aria-label="Open in Side Panel"/g)?.length, 1);
+  assert.doesNotMatch(html, /<textarea|isl-line-more|Continue in panel|☰/);
 });
 
-test("an error is a neutral card with its whole cause, Retry and Open in panel", async () => {
+test("the folded bar shows the engine's live caption, and a failed step is just the latest line", async () => {
+  const orb = await view();
+  const html = renderToStaticMarkup(
+    createElement(orb.OrbBox, {
+      model: {
+        ...model,
+        folded: true,
+        caption: "Click failed: retrying with the search box",
+        line: { text: "Reading", more: false },
+      },
+      actions,
+    }),
+  );
+  assert.match(html, /data-state="working"/);
+  assert.match(html, /Click failed: retrying with the search box/);
+  assert.doesNotMatch(html, /isl-error|Retry/);
+});
+
+test("clicking the bar opens the live transcript in the same box, with the composer under it", async () => {
+  const orb = await view();
+  const rows = [
+    { kind: "entry", key: "e1" },
+    { kind: "tool-group", key: "g1" },
+  ];
+  const html = renderToStaticMarkup(
+    createElement(orb.OrbBox, {
+      model: { ...model, expanded: true, rows, line: { text: "Reading", more: false } },
+      actions,
+    }),
+  );
+  assert.match(html, /data-state="transcript"/);
+  assert.match(html, /class="transcript" data-rows="2" data-running="true"/);
+  assert.match(html, /aria-label="Collapse"/);
+  assert.equal(html.match(/aria-label="Open in Side Panel"/g)?.length, 1);
+  assert.match(html, /aria-label="Add a tab"/);
+  assert.match(html, /<textarea/);
+  assert.match(html, /aria-label="Send"/);
+  assert.ok(html.indexOf("transcript") < html.indexOf("<textarea"), "composer below the turns");
+});
+
+test("a hand-off stays a compact bar: the ask, an optional field, I'm done and Skip", async () => {
+  const orb = await view();
+  const plain = renderToStaticMarkup(
+    createElement(orb.OrbBox, {
+      model: { ...model, handoff: { message: "Please solve the hCaptcha" } },
+      actions,
+    }),
+  );
+  assert.match(plain, /data-state="handoff"/);
+  assert.match(plain, /Waiting on you/);
+  assert.match(plain, /Please solve the hCaptcha/);
+  assert.match(plain, />I&#x27;m done</);
+  assert.match(plain, />Skip</);
+  assert.doesNotMatch(plain, /<input|class="transcript"|<textarea/);
+  const typed = renderToStaticMarkup(
+    createElement(orb.OrbBox, {
+      model: {
+        ...model,
+        expanded: true,
+        handoff: { message: "Enter the code we texted you", confirm: "Verify" },
+      },
+      actions,
+    }),
+  );
+  assert.match(typed, /data-state="handoff"/, "never auto-expands to the transcript");
+  assert.match(typed, /<input[^>]*aria-label="Type the answer"/);
+  assert.match(typed, />Verify</);
+});
+
+test("a turn that ends in an error says so in place, with the composer right below", async () => {
   const orb = await view();
   const cause = "Steam asked for a sign-in before it would show the editions list.";
   const html = renderToStaticMarkup(
@@ -107,12 +184,24 @@ test("an error is a neutral card with its whole cause, Retry and Open in panel",
       actions,
     }),
   );
-  assert.match(html, /data-state="error"/);
-  assert.match(html, /isl-error/);
+  assert.match(html, /data-state="answer"/);
+  assert.match(html, /class="isl-error-line"/);
   assert.match(html, new RegExp(cause));
-  assert.match(html, />Retry</);
-  assert.match(html, />Open in panel</);
-  assert.doesNotMatch(html, /data-clamp/);
+  assert.doesNotMatch(html, />Retry<|>Open in panel<|isl-error-actions/);
+  assert.ok(html.indexOf("isl-error-line") < html.indexOf("<textarea"));
+});
+
+test("compose keeps + and Send, a single ↗, and a readable placeholder", async () => {
+  const orb = await view();
+  const html = renderToStaticMarkup(
+    createElement(orb.OrbBox, { model: { ...model, chatId: undefined }, actions }),
+  );
+  assert.match(html, /data-state="compose"/);
+  assert.match(html, /aria-label="Add a tab"/);
+  assert.match(html, /aria-label="Send"/);
+  assert.equal(html.match(/aria-label="Open in Side Panel"/g)?.length, 1);
+  assert.match(html, /placeholder="Ask…"/);
+  assert.doesNotMatch(html, /☰|⌘↵/);
 });
 
 const footer = {
@@ -129,7 +218,7 @@ const footer = {
   ],
 };
 
-test("a finished answer shows the echo, the prose and a hover-only time + Copy foot", async () => {
+test("a finished answer shows the echo, the prose and a hover-only duration + Copy foot", async () => {
   const orb = await view();
   const done = renderToStaticMarkup(
     createElement(orb.OrbBox, {
@@ -137,7 +226,7 @@ test("a finished answer shows the echo, the prose and a hover-only time + Copy f
         ...model,
         asked: "How many orders?",
         startedAt: new Date(2026, 10, 25, 13, 47, 0).getTime(),
-        durationMs: 400,
+        durationMs: 33_200,
         line: { text: "Twenty three orders.", more: true },
         footer,
       },
@@ -147,9 +236,9 @@ test("a finished answer shows the echo, the prose and a hover-only time + Copy f
   assert.match(done, /data-state="answer"/);
   assert.match(done, /isl-answer/);
   assert.match(done, /class="isl-echo-text">How many orders\?</);
-  assert.match(done, /class="isl-foot-time">13:47</);
+  assert.match(done, /class="isl-foot-time">33s</);
   assert.match(done, /aria-label="Copy"/);
-  assert.doesNotMatch(done, /via skill|no model|0\.4s|Retry|Wrong answer|Learned/);
+  assert.doesNotMatch(done, /13:47|via skill|no model|0\.4s|Retry|Wrong answer|Learned|⚡/);
   const running = renderToStaticMarkup(
     createElement(orb.OrbBox, {
       model: { ...model, line: { text: "Reading your orders · 23 found", more: false }, footer },

@@ -673,7 +673,7 @@ summary:focus-visible {
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 1.2;
+  stroke-width: 1.5;
 }
 .message-copy-state {
   position: absolute;
@@ -685,9 +685,11 @@ summary:focus-visible {
   color: var(--graft-text);
   white-space: nowrap;
 }
-.message-time {
+.message-time,
+.message-duration {
   padding: 0 var(--graft-s-2);
   color: var(--graft-faint);
+  font-size: var(--graft-fs-md);
   font-variant-numeric: tabular-nums;
 }
 .message-action-link {
@@ -1026,14 +1028,10 @@ summary:focus-visible {
 }
 .thinking-detail {
   margin-top: var(--graft-s-3);
-  font-size: var(--graft-fs-lg);
-  line-height: 24px;
+  font-size: var(--graft-fs-md);
+  line-height: 20px;
   font-weight: 500;
   color: var(--graft-c-949494);
-}
-.thinking-detail summary {
-  width: fit-content;
-  cursor: pointer;
 }
 .thinking-detail p {
   margin: var(--graft-s-2) 0 0;
@@ -1053,7 +1051,7 @@ summary:focus-visible {
   max-width: 100%;
   padding: 2px 0;
   color: var(--graft-muted);
-  font-size: var(--graft-fs-lg);
+  font-size: var(--graft-fs-md);
   font-weight: 540;
   cursor: pointer;
   list-style: none;
@@ -1085,11 +1083,11 @@ summary:focus-visible {
 .activity-bundle > summary {
   display: flex;
   min-width: 0;
-  min-height: 30px;
+  min-height: 28px;
   align-items: center;
   gap: var(--graft-s-3);
   color: var(--graft-swatch-b7b7b7);
-  font-size: var(--graft-fs-lg);
+  font-size: var(--graft-fs-md);
   font-weight: 500;
   cursor: pointer;
   list-style: none;
@@ -1144,7 +1142,7 @@ summary:focus-visible {
   align-items: center;
   gap: var(--graft-s-2);
   color: var(--graft-swatch-a5a5a5);
-  font-size: var(--graft-fs-lg);
+  font-size: var(--graft-fs-md);
   cursor: pointer;
   list-style: none;
 }
@@ -2545,9 +2543,8 @@ body[data-host="panel"] .composer-meta .pi-picker-effort .pi-picker-menu {
 }
 .activity-group {
   width: min(100%, 940px);
-  margin: 0 0 var(--graft-s-5);
+  margin: 0 0 var(--graft-s-2);
   color: var(--graft-swatch-a0a0a0);
-  margin-bottom: 8px;
 }
 .activity-bundle > summary,
 .activity-step > summary {
@@ -2822,21 +2819,6 @@ body[data-host="panel"] .composer-meta .pi-picker-effort .pi-picker-menu {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.thinking-detail summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  list-style: none;
-  color: var(--graft-faint);
-}
-.thinking-detail summary::-webkit-details-marker {
-  display: none;
-}
-.thinking-detail summary:hover,
-.thinking-detail summary:focus-visible,
-.thinking-detail[open] summary {
-  color: var(--graft-muted);
-}
 
 .sidebar-chat-row {
   flex: none;
@@ -2900,9 +2882,6 @@ body[data-host="panel"] .composer-meta .pi-picker-effort .pi-picker-menu {
   display: flex;
   align-items: center;
 }
-.turn-work .activity-group {
-  margin: 0;
-}
 
 .pi-session-columns .pi-tree-entry,
 .pi-session-columns .pi-command-row {
@@ -2917,11 +2896,6 @@ body[data-host="panel"] .composer-meta .pi-picker-effort .pi-picker-menu {
 
 /* Pi tools is an opaque dismissible popover above transcript edge fades. */
 
-.thinking-detail summary {
-  min-height: 40px;
-  font-size: inherit;
-  line-height: inherit;
-}
 .thinking-detail .message-markdown {
   color: inherit;
   font-size: inherit;
@@ -3011,9 +2985,9 @@ body:not([data-embedded="true"]) .transcript {
 .activity-step > summary,
 .transcript-turn > summary,
 .thinking-detail {
-  font-size: var(--graft-fs-base);
+  font-size: var(--graft-fs-md);
   font-weight: 400;
-  line-height: 22px;
+  line-height: 20px;
 }
 .turn-work {
   padding-top: 4px;
@@ -4008,7 +3982,7 @@ body:has(.composer-context-slot .browser-context-chip) .graft-browser-previews {
 }
 .turn-work .activity-bundle > summary,
 .turn-work .activity-step > summary {
-  min-height: 32px;
+  min-height: 28px;
 }
 .thinking-detail {
   cursor: pointer;
@@ -4016,7 +3990,7 @@ body:has(.composer-context-slot .browser-context-chip) .graft-browser-previews {
 }
 .thinking-detail .thinking-label {
   display: flex;
-  min-height: 32px;
+  min-height: 28px;
   align-items: center;
 }
 .thinking-detail:hover,
@@ -4247,8 +4221,18 @@ body[data-host="orb"] .composer-meta {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.transcript-turn[data-running="true"] .activity-step[data-state="running"] > summary {
+/* The live step says it is running by breathing, never with a word badge. */
+.transcript-turn[data-running="true"] .activity-step[data-state="running"] > summary,
+.activity-card[data-running="true"] .activity-step[data-state="running"] > summary {
   animation: step-breathe var(--breathe);
+}
+.activity-duration {
+  font-variant-numeric: tabular-nums;
+}
+.transcript-turn > summary,
+.activity-bundle-label,
+.activity-step-name {
+  letter-spacing: -0.015em;
 }
 @keyframes step-breathe {
   from {

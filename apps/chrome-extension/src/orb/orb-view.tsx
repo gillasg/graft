@@ -1,36 +1,48 @@
 import { useEffect, useState, type KeyboardEvent, type ReactElement } from "react";
 import {
+  formatSeconds,
   piSlashCommandsKey,
   useAgentFlag,
   type AnswerFooter,
   type AnswerOffer,
   type BoxLine,
   type SiteCounts,
+  type TranscriptRow,
 } from "@graft/ui";
 import { AnswerInPlace, answerFits } from "./orb-answer.js";
 import {
-  ErrorCard,
   Palette,
   AnswerFoot,
   RunTabPills,
   SendButton,
   TargetChip,
   TeachPill,
-  WorkingPill,
   paletteMatches,
   verbPrefill,
   type OrbTargetChip,
   type PaletteVerb,
   type RunTab,
 } from "./orb-view-parts.js";
+import {
+  Glyph,
+  GLYPHS,
+  HandoffBar,
+  PopOut,
+  TranscriptPane,
+  WorkingBar,
+  type HandoffAsk,
+} from "./orb-bars.js";
+import { wantsTypedAnswer } from "./orb-handoff-island.js";
 
 export type { OrbTargetChip } from "./orb-view-parts.js";
 
-// The cursor's ask box: always a compose field. The first message starts a chat with this tab as
-// context, later ones continue it; the transcript itself lives in the side panel (☰). One input
-// row, no whispers or starter chips; `/` verbs only with Developer options on. Working is one breathing pill,
-// an answer dries into clean text and one receipt line. Nothing promotes to the panel by itself:
-// only ⌘↵, Open in panel or the toolbar does.
+// The cursor's one box. It morphs between four faces and never swaps to a second surface:
+// compose (+, the field, ↗ and Send), the one-line working bar (the dot wave, the latest step,
+// Stop and ↗), the live transcript opened in place from that bar (the side panel's own turns,
+// with the composer under it), and the compact "Waiting on you" hand-off. A finished answer
+// dries in place with one quiet footer: how long it took, and Copy. A failed step is a normal
+// transcript row while the agent recovers; a turn that ends in an error says so in the same
+// place, with the composer right below. Nothing promotes to the panel by itself: only ↗ or ⌘↵.
 
 export interface OrbViewModel {
   host: string;
@@ -52,9 +64,9 @@ export interface OrbViewModel {
   xray?: SiteCounts;
   /** The first few summons with no page signal show `Type / for Teach, Watch, Fill`. */
   hint?: boolean;
-  /** When the current run started here, for the working pill's `· 4s`. */
+  /** When the current run started here, for the working bar's `4s`. */
   startedAt?: number;
-  /** How long the finished run took; with `startedAt`, the answer's hover-only `13:47`. */
+  /** How long the finished run took: the answer's hover-only `33s`. */
   durationMs?: number;
   /** The message this run answers, echoed muted above the answer. */
   asked?: string;
@@ -75,6 +87,16 @@ export interface OrbViewModel {
   footer?: AnswerFooter;
   /** Tabs the finished run left open in the background, one click away. */
   runTabs?: RunTab[];
+  /** Closed while a run shows: the box is the one-line working bar beside the cursor. */
+  folded?: boolean;
+  /** The working bar was clicked: the same box shows the live transcript in place. */
+  expanded?: boolean;
+  /** The engine's hand-off ask, handed to this box instead of a card on the page. */
+  handoff?: { message: string; confirm?: string } | undefined;
+  /** The engine's latest step caption while the agent drives the page. */
+  caption?: string;
+  /** The chat, as the side panel renders it. */
+  rows?: readonly TranscriptRow[];
 }
 
 export interface OrbTab {
@@ -97,8 +119,13 @@ export interface OrbViewActions {
   toSidePanel(): void;
   answerOffer(offer: AnswerOffer): void;
   answerWrong(): void;
-  /** Send the last message again (the receipt's Retry, the error card's Retry). */
-  retry(): void;
+  /** The working bar opens the live transcript in place; collapse folds it back. */
+  expand(): void;
+  collapse(): void;
+  stop(): void;
+  /** The hand-off: I'm done (with the typed answer, if any), or Skip. */
+  handoffDone(answer: string): void;
+  handoffSkip(): void;
   /** ⌘↵: open the side panel on this chat, sending the draft there first when there is one. */
   promote(text?: string): void;
   copyAnswer(): void;
@@ -130,19 +157,108 @@ export function OrbBox({
         <TeachPill found={model.learnFound ?? 0} onDone={actions.toggleLearning} />
       </div>
     );
+  const state = islandState(model);
   return (
-    <div className="island" data-state={islandState(model)}>
-      <Compose model={model} actions={actions} />
+    <div className="island" data-state={state}>
+      <IslandFace state={state} model={model} actions={actions} />
     </div>
   );
 }
 
-/** compose · working · answer · error: what the box is showing, for its width and its hairline. */
-export function islandState(model: OrbViewModel): "compose" | "working" | "answer" | "error" {
+export type IslandState = "compose" | "working" | "answer" | "handoff" | "transcript";
+
+/** What the one box is showing, for its size and its face. */
+export function islandState(model: OrbViewModel): IslandState {
+  if (model.handoff || model.ask) return "handoff";
+  if (model.expanded) return "transcript";
+  if (model.folded) return "working";
   const line = model.line;
-  if (!line || line.text === model.ask) return "compose";
-  if (line.title) return "error";
+  if (!line) return "compose";
   return line.more ? "answer" : "working";
+}
+
+function IslandFace({
+  state,
+  model,
+  actions,
+}: {
+  state: IslandState;
+  model: OrbViewModel;
+  actions: OrbViewActions;
+}): ReactElement {
+  if (state === "handoff") return <Handoff model={model} actions={actions} />;
+  if (state === "working")
+    return (
+      <WorkingBar
+        text={barLine(model)}
+        live={running(model)}
+        startedAt={model.startedAt}
+        onExpand={actions.expand}
+        onStop={actions.stop}
+        onPopOut={actions.toSidePanel}
+      />
+    );
+  if (state === "transcript")
+    return (
+      <TranscriptPane
+        rows={model.rows ?? []}
+        running={running(model)}
+        onCollapse={actions.collapse}
+        onPopOut={actions.toSidePanel}
+      >
+        <Compose model={model} actions={actions} />
+      </TranscriptPane>
+    );
+  return (
+    <>
+      {state === "answer" ? <Answer model={model} actions={actions} /> : null}
+      <Compose model={model} actions={actions} />
+    </>
+  );
+}
+
+/** A run still going: a step line, not a finished answer. */
+function running(model: OrbViewModel): boolean {
+  return Boolean(model.line && !model.line.more) || Boolean(model.caption);
+}
+
+/** The working bar's line: the engine's live caption, else the run's latest step or answer. */
+export function barLine(model: OrbViewModel): string {
+  if (model.caption && running(model)) return model.caption;
+  const line = model.line;
+  if (!line) return model.caption || "Working";
+  return line.title ?? line.text.split(/\r?\n/)[0] ?? "";
+}
+
+/** The compact ask: the engine's hand-off, or the chat's own question typed back as a reply. */
+export function handoffAsk(model: OrbViewModel): HandoffAsk {
+  if (model.handoff)
+    return {
+      text: model.handoff.message,
+      field: wantsTypedAnswer(model.handoff.message),
+      confirm: model.handoff.confirm ?? "I'm done",
+      placeholder: "Type the answer…",
+    };
+  return { text: model.ask, field: true, confirm: "Send", placeholder: "Type the answer…" };
+}
+
+function Handoff({
+  model,
+  actions,
+}: {
+  model: OrbViewModel;
+  actions: OrbViewActions;
+}): ReactElement {
+  const ask = handoffAsk(model);
+  if (model.handoff)
+    return <HandoffBar ask={ask} onDone={actions.handoffDone} onSkip={actions.handoffSkip} />;
+  return (
+    <HandoffBar
+      ask={ask}
+      onDone={(answer) => (answer ? actions.submit(answer) : undefined)}
+      onSkip={actions.stop}
+    />
+  );
 }
 
 interface PromptKeys {
@@ -242,8 +358,6 @@ function Compose({
   }, []);
   return (
     <>
-      {model.ask && <p className="isl-ask">{model.ask}</p>}
-      <RunningLine model={model} actions={actions} />
       <ContextLead model={model} actions={actions} />
       <div className="isl-input" data-warn={String(Boolean(model.notice))}>
         <AddTab model={model} actions={actions} />
@@ -318,7 +432,7 @@ function AddTab({
       aria-expanded={model.tabChoices !== null}
       onClick={actions.pickTabs}
     >
-      +
+      <Glyph d={GLYPHS.add} />
     </button>
   );
 }
@@ -328,72 +442,56 @@ function Trail({ model, actions }: { model: OrbViewModel; actions: OrbViewAction
   return (
     <>
       {model.notice ? <span className="isl-notice">{model.notice}</span> : null}
-      {islandState(model) === "answer" ? null : (
-        <Button label="Open in Side Panel" onClick={() => actions.promote()} icon="panel" />
-      )}
+      {islandState(model) === "compose" ? <PopOut onClick={() => actions.promote()} /> : null}
       {model.tabChoices && <TabChoices model={model} actions={actions} />}
     </>
   );
 }
 
 function promptPlaceholder(model: OrbViewModel): string {
-  if (model.ask) return "Type the answer here…";
   if (model.chatId) return "Reply…";
   // Graft's own pages are never page context. Never an inventory count here.
   const host = model.context[0]?.host || model.host;
   return model.context.length && host ? `Ask about ${host}` : "Ask…";
 }
 
-function RunningLine({
+/** A finished answer, in place: the question echoed, the answer (or the turn's error line), the
+ * tabs it left open, and one hover-only footer (`33s` and Copy). */
+function Answer({
   model,
   actions,
 }: {
   model: OrbViewModel;
   actions: OrbViewActions;
 }): ReactElement | null {
-  const state = islandState(model);
   const line = model.line;
-  if (!line || state === "compose") return null;
-  if (state === "working") return <WorkingPill text={line.text} startedAt={model.startedAt} />;
-  if (state === "error")
-    return (
-      <ErrorCard
-        title={line.title ?? "Couldn't finish"}
-        text={line.text}
-        onRetry={model.busy ? undefined : actions.retry}
-        onPanel={model.chatId ? actions.toSidePanel : undefined}
-      />
-    );
-  // A finished answer short enough to read here shows whole; a long one stays clamped and
-  // waits for ⌘↵. It never moves to the panel on its own.
+  if (!line) return null;
+  // A short answer shows whole here; a long one stays clamped, and ↗ opens the rest.
   const inPlace = answerFits(line.text);
   return (
     <>
       <div className="isl-echo">
         <span className="isl-echo-text">{model.asked ?? ""}</span>
-        <Button label="Open in Side Panel" onClick={actions.toSidePanel} icon="panel" />
+        <PopOut onClick={actions.toSidePanel} />
       </div>
-      {inPlace ? (
-        <AnswerInPlace text={line.text} />
+      {line.title ? (
+        <p className="isl-error-line" role="alert">
+          <span className="isl-error-title">{line.title}</span>
+          {line.text && line.text !== line.title ? <span> · {line.text}</span> : null}
+        </p>
       ) : (
-        <div className="isl-line">
-          <AnswerInPlace text={line.text} clamp />
-          <button type="button" className="isl-line-more" onClick={actions.toSidePanel}>
-            <kbd>⌘↵</kbd> Continue in panel
-          </button>
-        </div>
+        <AnswerInPlace text={line.text} {...(inPlace ? {} : { clamp: true })} />
       )}
       <RunTabPills tabs={model.runTabs ?? []} onJump={actions.jumpToTab} />
-      <AnswerFoot time={finishedAt(model)} onCopy={actions.copyAnswer} />
+      {line.title ? null : <AnswerFoot time={tookFor(model)} onCopy={actions.copyAnswer} />}
     </>
   );
 }
 
-/** `13:47`: when the run finished, local time. Never how long it took. */
-export function finishedAt(model: Pick<OrbViewModel, "startedAt" | "durationMs">): string {
-  if (model.startedAt === undefined || model.durationMs === undefined) return "";
-  const at = new Date(model.startedAt + model.durationMs);
-  return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+/** `33s`: how long the run took. The same footer the side panel shows; never a clock time. */
+export function tookFor(model: Pick<OrbViewModel, "durationMs">): string {
+  if (model.durationMs === undefined) return "";
+  return formatSeconds(Math.max(0, Math.round(model.durationMs / 1000)));
 }
 
 function ContextChip({ tab, actions }: { tab: OrbTab; actions: OrbViewActions }): ReactElement {
@@ -443,36 +541,5 @@ function TabChoices({
       ))}
       {!tabs.length && <li className="isl-tabs-empty">No other tabs open.</li>}
     </ul>
-  );
-}
-
-// 16px line icons in one stroke weight, so the bar reads as one set.
-const ICONS = {
-  // ☰: the same three lines as the working pill's transcript button.
-  panel: "M3 4.5h10M3 8h10M3 11.5h10",
-} as const;
-
-function Button({
-  label,
-  onClick,
-  icon,
-}: {
-  label: string;
-  onClick(): void;
-  icon: keyof typeof ICONS;
-}): ReactElement {
-  return (
-    <button type="button" className="icon" title={label} aria-label={label} onClick={onClick}>
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-        <path
-          d={ICONS[icon]}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </button>
   );
 }

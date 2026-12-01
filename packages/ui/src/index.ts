@@ -30,6 +30,8 @@ export {
 export type { ManagementActionName, ManagementSection } from "./management-types.js";
 export { SidePanel, type SidePanelProps } from "./side-panel.js";
 export { TranscriptModel, type TranscriptRow } from "./transcript-model.js";
+export { ChatTranscript } from "./chat-transcript.js";
+export { formatSeconds } from "./turn-receipt.js";
 export { projectEditDiff } from "./tool-edit-diff.js";
 export { PromptField } from "./prompt-field.js";
 export { PiSessionPanel, type PiSessionPanelProps } from "./pi-session-panel.js";

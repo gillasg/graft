@@ -1,7 +1,6 @@
-/* AMOLED Dynamic Ink: obsidian island, 2x2 dots, quiet controls. No background pattern. */
-.island[data-state="answer"],
-.island[data-state="error"] {
-  padding: 12px 14px 8px 16px;
+/* The one box's faces: 2x2 dots, quiet 1.5px-stroke controls, one neutral material. */
+.island[data-state="answer"] {
+  padding: 12px 12px 8px 16px;
   border-radius: 18px;
 }
 .ink-dots {
@@ -83,16 +82,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--graft-fs-sm);
+  letter-spacing: -0.015em;
 }
 .isl-foot {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 22px;
+  min-height: 24px;
   opacity: 0;
   color: var(--faint);
-  font-size: 10.5px;
+  font-size: var(--graft-fs-sm);
   font-variant-numeric: tabular-nums;
   transition: opacity var(--graft-island-spring);
 }
@@ -109,19 +109,172 @@
     animation: none;
   }
 }
-/* The working line hugs its words: "Working · 3s — Thinking" with no dead space before esc. The
-   frame follows the box's own width (orb-page reportSize), up to the compose width. */
+/* The working bar hugs its words: the dot wave, the latest step, Stop and ↗ on one line. The
+   frame follows the box's own width (orb-page-box measureBox), up to the compose width. */
 .island[data-state="working"] {
   width: max-content;
   min-width: 0;
   max-width: 400px;
-  padding: 4px 12px 4px 12px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 18px;
 }
-.island[data-state="working"] .isl-input,
-.island[data-state="working"] .isl-context {
+.isl-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  cursor: pointer;
+  color: var(--graft-island-text);
+  font-size: var(--graft-fs-md);
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  outline: none;
+}
+.isl-bar .ink-dots {
+  margin: 0 4px 0 0;
+}
+.isl-bar-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.isl-bar-time {
+  flex: none;
+  color: var(--faint);
+  font-size: var(--graft-fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.isl-bar:focus-visible {
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--graft-island-focus);
+}
+.isl-bar[data-live="false"] .isl-bar-text {
+  color: var(--muted);
+}
+button.icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Waiting on you: a compact card, never the whole transcript. */
+.island[data-state="handoff"] {
+  padding: 12px 12px 12px 16px;
+}
+.isl-handoff {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.isl-handoff p {
+  margin: 0;
+}
+.isl-handoff-label {
+  display: flex;
+  align-items: center;
+  color: var(--graft-island-needs-ink);
+  font-size: var(--graft-fs-sm);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+.isl-handoff-text {
+  color: var(--graft-island-ink);
+  font-size: var(--graft-fs-md);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.isl-handoff-field {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--graft-r-8);
+  background: var(--graft-island-wash-5);
+  box-shadow: inset 0 0 0 1px var(--graft-island-line-strong);
+  color: var(--graft-island-ink);
+  font: inherit;
+  font-size: var(--graft-fs-md);
+  outline: none;
+}
+.isl-handoff-field::placeholder {
+  color: var(--faint);
+}
+.isl-handoff-field:focus {
+  box-shadow: inset 0 0 0 1px var(--graft-island-needs-line);
+}
+.isl-handoff-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.isl-handoff-done {
+  color: var(--graft-island-needs-ink);
+  background: var(--graft-island-needs-hot);
+  box-shadow: inset 0 0 0 1px var(--graft-island-needs-line);
+  font-weight: 500;
+}
+
+/* The live transcript, opened in place: the side panel's own turns in a scrolling body, the
+   composer under it. Same material, same box. */
+.island[data-state="transcript"] {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  --canvas: transparent;
+  --text: var(--graft-island-text);
+  --muted: var(--graft-island-muted);
+  --faint: var(--graft-island-faint);
+  --line: var(--graft-island-line);
+}
+.isl-transcript {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.isl-transcript-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 4px 16px;
+}
+.isl-transcript-title {
+  flex: 1;
+  color: var(--muted);
+  font-size: var(--graft-fs-sm);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+.isl-transcript-body {
+  /* A fixed cap: the frame sizes itself to the box, so a viewport-relative cap would collapse. */
+  max-height: 360px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.isl-transcript-body .transcript-wrap,
+.isl-transcript-body .transcript {
+  position: static;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  padding: 4px 16px 8px;
+  background: transparent;
+}
+.isl-transcript-body .message-row {
+  margin-bottom: 12px;
+}
+.isl-transcript-body .message-markdown,
+.isl-transcript-body .message-text {
+  font-size: var(--graft-fs-md);
+  line-height: 1.55;
+}
+.isl-transcript-body .transcript-rail {
   display: none;
 }
-.island[data-state="working"] .isl-working {
+.isl-transcript > .isl-context {
+  display: none;
+}
+.isl-transcript > .isl-input {
   margin: 0;
-  padding: 4px 0;
+  padding: 8px 8px 8px 12px;
+  border-top: 1px solid var(--graft-island-line);
 }

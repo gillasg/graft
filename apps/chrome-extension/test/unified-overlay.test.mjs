@@ -76,25 +76,26 @@ test("the working pill rides beside the cursor tip, flipped and clamped inside t
   assert.equal(pillBeside({ x: 100, y: 100 }, size, { w: 150, h: 800 }).x, 8);
 });
 
-test("the overlay pill follows the cursor while the agent drives, never waiting at home", async () => {
+test("the folded bar is the one box riding beside the cursor, never waiting at home", async () => {
   const overlay = await read("../src/orb/orb-overlay.ts");
-  const placePill = overlay.match(/private placePill[\s\S]*?\n\s{2}\}/)?.[0] ?? "";
-  assert.match(placePill, /pillBeside\(/);
-  assert.doesNotMatch(placePill, /this\.home\(\)|this\.acting/);
-  assert.doesNotMatch(overlay, /dockedPill|pillDodge/);
-  // It tells the painter whether it owns the pill, and hands it back when it goes.
-  assert.match(
-    overlay,
-    /setOverlayOwnsPill\(!this\.recording && \(asking \|\| this\.runOwnsPill\(show \|\| aside\)\)\)/,
-  );
-  assert.match(overlay, /return this\.running && \(visible \|\| this\.open\);/);
+  const place = overlay.match(/private boxPlace[\s\S]*?\n\s{2}\}/)?.[0] ?? "";
+  assert.match(place, /pillBeside\(at, size, view, EDGE\)/);
+  assert.doesNotMatch(place, /this\.home\(\)|this\.acting/);
+  assert.doesNotMatch(overlay, /dockedPill|pillDodge|this\.pill\b/);
+  // It tells the painter whether it owns the working surface, and hands it back when it goes.
+  assert.match(overlay, /setOverlayOwnsPill\(!this\.recording && owns\)/);
   assert.match(overlay.slice(overlay.indexOf("destroy(): void")), /setOverlayOwnsPill\(false\)/);
 });
 
-test("only the pill's controls take clicks; the pill itself lets them through", async () => {
+test("one frame is the whole box: no second pill element, one morph curve", async () => {
+  const overlay = await read("../src/orb/orb-overlay.ts");
   const style = await read("../src/orb/orb-overlay-style.ts");
-  assert.match(style, /\.pill \{[^}]*pointer-events: none/);
-  assert.match(style, /\.pill \.label, \.pill \.ic \{ pointer-events: auto; \}/);
+  assert.equal(overlay.match(/document\.createElement\("iframe"\)/g)?.length, 1);
+  assert.doesNotMatch(overlay, /createElement\("div"\)[^\n]*pill|className = "pill"/);
+  assert.match(overlay, /layer\.append\(this\.hit, this\.frame\)/);
+  assert.doesNotMatch(style, /\.pill\b/);
+  assert.match(style, /width \.38s cubic-bezier\(\.16, 1, \.3, 1\)/);
+  assert.match(style, /height \.38s cubic-bezier\(\.16, 1, \.3, 1\)/);
 });
 
 test("the box has a dark scheme and dark scrollbars", async () => {

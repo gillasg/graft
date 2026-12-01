@@ -56,10 +56,8 @@ export function ChatActivityGroup({
   const content = (
     <ActivityBundle
       group={group}
-      active={active}
       action={action}
       failed={failed}
-      pending={pending}
       children={children}
       streaming={streaming}
     />
@@ -76,7 +74,7 @@ export function ChatActivityGroup({
       >
         <summary>
           <span className="activity-duration">
-            {active ? "Working" : pending ? "Pending" : "Worked"} for {formatDuration(elapsed)}
+            {active || pending ? "Working" : "Worked"} · {formatDuration(elapsed)}
           </span>
           <DisclosureChevron />
         </summary>
@@ -249,17 +247,13 @@ function ToolBody({ step }: { step: ToolStep }): ReactElement {
 function ActivityBundle({
   streaming = false,
   group,
-  active,
   action,
   failed,
-  pending,
   children,
 }: {
   group: ToolGroup;
-  active: ToolStep | undefined;
   action: ToolStep;
   failed: boolean;
-  pending: boolean;
   children?: ReactNode;
   streaming?: boolean;
 }): ReactElement {
@@ -286,7 +280,6 @@ function ActivityBundle({
           <summary>
             <ActivityIcon toolName={summaryIcon.toolName} />
             <span className="activity-bundle-label">{describeToolGroup(group)}</span>
-            {pending && !active && <span className="activity-state-badge">Pending</span>}
             <DisclosureChevron />
           </summary>
           <div className="activity-steps">

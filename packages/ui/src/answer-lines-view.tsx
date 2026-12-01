@@ -3,20 +3,18 @@ import type { AnswerFooter, AnswerLine, AnswerOffer, AnswerReceipt } from "./ans
 
 /**
  * What sits under an answer: what was learned, at most one quiet offer, the turn's quiet
- * duration, and the hover icons (Copy, Retry). Icons only, never emoji or a naked word.
+ * duration (`33s`), and Copy on hover. Icons only, never emoji, a badge or a naked word.
  */
 export function AnswerLines({
   footer,
   onOffer,
-  onRetry,
   duration,
   copyText,
   disabled = false,
 }: {
   footer: AnswerFooter;
   onOffer?(offer: AnswerOffer): void;
-  onRetry?(): void;
-  /** `33s`, or `⚡ 0.4s` on a fast path. */
+  /** `33s`. */
   duration?: string;
   copyText?: string;
   disabled?: boolean;
@@ -24,7 +22,7 @@ export function AnswerLines({
   const lines = footer.lines.filter(
     (line) => !(line.kind === "offer" && line.action === "save-ability"),
   );
-  const icons = Boolean(copyText || onRetry);
+  const icons = Boolean(copyText);
   if (!lines.length && !icons && !duration) return null;
   return (
     <div className="answer-lines">
@@ -43,11 +41,6 @@ export function AnswerLines({
                   onClick={() => void navigator.clipboard?.writeText(copyText)}
                 >
                   <path d="M7.5 7.5h8v9h-8zM4.5 12.5v-9h8" />
-                </IconButton>
-              )}
-              {onRetry && (
-                <IconButton label="Retry" disabled={disabled} onClick={onRetry}>
-                  <path d="M15.5 9.5A5.5 5.5 0 1 1 13.9 5.6M16 3v3.5h-3.5" />
                 </IconButton>
               )}
             </div>
