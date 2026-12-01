@@ -142,21 +142,26 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .slice0-audit/chrome-for-testing-157.0.8103.78
-          key: chrome-for-testing-157.0.8103.78-mac-arm64
+          key: chrome-for-testing-157.0.8103.78-macos-${{ runner.arch }}
 
       - name: Install Chrome for Testing
         run: |
           set -euo pipefail
           dir=".slice0-audit/chrome-for-testing-157.0.8103.78"
-          bin="$dir/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+          case "$(uname -m)" in
+            arm64) product="chrome-mac-arm64" ;;
+            x86_64) product="chrome-mac-x64" ;;
+            *) echo "Unsupported macOS architecture: $(uname -m)" >&2; exit 1 ;;
+          esac
+          bin="$dir/$product/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
           if [ ! -f "$bin" ]; then
             mkdir -p "$dir"
-            curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/mac-arm64/chrome-mac-arm64.zip" -o "$dir/chrome.zip"
+            curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/$product.zip" -o "$dir/chrome.zip"
             unzip -q "$dir/chrome.zip" -d "$dir"
             rm -f "$dir/chrome.zip"
           fi
           chmod +x "$bin"
-          xattr -dr com.apple.quarantine "$dir/chrome-mac-arm64/Google Chrome for Testing.app" || true
+          xattr -dr com.apple.quarantine "$dir/$product/Google Chrome for Testing.app" || true
           printf 'SOAK_CHROME_BIN=%s\n' "$PWD/$bin" >> "$GITHUB_ENV"
 
       - name: Build Graft
@@ -284,6 +289,22 @@ jobs:
             --chrome "$SOAK_CHROME_BIN" \
             --profile "$SOAK_CHROME_PROFILE" \
             --extension "$SOAK_EXTENSION_DIR"
+
+      - name: Show crash diagnostics
+        if: failure()
+        run: |
+          out_dir="${{ runner.temp }}/mac-soak-artifacts"
+          for file in crash.log summary.json; do
+            if [ -f "$out_dir/$file" ]; then
+              echo "===== $file ====="
+              cat "$out_dir/$file"
+            fi
+          done
+          if [ -f "$out_dir/chrome.log" ]; then
+            echo "===== chrome.log (tail) ====="
+            tail -n 80 "$out_dir/chrome.log"
+          fi
+          exit 0
 
       - name: Clean up temporary auth
         if: always()

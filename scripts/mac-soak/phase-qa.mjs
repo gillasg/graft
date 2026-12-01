@@ -136,7 +136,21 @@ function realSitesSection(phases) {
   ];
 }
 
-export function renderSoakReport({ ctx, phases, spend, qaAudit, hygiene }) {
+function crashSection(crash) {
+  if (!crash) return [];
+  return [
+    "## Crash",
+    "",
+    "The soak stopped before it could finish; the full stack is in `crash.log`.",
+    "",
+    "```",
+    String(crash).trim(),
+    "```",
+    "",
+  ];
+}
+
+export function renderSoakReport({ ctx, phases, spend, qaAudit, hygiene, crash }) {
   const gridPath = join(ctx.outDir, "screenshots", GRID_FILE);
   const lines = ["# Graft macOS Soak Report", ""];
   if (existsSync(gridPath)) {
@@ -152,11 +166,9 @@ export function renderSoakReport({ ctx, phases, spend, qaAudit, hygiene }) {
     `- QA driver: \`${ctx.qaModel}\`${ctx.qa ? "" : " (not run)"}`,
     `- Fresh MCP site: ${ctx.site}`,
     "",
-    "## Phase Summary",
-    "",
-    "| Phase | Status | Duration (s) |",
-    "| --- | --- | ---: |",
   );
+  for (const line of crashSection(crash)) lines.push(line);
+  lines.push("## Phase Summary", "", "| Phase | Status | Duration (s) |", "| --- | --- | ---: |");
   for (const phase of phases) {
     lines.push(
       `| ${phase.name} | ${phase.ok ? "PASS" : "FAIL"} | ${(phase.durationMs / 1000).toFixed(1)} |`,

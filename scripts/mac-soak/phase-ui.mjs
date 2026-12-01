@@ -1,12 +1,14 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { delay, execAsync, parseTrailingJson, runGraft } from "./cli-exec.mjs";
+import { delay, execAsync, parseTrailingJson, runGraft, runGraftCell } from "./cli-exec.mjs";
 import {
   activateChrome,
   captureProof,
   clickPage,
+  focusPage,
   pressKey,
   pressSummonShortcut,
+  probeMacAutomation,
   probeOrb,
   readOrbFrameText,
   typeText,
@@ -47,12 +49,13 @@ async function openSoakPage() {
 
 async function ensureBoxOpen(ctx, state) {
   if (state?.open) return state;
-  await pressSummonShortcut();
+  await pressSummonShortcut(ctx.chromePath);
   return waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === true, 25_000);
 }
 
-async function submitInBox(ctx, text) {
-  await activateChrome();
+async function submitInBox(ctx, text, ws) {
+  await focusPage(ctx.cdpPort, PAGE_URL_HOST, ws);
+  await activateChrome(ctx.chromePath);
   await typeText(text);
   await delay(300);
   await pressKey(36);
@@ -89,14 +92,14 @@ async function readAnswer(chatId) {
 async function startBoxChat(ctx, text) {
   const before = chatSnapshot(await listChats());
   const opened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
-  await submitInBox(ctx, text);
+  await submitInBox(ctx, text, opened?.ws);
   const chat = await waitForChat(ctx, (item) => !before.has(item.chatId), 90_000);
   return { opened: Boolean(opened?.open), chat };
 }
 
 async function replyInChat(ctx, chatId, text) {
   const sent = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
-  await submitInBox(ctx, text);
+  await submitInBox(ctx, text, sent?.ws);
   const settled = await waitChatSettled(ctx, chatId, 180_000);
   const answer = await readAnswer(chatId);
   return { ok: Boolean(sent?.open) && Boolean(settled), answer: answer.slice(0, 400) };
@@ -115,15 +118,17 @@ async function conversationTurns(ctx, chatId) {
 async function draftRetention(ctx) {
   const markerA = `DRAFT_A_${Date.now()}`;
   const markerB = `DRAFT_B_${Date.now()}`;
-  await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
-  await activateChrome();
+  const opened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
+  await focusPage(ctx.cdpPort, PAGE_URL_HOST, opened?.ws);
+  await activateChrome(ctx.chromePath);
   await typeText(markerA);
   await pressKey(53);
   await delay(700);
   const tucked = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === false, 8000);
   const tuckedShot = await captureProof(ctx, "cursor-box-tucked", PAGE_URL_HOST);
   const reopened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
-  await activateChrome();
+  await focusPage(ctx.cdpPort, PAGE_URL_HOST, reopened?.ws);
+  await activateChrome(ctx.chromePath);
   await typeText(markerB);
   const copied = await runAppleScriptSafe([
     'tell application "System Events"',
@@ -159,8 +164,8 @@ async function clearFocusedField() {
 }
 
 async function clickOutsideTucks(ctx) {
-  await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
-  await clickPage(ctx.cdpPort, PAGE_URL_HOST, 6, 6);
+  const opened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
+  await clickPage(ctx.cdpPort, PAGE_URL_HOST, 6, 6, opened?.ws);
   await delay(500);
   const tucked = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === false, 8000);
   const shot = await captureProof(ctx, "cursor-box-click-outside", PAGE_URL_HOST);
@@ -171,16 +176,23 @@ async function pillReopenWhileRunning(ctx) {
   const started = await startBoxChat(ctx, HALT_TASK);
   if (!started.chat) return { ok: false, error: "Long task never created a chat" };
   const running = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.run === true, 30_000);
-  await clickPage(ctx.cdpPort, PAGE_URL_HOST, 6, 6);
+  await clickPage(ctx.cdpPort, PAGE_URL_HOST, 6, 6, running?.ws);
   await delay(600);
   const folded = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === false, 8000);
-  const foldedShot = await captureProof(ctx, "cursor-box-working-bar", PAGE_URL_HOST);
+  const foldedShot = await captureProof(ctx, "cursor-box-working-bar", PAGE_URL_HOST, running?.ws);
   const point = folded?.hitPoint;
-  const clicked = point ? await clickPage(ctx.cdpPort, PAGE_URL_HOST, point.x, point.y) : false;
+  const clicked = point
+    ? await clickPage(ctx.cdpPort, PAGE_URL_HOST, point.x, point.y, folded?.ws)
+    : false;
   const reopened = clicked
     ? await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === true, 12_000)
     : undefined;
-  const openShot = await captureProof(ctx, "cursor-box-transcript-reopen", PAGE_URL_HOST);
+  const openShot = await captureProof(
+    ctx,
+    "cursor-box-transcript-reopen",
+    PAGE_URL_HOST,
+    folded?.ws,
+  );
   return {
     ok: Boolean(running) && Boolean(folded) && Boolean(reopened),
     chatId: started.chat.chatId,
@@ -192,7 +204,8 @@ async function pillReopenWhileRunning(ctx) {
 }
 
 async function stopAndRecover(ctx, chatId) {
-  await activateChrome();
+  await focusPage(ctx.cdpPort, PAGE_URL_HOST);
+  await activateChrome(ctx.chromePath);
   await pressKey(53);
   const stopped = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.run === false, 20_000);
   const frameText = await waitForOrbFrameText(ctx.cdpPort, /stopped/i, 8000).catch(() => "");
@@ -255,13 +268,13 @@ async function handoffWaitingOnYou(ctx) {
       `const tab = await browser.openTab(${JSON.stringify(PAGE_URL)}, { foreground: true });`,
       "await tab.waitForLoad();",
       'await tab.cdp("Page.bringToFront");',
-      'globalThis.__soakHandoff = await bu.handoff("Mac soak hand-off test", { start: true, kind: "question" });',
+      'globalThis.__soakHandoff = await bu.handoff("Mac soak hand-off test", { start: true });',
       'return "started";',
     ].join("\n"),
     timeoutMs: 35_000,
   });
   const card = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.handoff === true, 20_000);
-  const shot = await captureProof(ctx, "handoff-waiting-on-you", PAGE_URL_HOST);
+  const shot = await captureProof(ctx, "handoff-waiting-on-you", PAGE_URL_HOST, card?.ws);
   await runGraft(["repl", "-", "--session", "mac-soak-ui", "--timeout", "20"], {
     input: 'await globalThis.__soakHandoff?.cancel?.(); return "cancelled";',
     timeoutMs: 25_000,
@@ -319,38 +332,62 @@ function boxChecks(box, draft, outside, pill, stop, panel, handoff) {
   ];
 }
 
+/** The box phase opens its own tabs; the hygiene phase must not count them as leaks. */
+async function resetUiTabs() {
+  const res = await runGraftCell('await browser.reset(); return "reset";', {
+    session: "mac-soak-ui",
+    timeoutSec: 30,
+    timeoutMs: 35_000,
+  });
+  return res.code === 0;
+}
+
 export async function runUiPhase(ctx) {
   await mkdir(join(ctx.outDir, "screenshots"), { recursive: true });
-  const box = await exerciseBox(ctx);
-  const draft = await draftRetention(ctx);
-  const outside = await clickOutsideTucks(ctx);
-  const pill = await pillReopenWhileRunning(ctx);
-  const stop = pill.chatId ? await stopAndRecover(ctx, pill.chatId) : { ok: false };
-  const panel = box.first.chat ? await sidePanelSync(ctx, box.first.chat.chatId) : { ok: false };
-  const handoff = await handoffWaitingOnYou(ctx);
-  return {
-    ok: boxChecks(box, draft, outside, pill, stop, panel, handoff).every(Boolean),
-    page: box.page,
-    boxOpened: box.boxOpened,
-    firstAnswer: box.firstAnswer.slice(0, 200),
-    shots: [
-      box.openShot.name,
-      box.runningShot.name,
-      box.answerShot.name,
-      box.wideShot.name,
-      ...(draft.shots ?? []),
-      outside.shot,
-      ...(pill.shots ?? []),
-      ...(stop.shots ?? []),
-      ...(panel.shots ?? []),
-      handoff.shot,
-    ].filter(Boolean),
-    ...box.turns,
-    draft,
-    clickOutside: outside,
-    pill,
-    stop,
-    sidePanel: panel,
-    handoff,
-  };
+  // Keyboard-driven checks need System Events; without the grant every step would time out
+  // silently for minutes, so say so at once instead.
+  const automation = await probeMacAutomation();
+  if (!automation.ok) {
+    return {
+      ok: false,
+      skipped: true,
+      reason: `macOS automation is unavailable, so the cursor box cannot be driven: ${automation.error}`,
+    };
+  }
+  try {
+    const box = await exerciseBox(ctx);
+    const draft = await draftRetention(ctx);
+    const outside = await clickOutsideTucks(ctx);
+    const pill = await pillReopenWhileRunning(ctx);
+    const stop = pill.chatId ? await stopAndRecover(ctx, pill.chatId) : { ok: false };
+    const panel = box.first.chat ? await sidePanelSync(ctx, box.first.chat.chatId) : { ok: false };
+    const handoff = await handoffWaitingOnYou(ctx);
+    return {
+      ok: boxChecks(box, draft, outside, pill, stop, panel, handoff).every(Boolean),
+      page: box.page,
+      boxOpened: box.boxOpened,
+      firstAnswer: box.firstAnswer.slice(0, 200),
+      shots: [
+        box.openShot.name,
+        box.runningShot.name,
+        box.answerShot.name,
+        box.wideShot.name,
+        ...(draft.shots ?? []),
+        outside.shot,
+        ...(pill.shots ?? []),
+        ...(stop.shots ?? []),
+        ...(panel.shots ?? []),
+        handoff.shot,
+      ].filter(Boolean),
+      ...box.turns,
+      draft,
+      clickOutside: outside,
+      pill,
+      stop,
+      sidePanel: panel,
+      handoff,
+    };
+  } finally {
+    await resetUiTabs().catch(() => false);
+  }
 }

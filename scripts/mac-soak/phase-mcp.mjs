@@ -240,15 +240,18 @@ async function ledgerLines() {
 
 function pickReadOperation(ops) {
   const operations = Array.isArray(ops?.operations) ? ops.operations : [];
+  // Never replay a write: rung-0 proves a read costs no model turn, not that it can post.
   const read = operations.find(
-    (op) => op.method === "GET" && !op.capabilities?.includes("irreversible"),
+    (op) =>
+      op.method === "GET" &&
+      !op.capabilities?.includes("irreversible") &&
+      !op.capabilities?.includes("write"),
   );
-  const chosen = read ?? operations[0];
-  if (!chosen) return undefined;
+  if (!read) return undefined;
   const params = {};
-  if (chosen.inputs?.includes("q")) params.q = "dune";
-  else if (chosen.inputs?.includes("query")) params.query = "dune";
-  return { id: chosen.id, params, method: chosen.method };
+  if (read.inputs?.includes("q")) params.q = "dune";
+  else if (read.inputs?.includes("query")) params.query = "dune";
+  return { id: read.id, params, method: read.method };
 }
 
 /** Rung-0: the saved site API answers with no model turn and leaves no tab behind. */
