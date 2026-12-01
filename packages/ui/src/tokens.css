@@ -544,6 +544,7 @@
   --graft-island-faint: rgb(243 243 241 / 58%);
   --graft-island-line: rgb(255 255 255 / 7%);
   --graft-island-line-strong: rgb(255 255 255 / 12%);
+  --graft-island-line-focus: rgb(255 255 255 / 28%);
   --graft-island-wash: rgb(255 255 255 / 8%);
   --graft-island-wash-5: rgb(255 255 255 / 5%);
   --graft-island-wash-10: rgb(255 255 255 / 10%);

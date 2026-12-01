@@ -119,9 +119,8 @@ kbd {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  margin: -2px 0 6px;
-  padding: 0 0 6px;
-  border-bottom: 1px solid var(--graft-island-line);
+  margin: -2px 0 0;
+  padding: 0 0 4px;
   font-size: var(--graft-fs-sm);
   color: var(--muted);
 }
@@ -339,13 +338,16 @@ button.icon:hover,
   width: 22px;
   height: 22px;
   margin: 0 2px 0 0;
-  background: var(--graft-island-wash-5);
+  background: transparent;
   font-size: var(--graft-fs-15);
 }
-.isl-chip-x:hover,
-.isl-add:hover {
+.isl-chip-x:hover {
   color: var(--graft-island-ink);
   background: var(--graft-island-wash-10);
+}
+.isl-add:hover {
+  color: var(--graft-island-ink);
+  background: var(--graft-island-wash);
 }
 .isl-tabs {
   order: 10;

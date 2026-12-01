@@ -55,15 +55,23 @@
   width: 26px;
   height: 26px;
   border-radius: var(--graft-r-full);
+  background: var(--graft-island-wash-10);
   color: var(--muted);
   cursor: pointer;
   transition:
     background var(--graft-island-spring),
     color var(--graft-island-spring);
 }
+/* Send is the one solid focal point: white with a black arrow once there is something to send. */
 .isl-send[data-ready="true"] {
-  background: var(--graft-island-ink);
-  color: var(--graft-island-bg-solid);
+  background: var(--graft-c-ffffff);
+  color: var(--graft-c-111111);
+}
+.isl-send:not([data-ready="true"]):hover {
+  background: var(--graft-island-wash-strong);
+}
+.isl-send[data-ready="true"]:hover {
+  background: var(--graft-island-ink-soft);
 }
 .isl-send svg {
   width: 14px;
@@ -101,7 +109,6 @@
   opacity: 1;
 }
 .island[data-state="answer"] .isl-input {
-  border-top: 1px solid var(--graft-island-line);
   padding-top: 6px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -171,7 +178,7 @@ button.icon svg {
 .isl-handoff-label {
   display: flex;
   align-items: center;
-  color: var(--graft-island-needs-ink);
+  color: var(--graft-island-ink);
   font-size: var(--graft-fs-sm);
   font-weight: 500;
   letter-spacing: -0.015em;
@@ -200,18 +207,21 @@ button.icon svg {
   color: var(--faint);
 }
 .isl-handoff-field:focus {
-  box-shadow: inset 0 0 0 1px var(--graft-island-needs-line);
+  box-shadow: inset 0 0 0 1px var(--graft-island-line-focus);
 }
 .isl-handoff-row {
   display: flex;
   align-items: center;
   gap: 4px;
 }
+/* The one primary action: a solid white pill with a black label, never a coloured one. */
 .isl-handoff-done {
-  color: var(--graft-island-needs-ink);
-  background: var(--graft-island-needs-hot);
-  box-shadow: inset 0 0 0 1px var(--graft-island-needs-line);
+  color: var(--graft-c-111111);
+  background: var(--graft-c-ffffff);
   font-weight: 500;
+}
+.isl-handoff-done:hover {
+  background: var(--graft-island-ink-soft);
 }
 
 /* The live transcript, opened in place: the side panel's own turns in a scrolling body, the
@@ -235,7 +245,7 @@ button.icon svg {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px 8px 4px 16px;
+  padding: 8px 8px 4px 14px;
 }
 .isl-transcript-title {
   flex: 1;
@@ -256,7 +266,7 @@ button.icon svg {
   height: auto;
   min-height: 0;
   overflow: visible;
-  padding: 4px 16px 8px;
+  padding: 4px 14px 8px;
   background: transparent;
 }
 .isl-transcript-body .message-row {
