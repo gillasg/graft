@@ -61,6 +61,17 @@ export interface GoogleDeps {
 
 const POLL_MS = 700;
 
+/** Google's chooser can render one account in two places (a row and its hidden twin): one each. */
+export function uniqueAccounts<T extends { email: string }>(accounts: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return accounts.filter((entry) => {
+    const key = entry.email.trim().toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function pickAccount(
   accounts: { email: string; x: number; y: number }[],
   wanted: string | undefined,
@@ -109,21 +120,31 @@ async function onGoogle(
       detail: "Google asks for a password: this Chrome profile is not signed into Google",
     };
   if (screen.kind === "chooser") {
-    const pick = pickAccount(screen.accounts, wanted);
+    const accounts = uniqueAccounts(screen.accounts);
+    const pick = pickAccount(accounts, wanted);
     if (!pick)
       return {
         signedIn: false,
         reason: "CHOOSE_ACCOUNT",
-        accounts: screen.accounts.map((entry) => entry.email),
+        accounts: accounts.map((entry) => entry.email),
         detail: "Google lists several accounts: call bu.signIn({account}) with one of them",
       };
     progress.account = pick.email;
-    if (shouldClick(progress, `chooser:${pick.email}`)) await deps.clickGoogle(tabId, pick);
+    if (shouldClick(progress, `chooser:${pick.email}`)) await tryClick(deps, tabId, pick);
   } else if (screen.kind === "consent" && shouldClick(progress, "consent")) {
     // "You're signing back in to <site>" and the consent screen both end on Continue.
-    await deps.clickGoogle(tabId, screen);
+    await tryClick(deps, tabId, screen);
   }
   return undefined;
+}
+
+/**
+ * A click on Google's popup that fails (its tab swapped documents mid-click, so the debugger lost
+ * it) is retried on a later poll; it used to end the whole sign-in with TARGET_LOST and leave the
+ * popup open on "Continue".
+ */
+async function tryClick(deps: GoogleDeps, tabId: number, point: Point): Promise<void> {
+  await deps.clickGoogle(tabId, point).catch(() => undefined);
 }
 
 export async function googleSignIn(
@@ -272,6 +293,23 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const click = (tabId: number, point: Point) =>
   withBrowserDebugger(tabId, (debuggee) => clickAt(debuggee, point.x, point.y));
 
+/** Google's own button at a point, clicked in the page: for a popup the debugger cannot hold. */
+const pageClick = (point: Point) => `(() => {
+  const el = document.elementFromPoint(${point.x}, ${point.y});
+  const target = el && (el.closest("button, [role=button], [data-identifier], [data-email]") || el);
+  if (!target) return false;
+  target.click();
+  return true;
+})()`;
+
+async function clickGoogleTab(tabId: number, point: Point): Promise<void> {
+  try {
+    await click(tabId, point);
+  } catch (error) {
+    if (!(await evaluate(tabId, pageClick(point)).catch(() => false))) throw error;
+  }
+}
+
 /** The real tab: Google sign-in through the site's button, Chrome's dialog and Google's pages. */
 export function signInWithGoogleInTab(
   tabId: number,
@@ -289,7 +327,7 @@ export function signInWithGoogleInTab(
       googleTab: () => googleTabFor(tabId),
       scanGoogle: async (id) =>
         ((await evaluate(id, SCAN_GOOGLE)) as GoogleScreen) ?? { kind: "other" },
-      clickGoogle: click,
+      clickGoogle: clickGoogleTab,
       settled: async () =>
         (await chrome.tabs.get(tabId)).status === "complete" &&
         !(await evaluate(tabId, FIND_GOOGLE_BUTTON)),

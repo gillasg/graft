@@ -1,7 +1,7 @@
 // Clock and frame truth for a take: the real first-frame time, ffmpeg's dup/drop counts, and the
 // deferred clip.mp4 encode that keeps stop off the critical path.
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export const PROGRESS_FILE = "capture.progress";
@@ -95,6 +95,22 @@ export function stutterVerdict(
     code: 0,
     message: `Warning: ${kept.split(". Lower")[0]}. Fine for review, not for a polished film.`,
   };
+}
+
+/**
+ * The raw JPEG frames are only the encoder's input: once clip.mp4 is written they go (an 8-minute
+ * take left 1.3 GB behind). Kept with --keep-frames, while a deferred encode still reads them, or
+ * when no clip was written.
+ */
+export function dropFrames(
+  folder: string,
+  keep: { keepFrames?: boolean; deferred?: boolean },
+): boolean {
+  if (keep.keepFrames || keep.deferred) return false;
+  const clip = join(folder, "clip.mp4");
+  if (!existsSync(clip) || statSync(clip).size === 0) return false;
+  rmSync(join(folder, "frames"), { recursive: true, force: true });
+  return true;
 }
 
 /** Encode clip.mp4 in the background at nice 19, so stop returns at once. */

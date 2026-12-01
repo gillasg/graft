@@ -228,7 +228,12 @@ function applyMessage(run: AgentRun, message: PiMessageDto): AgentRun {
     .join("\n")
     .trim();
   // A run the user stopped settles like any other, but says so in every view.
-  if (message.stopReason === "aborted") return { ...run, stopped: true };
+  // A stop that lands after the run already settled still relabels it; a stopped run with no
+  // answer and no steps (stopped while thinking, or replayed from a snapshot) still finishes.
+  if (message.stopReason === "aborted")
+    return run.status === "done"
+      ? { ...run, stopped: true, label: "Stopped" }
+      : { ...run, stopped: true };
   if (message.stopReason === "error") {
     const error = message.errorMessage ?? "The run failed.";
     return { ...run, status: "error", error, label: failureTitle(error) };
@@ -277,7 +282,7 @@ function withoutQuestion(run: AgentRun): AgentRun {
 function finish(run: AgentRun): AgentRun {
   if (run.status === "error" || run.status === "needs") return run;
   // An idle chat before the prompt has started is not a finished run.
-  if (!run.steps.length && !run.answer) return run;
+  if (!run.steps.length && !run.answer && !run.stopped) return run;
   return { ...run, status: "done", label: run.stopped ? "Stopped" : "Done" };
 }
 

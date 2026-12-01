@@ -42,6 +42,7 @@ import { loadDraft, rememberChat, rememberedChat, saveDraft, watchPanel } from "
 import { answerWide } from "./orb-answer.js";
 import { playSound } from "./orb-sounds.js";
 import { OrbBox, islandState, type OrbTab, type OrbViewModel } from "./orb-view.js";
+import { describeTab } from "./orb-tab-info.js";
 import { localOfferAction } from "../offer-actions.js";
 import { reportWrongInput } from "../answer-offer.js";
 import { openManage } from "../manage-tab.js";
@@ -106,6 +107,8 @@ const session = new OrbSession(tabId, {
 let reconnecting = false;
 /** The receipt's short form stays on the minimised pill this long after a run ends. */
 const RECEIPT_PILL_MS = 6000;
+/** How long a stop waits for the daemon to settle the run before the box settles it itself. */
+const STOP_SETTLE_MS = 3000;
 let receiptUntil = 0;
 let receiptPillShown = false;
 const ux: SiteUx = {
@@ -260,8 +263,7 @@ function listen(): void {
       event.stopPropagation();
       const working = Boolean(run) && !done(run as OrbRun) && run?.status !== "needs";
       const action = escapeAction({ running: working && Boolean(session.chatId), open: true });
-      if (action === "stop")
-        void session.stop().catch((error: unknown) => notice(messageOf(error)));
+      if (action === "stop") void stopRun();
       else toContent({ kind: "graft.orb.hide", keepRunning: true });
     },
     { capture: true },
@@ -275,7 +277,7 @@ function listen(): void {
       if (message?.kind === "graft.orb.shown" && message.tabId === tabId)
         reopened(message as OrbShown);
       // The cursor's ■ in this tab stops this cursor's chat.
-      if (message?.kind === CURSOR_STOP && sender.tab?.id === tabId) void session.stop();
+      if (message?.kind === CURSOR_STOP && sender.tab?.id === tabId) void stopRun();
       // The engine says when the user takes this tab over; the swarm rests until it's given back.
       if (message?.kind === "browserkit.control" && message.tabId === tabId) {
         userControl = message.control === "user";
@@ -283,6 +285,23 @@ function listen(): void {
       }
     },
   );
+}
+
+/**
+ * Stops this box's chat and settles the run here as Stopped even when the daemon's own settle
+ * never arrives (a dropped line), so the pill never sits on "Thinking" and the next prompt sends.
+ */
+async function stopRun(): Promise<void> {
+  try {
+    await session.stop();
+  } catch (error) {
+    notice(messageOf(error));
+  }
+  globalThis.setTimeout(() => {
+    if (!run || done(run)) return;
+    run = { ...run, stopped: true, status: "done", label: "Stopped" };
+    sync();
+  }, STOP_SETTLE_MS);
 }
 
 async function answerOffer(offer: AnswerOffer): Promise<void> {
@@ -766,23 +785,6 @@ function notice(text: string): void {
 async function tabInfo(id: number): Promise<OrbTab | undefined> {
   const tab = await chrome.tabs.get(id).catch(() => undefined);
   return tab ? describeTab(tab) : undefined;
-}
-
-/** Only web pages can be read as context. */
-function describeTab(tab: chrome.tabs.Tab): OrbTab | undefined {
-  if (tab.id === undefined || !tab.url || !/^https?:/.test(tab.url)) return undefined;
-  let host: string;
-  try {
-    host = new URL(tab.url).hostname.replace(/^www\./, "");
-  } catch {
-    return undefined;
-  }
-  return {
-    tabId: tab.id,
-    title: tab.title ?? host,
-    host,
-    ...(tab.favIconUrl ? { favIconUrl: tab.favIconUrl } : {}),
-  };
 }
 
 function messageOf(error: unknown): string {

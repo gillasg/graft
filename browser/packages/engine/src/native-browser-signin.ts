@@ -201,7 +201,9 @@ function pickLogin(
       reason: answer?.error ?? "NO_SAVED_LOGIN",
       ...(answer?.detail ? { detail: answer.detail } : {}),
     };
-  const [first, ...rest] = answer.logins;
+  // The same account saved twice (two keychain rows) is one choice, never a question.
+  const logins = uniqueLogins(answer.logins);
+  const [first, ...rest] = logins;
   if (!first) return { signedIn: false, site, provider: answer.provider, reason: "NO_SAVED_LOGIN" };
   if (rest.length && !account)
     return {
@@ -209,9 +211,20 @@ function pickLogin(
       site,
       provider: answer.provider,
       reason: "CHOOSE_ACCOUNT",
-      accounts: answer.logins.map((login) => login.username || login.name),
+      accounts: logins.map((login) => login.username || login.name),
     };
   return { login: first, provider: answer.provider };
+}
+
+function uniqueLogins<T extends { username?: string; name?: string }>(logins: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return logins.filter((login) => {
+    const key = (login.username || login.name || "").trim().toLowerCase();
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 type Base = Pick<SignInResult, "site" | "provider" | "account">;
