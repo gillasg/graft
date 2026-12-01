@@ -149,14 +149,15 @@ jobs:
           set -euo pipefail
           dir=".slice0-audit/chrome-for-testing-157.0.8103.78"
           case "$(uname -m)" in
-            arm64) product="chrome-mac-arm64" ;;
-            x86_64) product="chrome-mac-x64" ;;
+            arm64) arch="mac-arm64" ;;
+            x86_64) arch="mac-x64" ;;
             *) echo "Unsupported macOS architecture: $(uname -m)" >&2; exit 1 ;;
           esac
+          product="chrome-$arch"
           bin="$dir/$product/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
           if [ ! -f "$bin" ]; then
             mkdir -p "$dir"
-            curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/$product.zip" -o "$dir/chrome.zip"
+            curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/$arch/$product.zip" -o "$dir/chrome.zip"
             unzip -q "$dir/chrome.zip" -d "$dir"
             rm -f "$dir/chrome.zip"
           fi
