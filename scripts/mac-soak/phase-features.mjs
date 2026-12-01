@@ -15,7 +15,7 @@ async function verifyBoostLifecycle(outDir) {
   const boostPath = join(outDir, "soak-boost.json");
   const boostDef = {
     name: "mac-soak-boost",
-    sites: [{ type: "domain", value: "example.com" }],
+    sites: [{ type: "domain", value: "news.ycombinator.com" }],
     css: "body { outline: 4px solid rgb(0, 128, 255) !important; }",
   };
   await writeFile(boostPath, `${JSON.stringify(boostDef, null, 2)}\n`, "utf8");
@@ -27,7 +27,7 @@ async function verifyBoostLifecycle(outDir) {
   );
   const evalRes = await runGraftCell(
     [
-      'const page = await browser.openTab("https://example.com");',
+      'const page = await browser.openTab("https://news.ycombinator.com");',
       "await page.waitForLoad();",
       "await page.reload();",
       "await page.waitForLoad();",
@@ -186,7 +186,7 @@ async function verifyRecordTake(outDir) {
   }
   await runGraftCell(
     [
-      'const page = await browser.openTab("https://example.com");',
+      'const page = await browser.openTab("https://en.wikipedia.org/wiki/Apollo_11");',
       "await page.waitForLoad();",
       "await page.waitForTimeout(1200);",
       "await page.evaluate(() => window.scrollBy(0, 120));",

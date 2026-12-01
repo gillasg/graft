@@ -8,6 +8,7 @@ import { buildQaBrief } from "./qa-brief.mjs";
 import { aggregateSpend, formatSpendMarkdown } from "./spend.mjs";
 
 const MAX_SHOTS = 24;
+const GRID_FILE = "mac-soak-grid.png";
 
 async function readToolUsageLedger() {
   const path = join(graftDataDir(), "tool-usage.jsonl");
@@ -27,12 +28,11 @@ async function readToolUsageLedger() {
 
 async function collectScreenshots(outDir) {
   const dir = join(outDir, "screenshots");
-  const files = (await readdir(dir).catch(() => [])).filter((name) => name.endsWith(".png")).sort();
-  const shots = [];
-  for (const name of files.slice(0, MAX_SHOTS)) {
-    shots.push(join(dir, name));
-  }
-  return shots;
+  const files = (await readdir(dir).catch(() => [])).filter((name) => name.endsWith(".png"));
+  const grid = files.filter((name) => name === GRID_FILE);
+  const screens = files.filter((name) => name !== GRID_FILE && !name.endsWith("-cdp.png")).sort();
+  const twins = files.filter((name) => name !== GRID_FILE && name.endsWith("-cdp.png")).sort();
+  return [...grid, ...screens, ...twins].slice(0, MAX_SHOTS).map((name) => join(dir, name));
 }
 
 function phaseSummary(phases) {
@@ -114,10 +114,40 @@ function hygieneSection(hygiene) {
   ];
 }
 
-export function renderSoakReport({ ctx, phases, spend, qaAudit, hygiene }) {
-  const lines = [
-    "# Graft macOS Soak Report",
+function realSitesSection(phases) {
+  const detail = phases.find((phase) => phase.name === "phase6-real-big-sites")?.detail;
+  const sites = Array.isArray(detail?.sites) ? detail.sites : [];
+  if (sites.length === 0) return [];
+  const blocked = sites.filter((site) => site.status === "blocked");
+  const acted = sites.filter((site) => site.actions?.ok);
+  return [
+    "## Real Big-Sites Gauntlet",
     "",
+    `- Visited: ${sites.length}`,
+    `- Loaded: ${sites.filter((site) => site.status === "loaded").length}`,
+    `- Blocked: ${
+      blocked.length
+        ? blocked.map((site) => `${site.slug} (${site.blockedReason})`).join(", ")
+        : "none"
+    }`,
+    `- Unreachable: ${detail.unreachable?.length ? detail.unreachable.join(", ") : "none"}`,
+    `- Sites driven with real actions: ${acted.length}`,
+    "",
+  ];
+}
+
+export function renderSoakReport({ ctx, phases, spend, qaAudit, hygiene }) {
+  const gridPath = join(ctx.outDir, "screenshots", GRID_FILE);
+  const lines = ["# Graft macOS Soak Report", ""];
+  if (existsSync(gridPath)) {
+    lines.push(
+      "![Mac soak contact sheet](screenshots/mac-soak-grid.png)",
+      "",
+      `- Contact sheet: \`${gridPath}\``,
+      "",
+    );
+  }
+  lines.push(
     `- Product model: \`${ctx.model}\` (thinking: \`${ctx.thinking}\`)`,
     `- QA driver: \`${ctx.qaModel}\`${ctx.qa ? "" : " (not run)"}`,
     `- Fresh MCP site: ${ctx.site}`,
@@ -126,13 +156,14 @@ export function renderSoakReport({ ctx, phases, spend, qaAudit, hygiene }) {
     "",
     "| Phase | Status | Duration (s) |",
     "| --- | --- | ---: |",
-  ];
+  );
   for (const phase of phases) {
     lines.push(
       `| ${phase.name} | ${phase.ok ? "PASS" : "FAIL"} | ${(phase.durationMs / 1000).toFixed(1)} |`,
     );
   }
   lines.push("");
+  for (const line of realSitesSection(phases)) lines.push(line);
   for (const line of hygieneSection(hygiene)) lines.push(line);
   for (const line of qaSection(qaAudit)) lines.push(line);
   lines.push("## Graft Spend (Gemini Hydrogen only)", "", formatSpendMarkdown(spend), "");
@@ -164,12 +195,15 @@ async function runQaDriver(ctx, phases, shots) {
       skipped: true,
     };
   }
+  const grid = join(ctx.outDir, "screenshots", GRID_FILE);
   const prompt = buildQaBrief({
     site: ctx.site,
     model: ctx.model,
     thinking: ctx.thinking,
     phaseSummary: phaseSummary(phases),
     screenshots: shots,
+    grid: existsSync(grid) ? grid : null,
+    outDir: ctx.outDir,
   });
   const result = await runOpencodeQa({
     model: ctx.qaModel,

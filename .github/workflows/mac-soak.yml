@@ -40,7 +40,7 @@ permissions:
 jobs:
   soak:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -255,6 +255,14 @@ jobs:
             if [ -n "$bin" ]; then defaults write "$plist" "$bin" -date "3024-01-01 00:00:00 +0000"; fi
           done
           killall cfprefsd || true
+
+      - name: Check filmstrip toolchain
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1; then
+            echo "ffmpeg available: $(ffmpeg -version | head -n 1)"
+          else
+            echo "ffmpeg is not installed; the filmstrip renders mac-soak-grid.png through headless Chrome instead."
+          fi
 
       - name: Run Mac soak
         env:

@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { diffDaemonAudit, parseDaemonBlocks } from "./daemon-audit.mjs";
+import {
+  buildFilmstrip,
+  buildFilmstripHtml,
+  collectFilmstripFrames,
+  orderFilmstripFrames,
+  planGrid,
+} from "./filmstrip.mjs";
 import {
   collectLiteralSecrets,
   extractSecretStrings,
@@ -27,6 +34,7 @@ import {
   qaAuthMissing,
 } from "./opencode-run.mjs";
 import { buildQaArgs, buildQaBrief, QA_RESULT_MARKER } from "./qa-brief.mjs";
+import { detectSiteBlock, findRealSite, REAL_SITES, siteHost } from "./real-sites.mjs";
 import { DEFAULT_QA_MODEL, parseSoakArgs, runMacSoak } from "./run.mjs";
 import {
   INR_PER_USD,
@@ -215,8 +223,16 @@ test("OpenCode QA builder, stream parser and critique extraction", () => {
     thinking: "medium",
     phaseSummary: [{ name: "phase1", ok: true }],
     screenshots: ["/tmp/ui-open.png"],
+    grid: "/tmp/screenshots/mac-soak-grid.png",
+    outDir: "/tmp/soak-artifacts",
   });
   assert.ok(brief.includes("$0 rung-0 replay"));
+  assert.ok(brief.includes("Adversarial torture pass"));
+  assert.ok(brief.includes("Rapid Stop -> immediate follow-up"));
+  assert.ok(brief.includes("https://www.amazon.com"));
+  assert.ok(brief.includes("https://news.ycombinator.com"));
+  assert.ok(brief.includes("mac-soak-grid.png"));
+  assert.ok(brief.includes("/tmp/soak-artifacts/screenshots"));
   assert.ok(brief.includes(QA_RESULT_MARKER));
   assert.ok(brief.includes("/tmp/ui-open.png"));
   assert.equal(qaAuthMissing({}), true);
@@ -300,7 +316,7 @@ test("mac-soak.yml passes zero-tunnel, trigger, OpenCode and dual-secret static 
     assert.equal(yml.toLowerCase().includes(banned), false, `workflow must not contain ${banned}`);
   }
   assert.match(yml, /runs-on:\s*macos-26/);
-  assert.match(yml, /timeout-minutes:\s*60/);
+  assert.match(yml, /timeout-minutes:\s*75/);
   assert.match(yml, /Google Chrome for Testing/);
   assert.match(yml, /opencode\.ai\/v2\/install/);
   assert.match(yml, /auth import/);
@@ -309,6 +325,7 @@ test("mac-soak.yml passes zero-tunnel, trigger, OpenCode and dual-secret static 
   assert.match(yml, /qa_model/);
   assert.match(yml, /default:\s*opencode-go\/deepseek-v4\.1-flash#high/);
   assert.match(yml, /--qa-model/);
+  assert.match(yml, /filmstrip/);
 
   const cleanup = yml.slice(
     yml.indexOf("Clean up temporary auth"),
@@ -329,6 +346,126 @@ test("mac-soak.yml passes zero-tunnel, trigger, OpenCode and dual-secret static 
   assert.equal(qaSource.includes("x-goog-api-key"), false);
 });
 
+test("real-sites roster covers big production sites and block detection is honest", () => {
+  const roster = REAL_SITES.map((site) => site.url).join(" ");
+  for (const host of [
+    "amazon.com",
+    "youtube.com",
+    "github.com/trending",
+    "news.ycombinator.com",
+    "en.wikipedia.org/wiki/Apollo_11",
+    "reddit.com/r/programming",
+    "stackoverflow.com/questions",
+    "imdb.com/chart/top",
+    "ebay.com",
+    "bbc.com/news",
+    "openlibrary.org",
+    "pypi.org/project/requests",
+    "npmjs.com/package/react",
+  ]) {
+    assert.ok(roster.includes(host), `roster must include ${host}`);
+  }
+  assert.equal(roster.includes("example.com"), false, "main roster must not use example.com");
+  assert.equal(findRealSite("https://www.amazon.com")?.slug, "amazon");
+  assert.equal(findRealSite("https://www.youtube.com/watch?v=1")?.slug, "youtube");
+  assert.equal(siteHost("https://www.npmjs.com/package/react"), "npmjs.com");
+
+  const amazon = detectSiteBlock({
+    url: "https://www.amazon.com",
+    title: "Amazon.com",
+    text: "Enter the characters you see below Sorry, we just need to make sure you're not a robot.",
+    status: 200,
+  });
+  assert.equal(amazon.blocked, true);
+  assert.equal(amazon.reason, "amazon-robot-check");
+  assert.ok(amazon.evidence.length > 0);
+
+  const cloudflare = detectSiteBlock({
+    title: "Just a moment...",
+    text: "Checking your browser before accessing the site.",
+    status: 200,
+  });
+  assert.equal(cloudflare.blocked, true);
+  assert.equal(cloudflare.reason, "cloudflare-challenge");
+
+  const captcha = detectSiteBlock({ text: "Please verify you are human to continue", status: 200 });
+  assert.equal(captcha.blocked, true);
+  assert.equal(captcha.reason, "captcha");
+
+  for (const status of [403, 429, 503]) {
+    const hit = detectSiteBlock({ status });
+    assert.equal(hit.blocked, true);
+    assert.equal(hit.reason, `http-${status}`);
+  }
+
+  const wiki = detectSiteBlock({
+    url: "https://en.wikipedia.org/wiki/Apollo_11",
+    title: "Apollo 11 - Wikipedia",
+    text: "Apollo 11 was the American spaceflight that first landed humans on the Moon.",
+    status: 200,
+  });
+  assert.equal(wiki.blocked, false);
+  assert.equal(wiki.reason, null);
+});
+
+test("filmstrip plans a 4-column contact sheet, picks frames and handles dry-run", async () => {
+  const plan = planGrid(["a.png", "b.png", "c.png", "d.png", "e.png"]);
+  assert.equal(plan.columns, 4);
+  assert.equal(plan.rows, 2);
+  assert.equal(plan.frameCount, 5);
+  assert.equal(plan.width, 480 * 4);
+  assert.equal(plan.height, 2 * (300 + 30));
+  assert.equal(planGrid(Array.from({ length: 20 }, (_, i) => `${i}.png`)).frameCount, 16);
+  assert.equal(planGrid([]).rows, 0);
+
+  const spread = orderFilmstripFrames(
+    [
+      "cursor-box-a.png",
+      "cursor-box-b.png",
+      "cursor-box-c.png",
+      "site-amazon.png",
+      "site-hacker-news.png",
+      "site-actions-github-trending.png",
+      "post-features.png",
+    ],
+    4,
+  );
+  assert.equal(spread.length, 4);
+  assert.ok(spread.includes("site-amazon.png"));
+  assert.ok(spread.includes("site-actions-github-trending.png"));
+  assert.ok(spread.includes("cursor-box-a.png"));
+
+  const root = await mkdtemp(join(tmpdir(), "mac-soak-film-"));
+  const dir = join(root, "screenshots");
+  await mkdir(dir, { recursive: true });
+  try {
+    await writeFile(join(dir, "one.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    await writeFile(join(dir, "one-cdp.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    await writeFile(join(dir, "mac-soak-grid.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const names = await collectFilmstripFrames(dir);
+    assert.deepEqual(names, ["one.png"]);
+    const html = buildFilmstripHtml({ plan: planGrid(names), dir });
+    assert.ok(html.includes("one.png"));
+    assert.ok(html.includes("repeat(4, 1fr)"));
+
+    const dry = await buildFilmstrip({ outDir: root, dryRun: true });
+    assert.equal(dry.ok, true);
+    assert.equal(dry.skipped, true);
+    assert.equal(dry.grid, null);
+
+    const emptyRoot = await mkdtemp(join(tmpdir(), "mac-soak-film-empty-"));
+    try {
+      const empty = await buildFilmstrip({ outDir: emptyRoot });
+      assert.equal(empty.ok, true);
+      assert.equal(empty.reason, "no-frames");
+    } finally {
+      await rm(emptyRoot, { recursive: true, force: true });
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("runMacSoak dry-run and isolated phase-failure mock produce the full Pass-1 report", async () => {
   const out = await mkdtemp(join(tmpdir(), "mac-soak-dry-"));
   try {
@@ -338,11 +475,14 @@ test("runMacSoak dry-run and isolated phase-failure mock produce the full Pass-1
     const dry = await runMacSoak(["--out", out, "--dry-run", "--qa", "true"]);
     assert.equal(dry.ok, true);
     assert.equal(dry.mode, "dry-run");
-    assert.equal(dry.phases.length, 6);
+    assert.equal(dry.phases.length, 8);
     assert.ok(dry.phases.some((phase) => phase.name === "phase2-cursor-box"));
     assert.ok(dry.phases.some((phase) => phase.name === "phase4-site-abilities-mcp"));
+    assert.ok(dry.phases.some((phase) => phase.name === "phase6-real-big-sites"));
+    assert.ok(dry.phases.some((phase) => phase.name === "phase8-filmstrip"));
     const report = await readFile(join(out, "mac-soak-report.md"), "utf8");
     assert.ok(report.includes("# Graft macOS Soak Report"));
+    assert.ok(report.includes("phase6-real-big-sites"));
     assert.ok(report.includes("Autonomous QA (OpenCode Go)"));
     assert.ok(report.includes("P0 / P1 / P2"));
     assert.ok(report.includes("Graft Spend"));
@@ -369,7 +509,7 @@ test("runMacSoak dry-run and isolated phase-failure mock produce the full Pass-1
       assert.equal(mock.phases.length, 4);
       assert.equal(mock.phases[1].ok, false);
       assert.equal(mock.phases[2].ok, true);
-      assert.equal(mock.phases[3].name, "phase7-qa-spend");
+      assert.equal(mock.phases[3].name, "phase9-qa-spend");
     } finally {
       await rm(mockOut, { recursive: true, force: true });
     }

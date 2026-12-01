@@ -7,6 +7,7 @@ import { parseCellJson, runGraft, runGraftCell } from "./cli-exec.mjs";
 const SESSION = "mac-soak-browser";
 
 async function controlCell() {
+  // Deterministic fixture: the iframe and form fill stay local so their assertions are exact.
   const code = [
     'const page = await browser.openTab("https://example.com");',
     "await page.waitForLoad();",
@@ -52,61 +53,61 @@ async function controlCell() {
 
 async function actCell() {
   const code = [
-    'const page = await browser.openTab("https://example.com");',
+    'const page = await browser.openTab("https://en.wikipedia.org/wiki/Apollo_11");',
     "await page.waitForLoad();",
-    "await page.evaluate(() => {",
-    '  const button = document.createElement("button");',
-    '  button.id = "soak-cart"; button.textContent = "Add the large size to the cart";',
-    '  button.onclick = () => { document.body.dataset.soakCart = "added"; };',
-    "  document.body.append(button);",
-    "});",
-    "await page.waitForTimeout(600);",
-    "const first = await page.act('click the Add the large size to the cart button');",
-    "const second = await page.act('click the Add the large size to the cart button');",
-    "const observed = await page.observe('every field of the form');",
-    "const extracted = await page.extract('the page heading text');",
-    "const added = await page.evaluate(() => document.body.dataset.soakCart || null);",
-    "const closed = await page.close();",
-    "return JSON.stringify({ first: { ok: first?.ok, cached: first?.cached }, second: { ok: second?.ok, cached: second?.cached }, observed: Array.isArray(observed) ? observed.length : null, extracted: JSON.stringify(extracted).slice(0, 200), added });",
+    "const first = await page.act('click the Contents link');",
+    "const second = await page.act('click the Contents link');",
+    "const observed = await page.observe('every link in the Contents box');",
+    "const extracted = await page.extract('the article title');",
+    "const heading = await page.title();",
+    "await page.close();",
+    "return JSON.stringify({ first: { ok: first?.ok, cached: first?.cached }, second: { ok: second?.ok, cached: second?.cached }, observed: Array.isArray(observed) ? observed.length : null, extracted: JSON.stringify(extracted).slice(0, 200), heading });",
   ].join("\n");
   const res = await runGraftCell(code, { session: SESSION, timeoutSec: 180, timeoutMs: 190_000 });
   const detail = parseCellJson(res);
   return {
-    ok: res.code === 0 && detail?.first?.ok === true && detail?.second?.cached === true,
+    ok:
+      res.code === 0 &&
+      detail?.first?.ok === true &&
+      detail?.second?.cached === true &&
+      /Apollo 11/i.test(String(detail?.heading ?? "")),
     exitCode: res.code,
     detail,
   };
 }
 
 async function crawlAndSearch() {
-  const crawl = await runGraft(["crawl", "https://example.com", "--limit", "2"], {
-    timeoutMs: 90_000,
-  });
-  const search = await runGraft(["search", "Open Library", "--engine", "web", "--limit", "3"], {
+  const crawl = await runGraft(
+    ["crawl", "https://en.wikipedia.org/wiki/Apollo_11", "--limit", "2"],
+    {
+      timeoutMs: 90_000,
+    },
+  );
+  const search = await runGraft(["search", "Apollo 11", "--engine", "web", "--limit", "3"], {
     timeoutMs: 90_000,
   });
   return {
     ok:
       crawl.code === 0 &&
-      /Example Domain/i.test(crawl.stdout) &&
+      /Apollo 11/i.test(crawl.stdout) &&
       search.code === 0 &&
       search.stdout.trim().length > 40,
-    crawl: { exitCode: crawl.code, hasHeading: /Example Domain/i.test(crawl.stdout) },
+    crawl: { exitCode: crawl.code, hasHeading: /Apollo 11/i.test(crawl.stdout) },
     search: { exitCode: search.code, bytes: search.stdout.trim().length },
   };
 }
 
 async function memoryAndNetworkCell() {
   const code = [
-    'const page = await browser.openTab("https://example.com");',
+    'const page = await browser.openTab("https://news.ycombinator.com");',
     "await page.waitForLoad();",
     "await page.waitForTimeout(500);",
     "await page.network.start({ types: 'all' });",
     "await page.reload();",
     "await page.waitForLoad();",
-    "const requests = await page.network.list({ match: 'example.com' });",
-    'const history = await browser.history.search("example", { max: 5 });',
-    'const bookmarks = await browser.bookmarks.search("example", { max: 5 });',
+    "const requests = await page.network.list({ match: 'ycombinator' });",
+    'const history = await browser.history.search("ycombinator", { max: 5 });',
+    'const bookmarks = await browser.bookmarks.search("wikipedia", { max: 5 });',
     "const tabs = await browser.tabs();",
     "await page.close();",
     "return JSON.stringify({ requests: Array.isArray(requests) ? requests.length : null, history: Array.isArray(history) ? history.length : null, bookmarks: Array.isArray(bookmarks) ? bookmarks.length : null, tabs: Array.isArray(tabs) ? tabs.length : null });",

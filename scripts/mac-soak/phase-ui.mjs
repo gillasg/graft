@@ -14,7 +14,8 @@ import {
   waitForOrbFrameText,
 } from "./orb-probe.mjs";
 
-const PAGE_URL = "https://example.com";
+const PAGE_URL = "https://news.ycombinator.com";
+const PAGE_URL_HOST = "news.ycombinator.com";
 const HALT_TASK =
   "Open https://openlibrary.org/search?q=dune and summarize the first five results with their authors and years.";
 
@@ -47,7 +48,7 @@ async function openSoakPage() {
 async function ensureBoxOpen(ctx, state) {
   if (state?.open) return state;
   await pressSummonShortcut();
-  return waitForOrb(ctx.cdpPort, "example.com", (orb) => orb.open === true, 25_000);
+  return waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === true, 25_000);
 }
 
 async function submitInBox(ctx, text) {
@@ -87,14 +88,14 @@ async function readAnswer(chatId) {
 
 async function startBoxChat(ctx, text) {
   const before = chatSnapshot(await listChats());
-  const opened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, "example.com"));
+  const opened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
   await submitInBox(ctx, text);
   const chat = await waitForChat(ctx, (item) => !before.has(item.chatId), 90_000);
   return { opened: Boolean(opened?.open), chat };
 }
 
 async function replyInChat(ctx, chatId, text) {
-  const sent = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, "example.com"));
+  const sent = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
   await submitInBox(ctx, text);
   const settled = await waitChatSettled(ctx, chatId, 180_000);
   const answer = await readAnswer(chatId);
@@ -114,14 +115,14 @@ async function conversationTurns(ctx, chatId) {
 async function draftRetention(ctx) {
   const markerA = `DRAFT_A_${Date.now()}`;
   const markerB = `DRAFT_B_${Date.now()}`;
-  await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, "example.com"));
+  await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
   await activateChrome();
   await typeText(markerA);
   await pressKey(53);
   await delay(700);
-  const tucked = await waitForOrb(ctx.cdpPort, "example.com", (orb) => orb.open === false, 8000);
-  const tuckedShot = await captureProof(ctx, "cursor-box-tucked", "example.com");
-  const reopened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, "example.com"));
+  const tucked = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === false, 8000);
+  const tuckedShot = await captureProof(ctx, "cursor-box-tucked", PAGE_URL_HOST);
+  const reopened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
   await activateChrome();
   await typeText(markerB);
   const copied = await runAppleScriptSafe([
@@ -158,28 +159,28 @@ async function clearFocusedField() {
 }
 
 async function clickOutsideTucks(ctx) {
-  await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, "example.com"));
-  await clickPage(ctx.cdpPort, "example.com", 400, 600);
+  await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
+  await clickPage(ctx.cdpPort, PAGE_URL_HOST, 6, 6);
   await delay(500);
-  const tucked = await waitForOrb(ctx.cdpPort, "example.com", (orb) => orb.open === false, 8000);
-  const shot = await captureProof(ctx, "cursor-box-click-outside", "example.com");
+  const tucked = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === false, 8000);
+  const shot = await captureProof(ctx, "cursor-box-click-outside", PAGE_URL_HOST);
   return { ok: Boolean(tucked), tucked: Boolean(tucked), shot: shot.name };
 }
 
 async function pillReopenWhileRunning(ctx) {
   const started = await startBoxChat(ctx, HALT_TASK);
   if (!started.chat) return { ok: false, error: "Long task never created a chat" };
-  const running = await waitForOrb(ctx.cdpPort, "example.com", (orb) => orb.run === true, 30_000);
-  await clickPage(ctx.cdpPort, "example.com", 400, 600);
+  const running = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.run === true, 30_000);
+  await clickPage(ctx.cdpPort, PAGE_URL_HOST, 6, 6);
   await delay(600);
-  const folded = await waitForOrb(ctx.cdpPort, "example.com", (orb) => orb.open === false, 8000);
-  const foldedShot = await captureProof(ctx, "cursor-box-working-bar", "example.com");
+  const folded = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === false, 8000);
+  const foldedShot = await captureProof(ctx, "cursor-box-working-bar", PAGE_URL_HOST);
   const point = folded?.hitPoint;
-  const clicked = point ? await clickPage(ctx.cdpPort, "example.com", point.x, point.y) : false;
+  const clicked = point ? await clickPage(ctx.cdpPort, PAGE_URL_HOST, point.x, point.y) : false;
   const reopened = clicked
-    ? await waitForOrb(ctx.cdpPort, "example.com", (orb) => orb.open === true, 12_000)
+    ? await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === true, 12_000)
     : undefined;
-  const openShot = await captureProof(ctx, "cursor-box-transcript-reopen", "example.com");
+  const openShot = await captureProof(ctx, "cursor-box-transcript-reopen", PAGE_URL_HOST);
   return {
     ok: Boolean(running) && Boolean(folded) && Boolean(reopened),
     chatId: started.chat.chatId,
@@ -193,10 +194,10 @@ async function pillReopenWhileRunning(ctx) {
 async function stopAndRecover(ctx, chatId) {
   await activateChrome();
   await pressKey(53);
-  const stopped = await waitForOrb(ctx.cdpPort, "example.com", (orb) => orb.run === false, 20_000);
+  const stopped = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.run === false, 20_000);
   const frameText = await waitForOrbFrameText(ctx.cdpPort, /stopped/i, 8000).catch(() => "");
   const label = frameText || (await readOrbFrameText(ctx.cdpPort).catch(() => ""));
-  const stoppedShot = await captureProof(ctx, "cursor-box-stopped", "example.com");
+  const stoppedShot = await captureProof(ctx, "cursor-box-stopped", PAGE_URL_HOST);
   const settled = await waitChatSettled(ctx, chatId, 120_000);
   const recovery = await startBoxChat(ctx, "Reply with ONLY the exact word: RECOVERED");
   let recovered = false;
@@ -204,7 +205,7 @@ async function stopAndRecover(ctx, chatId) {
     await waitChatSettled(ctx, recovery.chat.chatId, 180_000);
     recovered = /RECOVERED/i.test(await readAnswer(recovery.chat.chatId));
   }
-  const recoveryShot = await captureProof(ctx, "cursor-box-stop-recovery", "example.com");
+  const recoveryShot = await captureProof(ctx, "cursor-box-stop-recovery", PAGE_URL_HOST);
   return {
     ok: Boolean(stopped) && Boolean(settled) && recovered,
     stoppedSeen: Boolean(stopped),
@@ -259,8 +260,8 @@ async function handoffWaitingOnYou(ctx) {
     ].join("\n"),
     timeoutMs: 35_000,
   });
-  const card = await waitForOrb(ctx.cdpPort, "example.com", (orb) => orb.handoff === true, 20_000);
-  const shot = await captureProof(ctx, "handoff-waiting-on-you", "example.com");
+  const card = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.handoff === true, 20_000);
+  const shot = await captureProof(ctx, "handoff-waiting-on-you", PAGE_URL_HOST);
   await runGraft(["repl", "-", "--session", "mac-soak-ui", "--timeout", "20"], {
     input: 'await globalThis.__soakHandoff?.cancel?.(); return "cancelled";',
     timeoutMs: 25_000,
@@ -274,20 +275,20 @@ async function handoffWaitingOnYou(ctx) {
 
 async function exerciseBox(ctx) {
   const page = await openSoakPage();
-  const opened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, "example.com"));
-  const openShot = await captureProof(ctx, "cursor-box-open", "example.com");
+  const opened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
+  const openShot = await captureProof(ctx, "cursor-box-open", PAGE_URL_HOST);
   const first = await startBoxChat(ctx, "Reply with ONLY the exact word: PONG");
-  const runningShot = await captureProof(ctx, "cursor-box-running", "example.com");
+  const runningShot = await captureProof(ctx, "cursor-box-running", PAGE_URL_HOST);
   let firstAnswer = "";
   if (first.chat) {
     await waitChatSettled(ctx, first.chat.chatId, 180_000);
     firstAnswer = await readAnswer(first.chat.chatId);
   }
-  const answerShot = await captureProof(ctx, "cursor-box-answer", "example.com");
+  const answerShot = await captureProof(ctx, "cursor-box-answer", PAGE_URL_HOST);
   const turns = first.chat
     ? await conversationTurns(ctx, first.chat.chatId)
     : { reply: { ok: false }, wideTable: { ok: false } };
-  const wideShot = await captureProof(ctx, "cursor-box-wide-table", "example.com");
+  const wideShot = await captureProof(ctx, "cursor-box-wide-table", PAGE_URL_HOST);
   return {
     page,
     boxOpened: Boolean(opened?.open),

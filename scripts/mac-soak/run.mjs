@@ -2,12 +2,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launchChrome } from "./cli-exec.mjs";
+import { buildFilmstrip } from "./filmstrip.mjs";
 import { runBrowserPhase } from "./phase-browser.mjs";
 import { runFeaturesPhase } from "./phase-features.mjs";
 import { runHealthPhase } from "./phase-health.mjs";
 import { runHygienePhase } from "./phase-hygiene.mjs";
 import { runMcpPhase } from "./phase-mcp.mjs";
 import { renderSoakReport, runQaAndSpendPhase } from "./phase-qa.mjs";
+import { runRealSitesPhase } from "./phase-real-sites.mjs";
 import { runUiPhase } from "./phase-ui.mjs";
 import { aggregateSpend } from "./spend.mjs";
 
@@ -87,7 +89,9 @@ const DRY_PHASES = [
   "phase3-browser-capabilities",
   "phase4-site-abilities-mcp",
   "phase5-boosts-watchers-record-keychain",
-  "phase6-hygiene",
+  "phase6-real-big-sites",
+  "phase7-hygiene",
+  "phase8-filmstrip",
 ];
 
 async function runDryPlan(ctx) {
@@ -95,7 +99,10 @@ async function runDryPlan(ctx) {
     name,
     ok: true,
     durationMs: 0,
-    detail: { ok: true, dryRun: true },
+    detail:
+      name === "phase8-filmstrip"
+        ? { ok: true, dryRun: true, skipped: true, reason: "dry-run" }
+        : { ok: true, dryRun: true },
   }));
   const mcpProof = {
     dryRun: true,
@@ -158,7 +165,13 @@ function livePhaseTable(ctx) {
       timeoutMs: 300_000,
       run: () => runFeaturesPhase(ctx),
     },
-    { name: "phase6-hygiene", timeoutMs: 120_000, run: () => runHygienePhase(ctx) },
+    { name: "phase6-real-big-sites", timeoutMs: 900_000, run: () => runRealSitesPhase(ctx) },
+    { name: "phase7-hygiene", timeoutMs: 120_000, run: () => runHygienePhase(ctx) },
+    {
+      name: "phase8-filmstrip",
+      timeoutMs: 300_000,
+      run: () => buildFilmstrip({ outDir: ctx.outDir, cdpPort: ctx.cdpPort }),
+    },
   ];
 }
 
@@ -192,11 +205,11 @@ async function runLivePlan(ctx, customPhases) {
       captureBaselines(ctx, outcome);
       if (Array.isArray(outcome.detail?.chatResults))
         allChatResults.push(...outcome.detail.chatResults);
-      if (outcome.name === "phase6-hygiene") hygiene = outcome.detail;
+      if (outcome.name === "phase7-hygiene") hygiene = outcome.detail;
     }
     const qaRes = await runQaAndSpendPhase(ctx, phases, allChatResults, hygiene);
     phases.push({
-      name: "phase7-qa-spend",
+      name: "phase9-qa-spend",
       ok: qaRes.ok,
       durationMs: 0,
       error: qaRes.qaAudit?.error,
