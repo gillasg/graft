@@ -1,17 +1,23 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { cdpCall, cdpTargets, delay, execAsync, waitFor } from "./cli-exec.mjs";
 
-// The contact sheet that proves the soak happened: up to 16 labeled frames in a 4-column grid.
-// ffmpeg draws it when available; otherwise headless Chrome renders the same grid, so
-// screenshots/mac-soak-grid.png is produced on every macOS runner either way.
+// The contact sheets that prove the soak happened: a 16-frame overview across all phases, a
+// dedicated UI/UX sheet, and a dedicated real-world sites sheet. ffmpeg draws them when
+// available; otherwise headless Chrome renders the same grids, so the PNGs always exist.
 
 export const GRID_FILE = "mac-soak-grid.png";
+export const UI_GRID_FILE = "mac-soak-ui-grid.png";
+export const SITES_GRID_FILE = "mac-soak-sites-grid.png";
+export const GRID_FILES = [GRID_FILE, UI_GRID_FILE, SITES_GRID_FILE];
 export const HTML_FILE = "mac-soak-grid.html";
+export const VISUAL_INDEX_FILE = "visual-index.md";
 export const MAX_FRAMES = 16;
+export const UI_MAX_FRAMES = 16;
+export const SITE_MAX_FRAMES = 16;
 export const COLUMNS = 4;
 export const CELL_WIDTH = 480;
 export const IMAGE_HEIGHT = 300;
@@ -24,7 +30,7 @@ const FONT_CANDIDATES = [
   "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 ];
 
-/** Pure layout for the contact sheet: which frames, how many rows, and the pixel size. */
+/** Pure layout for a contact sheet: which frames, how many rows, and the pixel size. */
 export function planGrid(names, options = {}) {
   const columns = options.columns ?? COLUMNS;
   const maxFrames = options.maxFrames ?? MAX_FRAMES;
@@ -43,44 +49,97 @@ export function planGrid(names, options = {}) {
   };
 }
 
-/** Frames for the grid, balanced across the phases instead of one alphabetical pile. */
+/** Frames for a sheet, balanced across the phases instead of one alphabetical pile. */
 export async function collectFilmstripFrames(dir, options = {}) {
-  const maxFrames = options.maxFrames ?? MAX_FRAMES;
-  const names = (await readdir(dir).catch(() => []))
-    .filter((name) => name.endsWith(".png") && name !== GRID_FILE)
+  const names = await listScreenshotNames(dir);
+  const filter = options.filter ?? (() => true);
+  const order = options.order ?? orderFilmstripFrames;
+  return order(names.filter(filter), options.maxFrames ?? MAX_FRAMES, options.categoryOrder);
+}
+
+async function listScreenshotNames(dir) {
+  const grids = new Set(GRID_FILES);
+  return (await readdir(dir).catch(() => []))
+    .filter((name) => name.endsWith(".png") && !grids.has(name) && !name.endsWith("-cdp.png"))
     .sort();
-  const primary = names.filter((name) => !name.endsWith("-cdp.png"));
-  return orderFilmstripFrames(primary.length > 0 ? primary : names, maxFrames);
 }
 
 export function frameCategory(name) {
   if (name.startsWith("site-actions-")) return "real-actions";
   if (name.startsWith("site-")) return "real-sites";
+  if (name.startsWith("ux-")) return "macos-ux";
+  if (name.startsWith("sp-")) return "side-panel-audit";
+  if (name.startsWith("macos-")) return "macos-native";
   if (name.startsWith("cursor-box")) return "cursor-box";
   if (name.startsWith("side-panel")) return "side-panel";
   if (name.startsWith("handoff")) return "handoff";
+  if (name.startsWith("post-features")) return "features";
   return "other";
 }
 
-const CATEGORY_ORDER = [
+export const CATEGORY_ORDER = [
   "cursor-box",
   "real-sites",
   "real-actions",
+  "macos-ux",
+  "side-panel-audit",
+  "macos-native",
   "side-panel",
   "handoff",
+  "features",
   "other",
 ];
 
+export const UI_CATEGORY_ORDER = [
+  "cursor-box",
+  "macos-ux",
+  "side-panel-audit",
+  "handoff",
+  "macos-native",
+  "side-panel",
+  "features",
+  "other",
+];
+
+const UI_CATEGORIES = new Set([
+  "cursor-box",
+  "macos-ux",
+  "side-panel-audit",
+  "macos-native",
+  "side-panel",
+  "handoff",
+  "features",
+]);
+
+/** A frame that belongs on the dedicated UI/UX contact sheet. */
+export function isUiFrame(name) {
+  return UI_CATEGORIES.has(frameCategory(name));
+}
+
+/** A frame that belongs on the dedicated real-world sites contact sheet. */
+export function isSiteFrame(name) {
+  const category = frameCategory(name);
+  return category === "real-sites" || category === "real-actions";
+}
+
 /** Round-robin across categories so every phase reaches the contact sheet. */
-export function orderFilmstripFrames(names, maxFrames = MAX_FRAMES) {
-  const groups = new Map(CATEGORY_ORDER.map((category) => [category, []]));
-  for (const name of names) groups.get(frameCategory(name)).push(name);
+export function orderFilmstripFrames(
+  names,
+  maxFrames = MAX_FRAMES,
+  categoryOrder = CATEGORY_ORDER,
+) {
+  const groups = new Map(categoryOrder.map((category) => [category, []]));
+  for (const name of names) {
+    const category = frameCategory(name);
+    const target = groups.get(category) ?? groups.get("other");
+    target?.push(name);
+  }
   for (const list of groups.values()) list.sort();
   const ordered = [];
   let progressed = true;
   while (ordered.length < maxFrames && progressed) {
     progressed = false;
-    for (const category of CATEGORY_ORDER) {
+    for (const category of categoryOrder) {
       const list = groups.get(category);
       if (list.length === 0) continue;
       ordered.push(list.shift());
@@ -125,6 +184,73 @@ figcaption { padding: 8px 10px; font: 13px ui-monospace, SFMono-Regular, Menlo, 
 <p>${plan.frameCount} frame${plan.frameCount === 1 ? "" : "s"} · ${plan.columns} columns · Retina PNGs</p></header>
 <main>${cells.join("")}</main></body></html>
 `;
+}
+
+/** A PNG's pixel size from its IHDR header, or null when the bytes are not a PNG. */
+export function pngSizeFromBuffer(buffer) {
+  if (!buffer || buffer.length < 24) return null;
+  if (buffer.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") return null;
+  return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+}
+
+export async function readPngSize(path) {
+  const handle = await open(path, "r");
+  try {
+    const buffer = Buffer.alloc(24);
+    const { bytesRead } = await handle.read(buffer, 0, 24, 0);
+    return bytesRead < 24 ? null : pngSizeFromBuffer(buffer);
+  } finally {
+    await handle.close();
+  }
+}
+
+export function phaseLabelFor(name) {
+  if (name.startsWith("site-")) return "phase6-real-big-sites";
+  if (/^(ux|sp|macos)-/.test(name)) return "phase6b-macos-ux-resilience";
+  if (/^(cursor-box|handoff|side-panel)/.test(name)) return "phase2-cursor-box";
+  if (/^(post-features|boost|watcher)/.test(name)) return "phase5-boosts-watchers-record-keychain";
+  if (name.startsWith("mac-soak-") && name.endsWith("-grid.png")) return "phase8-filmstrip";
+  return "unlabelled";
+}
+
+export function renderVisualIndex({ entries }) {
+  const lines = [
+    "# Mac soak visual index",
+    "",
+    `${entries.length} screenshot${entries.length === 1 ? "" : "s"} captured, Retina PNG.`,
+    "",
+    "| File | Dimensions | Phase | Bytes |",
+    "| --- | --- | --- | ---: |",
+  ];
+  for (const entry of entries) {
+    const size = entry.width && entry.height ? `${entry.width}×${entry.height}` : "unknown";
+    lines.push(`| ${entry.file} | ${size} | ${entry.phase} | ${entry.bytes} |`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** Every captured PNG with its pixel size and the phase that produced it. */
+export async function writeVisualIndex(dir, names) {
+  const entries = [];
+  for (const name of names) {
+    const path = join(dir, name);
+    const info = await stat(path).catch(() => null);
+    if (!info) continue;
+    const size = await readPngSize(path).catch(() => null);
+    entries.push({
+      file: name,
+      width: size?.width ?? null,
+      height: size?.height ?? null,
+      bytes: info.size,
+      phase: phaseLabelFor(name),
+    });
+  }
+  entries.sort(
+    (left, right) => left.phase.localeCompare(right.phase) || left.file.localeCompare(right.file),
+  );
+  const path = join(dir, VISUAL_INDEX_FILE);
+  await writeFile(path, renderVisualIndex({ entries }), "utf8");
+  return { path, entries };
 }
 
 async function findFont() {
@@ -269,39 +395,36 @@ async function makeGridWithChrome({ ctx, htmlPath, outPath, plan }) {
   }));
 }
 
-/**
- * Build screenshots/mac-soak-grid.png from the soak's own PNGs. Never throws: every renderer
- * failure becomes a recorded reason, and the HTML sheet stays beside the PNG for inspection.
- */
-export async function buildFilmstrip({ outDir, cdpPort, dryRun = false, maxFrames = MAX_FRAMES }) {
-  const dir = join(outDir, "screenshots");
-  const outPath = join(dir, GRID_FILE);
-  const htmlPath = join(dir, HTML_FILE);
-  if (dryRun) return { ok: true, skipped: true, reason: "dry-run", grid: null, frames: [] };
-  await mkdir(dir, { recursive: true });
-  const names = await collectFilmstripFrames(dir, { maxFrames });
-  if (names.length === 0) {
-    return { ok: true, skipped: true, reason: "no-frames", grid: null, frames: [] };
+export const DEFAULT_RENDERERS = {
+  ffmpeg: (args) => makeGridWithFfmpeg(args),
+  chrome: (args) => makeGridWithChrome(args),
+};
+
+async function renderSheet(options) {
+  const { plan, dir, title, name, fileBase, cdpPort, renderers } = options;
+  const outPath = join(dir, name);
+  const htmlPath = join(dir, `${fileBase}.html`);
+  if (plan.frameCount === 0) {
+    return { name, ok: true, skipped: true, reason: "no-frames", png: null, html: null };
   }
-  const plan = planGrid(names, { maxFrames });
-  await writeFile(htmlPath, buildFilmstripHtml({ plan, dir }), "utf8");
+  await writeFile(htmlPath, buildFilmstripHtml({ plan, dir, title }), "utf8");
   const attempts = [];
   const ctx = { cdpPort };
-  const ffmpeg = await makeGridWithFfmpeg({ plan, dir, outPath }).catch((error) => ({
+  const ffmpeg = await renderers.ffmpeg({ plan, dir, outPath }).catch((error) => ({
     ok: false,
     reason: String(error?.message ?? error),
   }));
   attempts.push({ renderer: "ffmpeg", ...ffmpeg });
   if (!ffmpeg.ok) {
-    const chrome = await makeGridWithChrome({ ctx, htmlPath, outPath, plan });
+    const chrome = await renderers.chrome({ ctx, htmlPath, outPath, plan });
     attempts.push({ renderer: "chrome", ...chrome });
   }
   const rendered = attempts.some((attempt) => attempt.ok);
   return {
+    name,
     ok: rendered,
-    grid: rendered ? outPath : null,
+    png: rendered ? outPath : null,
     html: htmlPath,
-    frames: names,
     plan: {
       columns: plan.columns,
       rows: plan.rows,
@@ -310,5 +433,111 @@ export async function buildFilmstrip({ outDir, cdpPort, dryRun = false, maxFrame
       frameCount: plan.frameCount,
     },
     attempts,
+  };
+}
+
+function sheetSpecs(names, maxFrames) {
+  return [
+    {
+      key: "overview",
+      name: GRID_FILE,
+      fileBase: "mac-soak-grid",
+      title: "Graft macOS soak",
+      plan: planGrid(orderFilmstripFrames(names, maxFrames), { maxFrames }),
+    },
+    {
+      key: "ui",
+      name: UI_GRID_FILE,
+      fileBase: "mac-soak-ui-grid",
+      title: "Graft macOS soak · UI and UX",
+      plan: planGrid(
+        orderFilmstripFrames(names.filter(isUiFrame), UI_MAX_FRAMES, UI_CATEGORY_ORDER),
+        { maxFrames: UI_MAX_FRAMES },
+      ),
+    },
+    {
+      key: "sites",
+      name: SITES_GRID_FILE,
+      fileBase: "mac-soak-sites-grid",
+      title: "Graft macOS soak · real-world sites",
+      plan: planGrid(
+        orderFilmstripFrames(names.filter(isSiteFrame), SITE_MAX_FRAMES, [
+          "real-sites",
+          "real-actions",
+        ]),
+        { maxFrames: SITE_MAX_FRAMES },
+      ),
+    },
+  ];
+}
+
+function gridResult(sheets) {
+  const required = sheets.filter((sheet) => !sheet.skipped);
+  const rendered = required.filter((sheet) => sheet.ok);
+  const empty = required.length === 0;
+  return {
+    ok: empty || rendered.length === required.length,
+    reason: empty ? "no-frames" : undefined,
+  };
+}
+
+function sheetPath(sheets, name) {
+  const sheet = sheets.find((entry) => entry.name === name);
+  return sheet ? sheet.png : null;
+}
+
+/**
+ * Build the overview, UI and sites contact sheets plus the visual index. Never throws: every
+ * renderer failure becomes a recorded reason, and each HTML sheet stays beside its PNG.
+ */
+export async function buildFilmstrip({
+  outDir,
+  cdpPort,
+  dryRun = false,
+  maxFrames = MAX_FRAMES,
+  renderers = DEFAULT_RENDERERS,
+}) {
+  const dir = join(outDir, "screenshots");
+  if (dryRun) {
+    return {
+      ok: true,
+      skipped: true,
+      reason: "dry-run",
+      grid: null,
+      uiGrid: null,
+      sitesGrid: null,
+      visualIndex: null,
+      frames: [],
+    };
+  }
+  await mkdir(dir, { recursive: true });
+  const names = await listScreenshotNames(dir);
+  const sheets = [];
+  for (const spec of sheetSpecs(names, maxFrames)) {
+    sheets.push(
+      await renderSheet({
+        plan: spec.plan,
+        dir,
+        title: spec.title,
+        name: spec.name,
+        fileBase: spec.fileBase,
+        cdpPort,
+        renderers,
+      }),
+    );
+  }
+  const visualIndex = await writeVisualIndex(dir, [...names, ...GRID_FILES]);
+  const state = gridResult(sheets);
+  return {
+    ok: state.ok,
+    reason: state.reason,
+    grid: sheetPath(sheets, GRID_FILE),
+    uiGrid: sheetPath(sheets, UI_GRID_FILE),
+    sitesGrid: sheetPath(sheets, SITES_GRID_FILE),
+    visualIndex: visualIndex.path,
+    frames: names,
+    sheets,
+    plan: sheets[0].plan,
+    attempts: sheets.flatMap((sheet) => sheet.attempts ?? []),
   };
 }

@@ -50,8 +50,8 @@ const MATRIX = `Capability matrix to verify, in this order:
 1. Install, daemon and stutter: \`graft doctor --json\` (every required check ok), \`graft status --json\`, \`graft browsers --json\`, the launchd service (\`launchctl print gui/$(id -u)/com.graft.daemon\`), the native messaging manifest, and the daemon log's event-loop block count and worst block (\`~/Library/Application Support/Graft/daemon-launchd.log\`).
 2. Cursor box and side panel: summon with the Alt+Shift+Space shortcut on a real big site, submit a task, Reply in the same chat, keep a draft across tuck and reopen, tuck with Esc and with a click outside, click the tucked pill to reopen the live transcript, Stop mid-run and read the "Stopped" label, then send an immediate follow-up, render a wide production table, open the side panel and confirm it shows the same chat, and trigger a hand-off card that says it waits on you.
 3. Browser control and reading on real pages: multi-step \`browser_code\` interaction, an iframe (list frames, click inside one), one-call \`page.fillForm\`, \`page.act\` twice (the second must be cached with no model call) on Wikipedia or HN, \`page.observe\`, \`page.extract\`, \`page.read\` on a real page, \`graft crawl\` on a real site, web search, browsing memory (history, bookmarks, tabs), network capture (\`page.network.start\` then \`page.network.list\`), and the blocked-site rule (block a site, confirm the open is refused cleanly, unblock it).
-4. Site to API and abilities on the fresh site: map a live search endpoint, save a named read ability, run \`graft abilities test --all\`, confirm no cookie, bearer or API key is stored in the saved site files, replay the saved operation through \`graft call <site> <op> ... --transport page\` with zero model calls and no leaked tab (this is the $0 rung-0 replay), and export OpenAPI with \`graft export <site> --out <dir>\` then check \`openapi.json\` lists paths.
-5. Live MCP over stdio and Streamable HTTP: \`graft mcp\` over stdio (initialize, tools/list, a tools/call against the mapped site), then \`graft mcp token create\`, \`graft mcp --http --port <free>\` with a 401 before the token, an authenticated initialize/tools/list/tools/call, and \`graft mcp token revoke\` with a 401 afterwards.
+4. Site to API and abilities on the fresh sites: map a live search or read endpoint, save a named read ability, run \`graft abilities test --all\`, confirm no cookie, bearer or API key is stored in the saved site files, replay the saved operation through \`graft call <site> <op> ... --transport page\` with zero model calls and no leaked tab (this is the $0 rung-0 replay), and export OpenAPI with \`graft export <site> --out <dir>\` then check \`openapi.json\` lists paths. When two fresh sites are listed above, both must pass.
+5. Live MCP over stdio and Streamable HTTP: \`graft mcp\` over stdio (initialize, tools/list, a tools/call against every mapped site), then \`graft mcp token create\`, \`graft mcp --http --port <free>\` with a 401 before the token, an authenticated initialize/tools/list/tools/call, and \`graft mcp token revoke\` with a 401 afterwards. A write operation must never be the call target.
 6. Boosts, watchers, recording and Keychain: save a boost on a real big site, reload the page to prove it applies and persists, then delete it; create a watcher, run it, confirm a skip reason and that a failing watcher appears in \`graft attention\`, then delete it; check a short \`graft record\` take produced a non-empty MP4 and deleted its raw frames; round-trip the macOS Keychain with \`graft signin grant|remove\` and confirm no dialog deadlock.
 7. Hygiene: zero leaked tabs (\`graft tabs --json\`), zero duplicate bookmarks, no leftover automations, boosts or MCP tokens, and the daemon's event-loop blocks over the whole run.`;
 
@@ -59,20 +59,34 @@ const MATRIX = `Capability matrix to verify, in this order:
 function sweepSection() {
   return `Real big-site sweep, honesty first:
 ${realSiteLines()}
-- On every site that loads, run real Graft actions: read the main structured list or table, use the site's own search or a real in-page click, check console errors and network capture. Aim for at least six live big sites, including heavy SPAs (Amazon, YouTube, GitHub, Wikipedia, HN, OpenLibrary).
-- If a site shows a datacenter CAPTCHA, a Cloudflare challenge, or HTTP 403/429/503, do not force it and do not call it a product failure: record \`blocked\` with the site, the evidence and its screenshot, then try another big site immediately. Never mark a blocked site as passed.`;
+- On every site that loads, run real Graft actions: read the main structured list or table, use the site's own search or a real in-page click, scroll, check console errors and network capture. Aim for at least ten live big sites, including heavy SPAs (Amazon, YouTube, GitHub, Wikipedia, HN, OpenLibrary, Apple, Flipkart).
+- If a site shows a datacenter CAPTCHA, a Cloudflare challenge, a login wall, or HTTP 403/429/503, do not force it and do not call it a product failure: record \`blocked\` with the site, the evidence and its screenshot, then try another big site immediately. Never mark a blocked site as passed.`;
 }
 
-function runContext({ site, model, thinking, phaseSummary, screenshots, grid, outDir }) {
+function runContext({
+  site,
+  secondSite,
+  model,
+  thinking,
+  phaseSummary,
+  screenshots,
+  grid,
+  uiGrid,
+  sitesGrid,
+  outDir,
+}) {
   const shots = screenshots.length ? screenshots.join("\n- ") : "(none attached)";
+  const mcpSites = secondSite ? `${site} and ${secondSite}` : site;
   return [
     "You are the autonomous QA pilot for Graft, a Chrome extension, daemon and CLI that lets an agent drive the user's real browser.",
     "You run as OpenCode Go's DeepSeek V4.1 Flash at high reasoning on macOS. You work on the machine and audit the product as a demanding, adversarial user: run it, try to break it, watch it, and look at every screenshot.",
     "",
     "This run:",
     `- Product model under test: ${model} (thinking ${thinking}). It is not you and you never change it.`,
-    `- Fresh site for Site-to-API and MCP: ${site}`,
+    `- Fresh sites for Site-to-API and MCP: ${mcpSites}`,
     grid ? `- Contact sheet: ${grid}` : "- Contact sheet: not produced by the runner",
+    uiGrid ? `- UI/UX contact sheet: ${uiGrid}` : "",
+    sitesGrid ? `- Real-world sites contact sheet: ${sitesGrid}` : "",
     outDir ? `- Artifacts folder (save extra Retina glitch PNGs there): ${outDir}` : "",
     `- Phase summary produced by the deterministic runner: ${JSON.stringify(phaseSummary).slice(0, 7000)}`,
     `- Retina PNGs attached (absolute paths on this machine):\n- ${shots}`,
@@ -89,10 +103,32 @@ function glitchCaptureRule(outDir) {
 /**
  * Build the full brief. Kept as section joins so each part stays readable and testable.
  */
-export function buildQaBrief({ site, model, thinking, phaseSummary, screenshots, grid, outDir }) {
+export function buildQaBrief({
+  site,
+  secondSite,
+  model,
+  thinking,
+  phaseSummary,
+  screenshots,
+  grid,
+  uiGrid,
+  sitesGrid,
+  outDir,
+}) {
   const vision = [VISION_RULES, glitchCaptureRule(outDir)].filter(Boolean).join("\n");
   return `${[
-    runContext({ site, model, thinking, phaseSummary, screenshots, grid, outDir }),
+    runContext({
+      site,
+      secondSite,
+      model,
+      thinking,
+      phaseSummary,
+      screenshots,
+      grid,
+      uiGrid,
+      sitesGrid,
+      outDir,
+    }),
     GROUND_RULES,
     ADVERSARIAL,
     sweepSection(),
