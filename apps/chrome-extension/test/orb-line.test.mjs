@@ -218,7 +218,7 @@ const footer = {
   ],
 };
 
-test("a finished answer shows the echo, the prose and a hover-only duration + Copy foot", async () => {
+test("a finished answer shows the echo, the prose with an inline Copy button, and no footer row", async () => {
   const orb = await view();
   const done = renderToStaticMarkup(
     createElement(orb.OrbBox, {
@@ -236,16 +236,19 @@ test("a finished answer shows the echo, the prose and a hover-only duration + Co
   assert.match(done, /data-state="answer"/);
   assert.match(done, /isl-answer/);
   assert.match(done, /class="isl-echo-text">How many orders\?</);
-  assert.match(done, /class="isl-foot-time">33s</);
+  assert.match(done, /<p>Twenty three orders\.<span class="isl-copy-anchor">/);
   assert.match(done, /aria-label="Copy"/);
-  assert.doesNotMatch(done, /13:47|via skill|no model|0\.4s|Retry|Wrong answer|Learned|⚡/);
+  assert.doesNotMatch(
+    done,
+    /isl-foot|33s|13:47|via skill|no model|0\.4s|Retry|Wrong answer|Learned|⚡/,
+  );
   const running = renderToStaticMarkup(
     createElement(orb.OrbBox, {
       model: { ...model, line: { text: "Reading your orders · 23 found", more: false }, footer },
       actions,
     }),
   );
-  assert.doesNotMatch(running, /isl-foot/);
+  assert.doesNotMatch(running, /isl-foot|isl-copy/);
 });
 
 test("Compose never shows the X-Ray strip or the power row", async () => {

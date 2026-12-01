@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import type { PiEntryDto, PiMessageDto } from "@graft/protocol";
 import { copyTextToClipboard } from "./clipboard.js";
 
@@ -9,26 +9,30 @@ export interface MessageActionProps {
   onBranchEntry?: ((entryId: string) => Promise<void> | void) | undefined;
   actionsDisabled: boolean;
   text: string;
-  /** `33s`: the turn's duration, shown on its answer instead of a clock time. */
-  duration?: string | undefined;
 }
 
 export function MessageActions(props: MessageActionProps): ReactElement {
   const isUser = props.message?.role === "user";
   return (
     <div className={`message-actions ${isUser ? "for-user" : "for-assistant"}`}>
-      {isUser ? (
-        <MessageTime entry={props.entry} />
-      ) : props.duration ? (
-        <span className="message-duration">{props.duration}</span>
-      ) : null}
+      {isUser ? <MessageTime entry={props.entry} /> : null}
       <CopyAction text={props.text} isUser={isUser} />
       <RoleAction props={props} isUser={isUser} />
     </div>
   );
 }
 
-/** Edit for a user message. An answer's footer is only its duration and Copy. */
+/** Inline copy icon attached right after the last character of an assistant response. */
+export function InlineCopyAction({ text }: { text: string }): ReactElement | null {
+  if (!text.trim()) return null;
+  return (
+    <span className="inline-copy-anchor">
+      <CopyAction text={text} isUser={false} inline />
+    </span>
+  );
+}
+
+/** Edit for a user message. */
 function RoleAction({
   props,
   isUser,
@@ -47,8 +51,21 @@ function RoleAction({
   );
 }
 
-function CopyAction({ text, isUser }: { text: string; isUser: boolean }): ReactElement | null {
+function CopyAction({
+  text,
+  isUser,
+  inline = false,
+}: {
+  text: string;
+  isUser: boolean;
+  inline?: boolean;
+}): ReactElement | null {
   const [state, setState] = useState<"Copy" | "Copied" | "Copy failed">("Copy");
+  useEffect(() => {
+    if (state === "Copy") return undefined;
+    const timer = window.setTimeout(() => setState("Copy"), 1500);
+    return () => window.clearTimeout(timer);
+  }, [state]);
   if (!text.trim()) return null;
   const copy = async (): Promise<void> => {
     try {
@@ -61,18 +78,20 @@ function CopyAction({ text, isUser }: { text: string; isUser: boolean }): ReactE
   return (
     <button
       type="button"
-      className="message-copy"
+      className={inline ? "message-copy inline-copy" : "message-copy"}
       aria-label={`Copy ${isUser ? "user" : "assistant"} message`}
-      title={state === "Copy" ? "Copy message" : state}
+      title={state === "Copy" ? "Copy" : state}
       onClick={() => void copy()}
     >
-      {state === "Copied" || state === "Copy failed" ? (
-        <span className="message-copy-state">{state}</span>
-      ) : (
-        <CopyIcon />
-      )}
+      {copyBody(state, inline)}
     </button>
   );
+}
+
+function copyBody(state: "Copy" | "Copied" | "Copy failed", inline: boolean): ReactElement {
+  if (state === "Copy") return <CopyIcon />;
+  if (inline) return state === "Copied" ? <CheckIcon /> : <CopyIcon />;
+  return <span className="message-copy-state">{state}</span>;
 }
 
 function CopyIcon(): ReactElement {
@@ -80,6 +99,14 @@ function CopyIcon(): ReactElement {
     <svg viewBox="0 0 20 20" aria-hidden="true">
       <rect x="7" y="6" width="9" height="11" rx="1.5" />
       <path d="M13 6V4.5A1.5 1.5 0 0 0 11.5 3h-7A1.5 1.5 0 0 0 3 4.5v9A1.5 1.5 0 0 0 4.5 15H7" />
+    </svg>
+  );
+}
+
+function CheckIcon(): ReactElement {
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true">
+      <path d="m4.5 10.5 3.5 3.5 7.5-8" />
     </svg>
   );
 }

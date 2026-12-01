@@ -1,4 +1,5 @@
 import { Fragment, type ReactElement, type ReactNode } from "react";
+import { InlineCopyButton } from "./orb-view-parts.js";
 
 // A short answer shows whole in the cursor box: up to 8 rendered lines (about 460 characters), or
 // a table of at most 4 rows by 5 columns with up to 2 lines of text. A table of 4 or 5 columns
@@ -167,13 +168,30 @@ export function textRuns(lines: readonly string[]): TextRun[] {
   return runs;
 }
 
-function TextBlock({ lines }: { lines: readonly string[] }): ReactElement {
+function TextBlock({
+  lines,
+  endAction,
+}: {
+  lines: readonly string[];
+  endAction?: ReactNode | undefined;
+}): ReactElement {
+  const runs = textRuns(lines);
   return (
     <>
-      {textRuns(lines).map((run, index) => {
-        if (run.kind === "p") return <p key={index}>{inlineParts(run.items[0] ?? "")}</p>;
+      {runs.map((run, index) => {
+        const tail = index === runs.length - 1 ? endAction : undefined;
+        if (run.kind === "p")
+          return (
+            <p key={index}>
+              {inlineParts(run.items[0] ?? "")}
+              {tail}
+            </p>
+          );
         const items = run.items.map((item, itemIndex) => (
-          <li key={itemIndex}>{inlineParts(item)}</li>
+          <li key={itemIndex}>
+            {inlineParts(item)}
+            {itemIndex === run.items.length - 1 ? tail : undefined}
+          </li>
         ));
         return run.kind === "ul" ? <ul key={index}>{items}</ul> : <ol key={index}>{items}</ol>;
       })}
@@ -182,18 +200,34 @@ function TextBlock({ lines }: { lines: readonly string[] }): ReactElement {
 }
 
 /** The answer as formatted text: paragraphs, lists, bold, links, inline code and small tables. */
-export function AnswerInPlace({ text, clamp }: { text: string; clamp?: boolean }): ReactElement {
+export function AnswerInPlace({
+  text,
+  clamp,
+  onCopy,
+}: {
+  text: string;
+  clamp?: boolean;
+  onCopy?: (() => void) | undefined;
+}): ReactElement {
+  const blocks = answerBlocks(text.replace(/```[a-z]*\n?/gi, ""));
+  const lastIndex = blocks.length - 1;
+  const endAction = onCopy && text.trim() ? <InlineCopyButton onCopy={onCopy} /> : undefined;
+  const lastIsTable = blocks[lastIndex]?.kind === "table";
   return (
     <div className="isl-answer" data-clamp={clamp ? "8" : undefined}>
-      {answerBlocks(text.replace(/```[a-z]*\n?/gi, "")).map((block, index) =>
+      {blocks.map((block, index) =>
         block.kind === "table" ? (
           <AnswerTable key={index} rows={block.rows} />
         ) : (
           <Fragment key={index}>
-            <TextBlock lines={block.lines} />
+            <TextBlock
+              lines={block.lines}
+              endAction={index === lastIndex ? endAction : undefined}
+            />
           </Fragment>
         ),
       )}
+      {lastIsTable && endAction ? <div className="isl-answer-copy-tail">{endAction}</div> : null}
     </div>
   );
 }

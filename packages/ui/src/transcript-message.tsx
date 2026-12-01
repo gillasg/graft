@@ -1,10 +1,10 @@
 import { WorkspaceImage } from "./tool-images.js";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { PiContentBlockDto, PiMessageDto } from "@graft/protocol";
 import { BrowserContextCard, BrowserContextTranscriptChip } from "./browser-context-view.js";
 import { AnnotatedMessage } from "./annotated-message.js";
 import { ThinkingDisclosure } from "./thinking-disclosure.js";
-import { MessageActions } from "./message-actions.js";
+import { InlineCopyAction, MessageActions } from "./message-actions.js";
 import type { TranscriptRow } from "./transcript-model.js";
 import { failureTitle } from "./failure-title.js";
 
@@ -14,19 +14,17 @@ export function TranscriptMessage({
   onBranchEntry,
   actionsDisabled,
   hideThinking = false,
-  duration,
 }: {
   row: Exclude<TranscriptRow, { kind: "tool-group" }>;
   onEditEntry?: (entryId: string) => Promise<void> | void;
   onBranchEntry?: (entryId: string) => Promise<void> | void;
   actionsDisabled: boolean;
   hideThinking?: boolean;
-  /** `33s`: how long the turn took, on its answer's footer only. */
-  duration?: string | undefined;
 }): ReactElement | null {
-  const { message, entry, isUser, text, className } = messagePresentation(row);
+  const { message, entry, isUser, isAssistant, text, className } = messagePresentation(row);
   if (messageIsEmpty(message, hideThinking)) return null;
   const visibleMessage = messageWithoutThinking(message, hideThinking);
+  const inlineCopy = isAssistant && text.trim() ? <InlineCopyAction text={text} /> : undefined;
   return (
     <article className={`message-row ${className}`} data-pi-entry-id={entry?.entryId}>
       {isUser && message && <MessageContext message={message} />}
@@ -35,11 +33,15 @@ export function TranscriptMessage({
           <p className="message-text">Page context wasn’t linked to a user prompt.</p>
         )}
         {visibleMessage && (
-          <MessageBody message={visibleMessage} streaming={row.kind === "transient"} />
+          <MessageBody
+            message={visibleMessage}
+            streaming={row.kind === "transient"}
+            endAction={inlineCopy}
+          />
         )}
         <MessageNote message={message} />
       </div>
-      {messageActionsVisible(message, text, Boolean(entry)) && (
+      {isUser && messageActionsVisible(message, text, Boolean(entry)) && (
         <MessageActions
           message={message}
           entry={entry}
@@ -47,7 +49,6 @@ export function TranscriptMessage({
           onBranchEntry={onBranchEntry}
           actionsDisabled={actionsDisabled}
           text={text}
-          duration={duration}
         />
       )}
     </article>
@@ -76,25 +77,36 @@ function MessageContext({ message }: { message: PiMessageDto }): ReactElement | 
 function MessageBody({
   message,
   streaming,
+  endAction,
 }: {
   message: PiMessageDto;
   streaming: boolean;
+  endAction?: ReactNode | undefined;
 }): ReactElement {
   const content =
     message.role === "user"
       ? message.content.filter((block) => block.type !== "browser-context")
       : message.content;
-  return <MessageContent content={content} streaming={streaming} user={message.role === "user"} />;
+  return (
+    <MessageContent
+      content={content}
+      streaming={streaming}
+      user={message.role === "user"}
+      endAction={endAction}
+    />
+  );
 }
 
 function MessageContent({
   content,
   streaming,
   user,
+  endAction,
 }: {
   content: readonly PiContentBlockDto[];
   streaming: boolean;
   user: boolean;
+  endAction?: ReactNode | undefined;
 }): ReactElement {
   const text = content
     .filter((block): block is Extract<PiContentBlockDto, { type: "text" }> => block.type === "text")
@@ -135,7 +147,7 @@ function MessageContent({
           <MessageBlock block={block} streaming={streaming} key={messageBlockKey(block, index)} />
         );
       })}
-      {text && <AnnotatedMessage text={text} user={user} />}
+      {text && <AnnotatedMessage text={text} user={user} endAction={endAction} />}
     </>
   );
 }
