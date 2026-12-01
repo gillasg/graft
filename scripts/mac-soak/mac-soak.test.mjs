@@ -321,7 +321,12 @@ test("mac-soak.yml passes zero-tunnel, trigger, OpenCode and dual-secret static 
     assert.equal(yml.toLowerCase().includes(banned), false, `workflow must not contain ${banned}`);
   }
   assert.match(yml, /runs-on:\s*macos-26/);
-  assert.match(yml, /timeout-minutes:\s*75/);
+  assert.match(yml, /timeout-minutes:\s*90/);
+  assert.match(yml, /suite:/);
+  assert.match(yml, /second_mcp_site/);
+  assert.match(yml, /--second-site/);
+  assert.match(yml, /--suite/);
+  assert.match(yml, /mac-soak-private/);
   assert.match(yml, /Google Chrome for Testing/);
   assert.match(yml, /opencode\.ai\/v2\/install/);
   assert.match(yml, /auth import/);
@@ -480,10 +485,12 @@ test("runMacSoak dry-run and isolated phase-failure mock produce the full Pass-1
     const dry = await runMacSoak(["--out", out, "--dry-run", "--qa", "true"]);
     assert.equal(dry.ok, true);
     assert.equal(dry.mode, "dry-run");
-    assert.equal(dry.phases.length, 8);
+    assert.equal(dry.suite, "comprehensive");
+    assert.equal(dry.phases.length, 9);
     assert.ok(dry.phases.some((phase) => phase.name === "phase2-cursor-box"));
     assert.ok(dry.phases.some((phase) => phase.name === "phase4-site-abilities-mcp"));
     assert.ok(dry.phases.some((phase) => phase.name === "phase6-real-big-sites"));
+    assert.ok(dry.phases.some((phase) => phase.name === "phase6b-macos-ux-resilience"));
     assert.ok(dry.phases.some((phase) => phase.name === "phase8-filmstrip"));
     const report = await readFile(join(out, "mac-soak-report.md"), "utf8");
     assert.ok(report.includes("# Graft macOS Soak Report"));

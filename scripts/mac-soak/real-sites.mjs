@@ -28,6 +28,31 @@ export const REAL_SITES = [
   { slug: "openlibrary", url: "https://openlibrary.org", category: "reference" },
   { slug: "pypi-requests", url: "https://pypi.org/project/requests/", category: "dev" },
   { slug: "npm-react", url: "https://www.npmjs.com/package/react", category: "dev" },
+  {
+    slug: "mdn-fetch-api",
+    url: "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API",
+    category: "dev",
+  },
+  { slug: "arxiv-cs-ai", url: "https://arxiv.org/list/cs.AI/recent", category: "research" },
+  { slug: "flipkart", url: "https://www.flipkart.com", category: "commerce", heavy: true },
+  { slug: "apple-mac", url: "https://www.apple.com/mac/", category: "commerce", heavy: true },
+  { slug: "stripe-docs-api", url: "https://docs.stripe.com/api", category: "dev" },
+  { slug: "cloudflare-docs", url: "https://developers.cloudflare.com/", category: "dev" },
+  {
+    slug: "hacker-news-comments",
+    url: "https://news.ycombinator.com/item?id=1",
+    category: "news",
+  },
+  {
+    slug: "google-scholar",
+    url: "https://scholar.google.com/scholar?q=attention+is+all+you+need",
+    category: "research",
+  },
+  {
+    slug: "linkedin-jobs",
+    url: "https://www.linkedin.com/jobs/search?keywords=software+engineer",
+    category: "jobs",
+  },
 ];
 
 const BLOCK_STATUSES = new Map([
@@ -38,7 +63,7 @@ const BLOCK_STATUSES = new Map([
 
 const BLOCK_TITLES = [
   { reason: "robot-check", pattern: /robot check|are you a robot/i },
-  { reason: "cloudflare-challenge", pattern: /just a moment|attention required|cloudflare/i },
+  { reason: "cloudflare-challenge", pattern: /just a moment|attention required/i },
   { reason: "access-denied", pattern: /access denied|request blocked|403 forbidden/i },
 ];
 
@@ -54,7 +79,26 @@ const BLOCK_TEXT = [
   { reason: "google-block", needle: "unusual traffic from your computer network" },
   { reason: "robot-check", needle: "we just need to make sure you're not a robot" },
   { reason: "robot-check", needle: "request unsuccessful. incapsula" },
-  { reason: "access-denied", needle: "access denied" },
+];
+
+const LOGIN_WALL_URLS = [
+  /\/authwall(?:\/|$|\?)/i,
+  /\/uas\/login/i,
+  /\/login(?:\/|$|\?)/i,
+  /\/signin(?:\/|$|\?)/i,
+  /\/sign-in(?:\/|$)/i,
+  /\/checkpoint(?:\/|$|\?)/i,
+];
+
+const LOGIN_WALL_TITLES = [/^sign in\b/i, /^log in\b/i, /log in or sign up/i, /authwall/i];
+
+const LOGIN_WALL_TEXT = [
+  "join linkedin to see",
+  "authwall",
+  "sign in to continue to",
+  "log in to continue to",
+  "you must sign in to continue",
+  "please sign in to continue",
 ];
 
 function normalized(value) {
@@ -63,32 +107,72 @@ function normalized(value) {
     .trim();
 }
 
-/** True when a page is a datacenter CAPTCHA, Cloudflare challenge or hard robot block. */
-export function detectSiteBlock({ url = "", title = "", text = "", status = 0 } = {}) {
-  const code = Number(status) || 0;
-  const address = normalized(url);
-  const statusReason = BLOCK_STATUSES.get(code);
-  if (statusReason) {
-    return { blocked: true, reason: statusReason, evidence: `HTTP ${code}`, url: address };
-  }
-  const heading = normalized(title);
+function statusBlock(code, url) {
+  const reason = BLOCK_STATUSES.get(code);
+  return reason ? { blocked: true, reason, evidence: `HTTP ${code}`, url } : undefined;
+}
+
+function titleBlock(title, url) {
   for (const rule of BLOCK_TITLES) {
-    if (rule.pattern.test(heading)) {
+    if (rule.pattern.test(title)) {
       return {
         blocked: true,
         reason: rule.reason,
-        evidence: `title: ${heading.slice(0, 120)}`,
-        url: address,
+        evidence: `title: ${title.slice(0, 120)}`,
+        url,
       };
     }
   }
-  const body = normalized(text).toLowerCase();
+  return undefined;
+}
+
+function textBlock(text, url) {
   for (const rule of BLOCK_TEXT) {
-    if (body.includes(rule.needle)) {
-      return { blocked: true, reason: rule.reason, evidence: rule.needle, url: address };
+    if (text.includes(rule.needle)) {
+      return { blocked: true, reason: rule.reason, evidence: rule.needle, url };
     }
   }
-  return { blocked: false, reason: null, evidence: "", url: address };
+  return undefined;
+}
+
+/**
+ * A login wall is a real wall, not a product failure: the public URL redirected to an auth page
+ * or the page is the sign-in screen itself. Normal pages that merely mention "sign in" stay clean.
+ */
+function loginWallBlock(url, title, text) {
+  const address = url.toLowerCase();
+  if (LOGIN_WALL_URLS.some((pattern) => pattern.test(address))) {
+    return { blocked: true, reason: "login-wall", evidence: `auth URL: ${url.slice(0, 120)}`, url };
+  }
+  for (const pattern of LOGIN_WALL_TITLES) {
+    if (pattern.test(title)) {
+      return {
+        blocked: true,
+        reason: "login-wall",
+        evidence: `title: ${title.slice(0, 120)}`,
+        url,
+      };
+    }
+  }
+  for (const needle of LOGIN_WALL_TEXT) {
+    if (text.includes(needle)) {
+      return { blocked: true, reason: "login-wall", evidence: needle, url };
+    }
+  }
+  return undefined;
+}
+
+/** True when a page is a datacenter CAPTCHA, Cloudflare challenge, login wall or hard robot block. */
+export function detectSiteBlock({ url = "", title = "", text = "", status = 0 } = {}) {
+  const address = normalized(url);
+  const heading = normalized(title);
+  const body = normalized(text).toLowerCase();
+  const hit =
+    statusBlock(Number(status) || 0, address) ??
+    titleBlock(heading, address) ??
+    textBlock(body, address) ??
+    loginWallBlock(address, heading, body);
+  return hit ?? { blocked: false, reason: null, evidence: "", url: address };
 }
 
 /** The roster entry for a URL, matching either the full URL or its host. */
@@ -108,4 +192,11 @@ export function siteHost(url) {
       .toLowerCase()
       .replace(/^www\./, "");
   }
+}
+
+/** The roster slice a suite runs: standard keeps the original 13, comprehensive runs all 22. */
+export function selectRoster(limit) {
+  const count = Number(limit);
+  if (!Number.isFinite(count) || count <= 0) return REAL_SITES;
+  return REAL_SITES.slice(0, Math.min(count, REAL_SITES.length));
 }

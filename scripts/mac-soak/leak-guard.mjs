@@ -120,6 +120,11 @@ export function redactText(text, literalSecrets = []) {
   return out;
 }
 
+/** Redact both live secrets and every known token pattern from text bound for the artifacts. */
+export function redactForArtifacts(text, env = process.env) {
+  return redactText(String(text ?? ""), collectLiteralSecrets(env));
+}
+
 async function collectFiles(dir, files = []) {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {

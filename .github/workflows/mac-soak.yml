@@ -27,6 +27,19 @@ on:
         required: false
         default: https://openlibrary.org
         type: string
+      second_mcp_site:
+        description: Optional second public JSON site for the dual-site Site-to-API + MCP proof
+        required: false
+        default: https://hn.algolia.com
+        type: string
+      suite:
+        description: standard runs the 13-site triage sweep; comprehensive adds the 22-site gauntlet, dual-site MCP and macOS UX phase
+        required: false
+        default: comprehensive
+        type: choice
+        options:
+          - standard
+          - comprehensive
       run_qa_agent:
         description: Run the autonomous OpenCode QA pilot and Retina screenshot inspection
         required: false
@@ -40,7 +53,7 @@ permissions:
 jobs:
   soak:
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -276,6 +289,8 @@ jobs:
           GRAFT_SOAK_THINKING: ${{ inputs.thinking }}
           GRAFT_SOAK_QA_MODEL: ${{ inputs.qa_model }}
           GRAFT_SOAK_SITE: ${{ inputs.fresh_mcp_site }}
+          GRAFT_SOAK_SECOND_SITE: ${{ inputs.second_mcp_site }}
+          GRAFT_SOAK_SUITE: ${{ inputs.suite }}
           GRAFT_SOAK_QA: ${{ inputs.run_qa_agent }}
         run: |
           set -euo pipefail
@@ -286,6 +301,8 @@ jobs:
             --thinking "$GRAFT_SOAK_THINKING" \
             --qa-model "$GRAFT_SOAK_QA_MODEL" \
             --site "$GRAFT_SOAK_SITE" \
+            --second-site "$GRAFT_SOAK_SECOND_SITE" \
+            --suite "$GRAFT_SOAK_SUITE" \
             --qa "$GRAFT_SOAK_QA" \
             --chrome "$SOAK_CHROME_BIN" \
             --profile "$SOAK_CHROME_PROFILE" \
@@ -314,6 +331,7 @@ jobs:
           rm -rf "$HOME/.pi/agent/auth.json" "$HOME/.pi/agent/settings.json" "$RUNNER_TEMP/mac-soak-tmp-auth"
           rm -rf "$HOME/.local/share/opencode" "$HOME/.config/opencode" "$HOME/.local/state/opencode"
           rm -rf "$HOME/Library/Application Support/opencode" "$HOME/Library/Caches/opencode" "$HOME/Library/Logs/opencode"
+          rm -rf "${TMPDIR:-/tmp}/mac-soak-private" "$RUNNER_TEMP/mac-soak-private"
 
       - name: Pre-upload leak guard
         id: leak_guard

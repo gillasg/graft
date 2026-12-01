@@ -3,10 +3,12 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launchChrome } from "./cli-exec.mjs";
 import { buildFilmstrip } from "./filmstrip.mjs";
+import { redactForArtifacts } from "./leak-guard.mjs";
 import { runBrowserPhase } from "./phase-browser.mjs";
 import { runFeaturesPhase } from "./phase-features.mjs";
 import { runHealthPhase } from "./phase-health.mjs";
 import { runHygienePhase } from "./phase-hygiene.mjs";
+import { runMacosUxPhase } from "./phase-macos-ux.mjs";
 import { runMcpPhase } from "./phase-mcp.mjs";
 import { renderSoakReport, runQaAndSpendPhase } from "./phase-qa.mjs";
 import { runRealSitesPhase } from "./phase-real-sites.mjs";
@@ -14,12 +16,26 @@ import { runUiPhase } from "./phase-ui.mjs";
 import { aggregateSpend } from "./spend.mjs";
 
 export const DEFAULT_QA_MODEL = "opencode-go/deepseek-v4.1-flash#high";
+export const DEFAULT_SITE = "https://openlibrary.org";
+export const DEFAULT_SECOND_SITE = "https://hn.algolia.com";
+
+/** `standard` is the fast triage run; `comprehensive` is the Apple Silicon quality bar. */
+export const SUITE_PROFILES = {
+  standard: { label: "standard", siteLimit: 13, macosUx: false, dualSite: false },
+  comprehensive: { label: "comprehensive", siteLimit: 22, macosUx: true, dualSite: true },
+};
+
+export function suiteProfile(value) {
+  return SUITE_PROFILES[String(value ?? "").toLowerCase()] ?? SUITE_PROFILES.comprehensive;
+}
 
 const FLAG_MAP = {
   "--out": "outDir",
   "--model": "model",
   "--thinking": "thinking",
   "--site": "site",
+  "--second-site": "secondSite",
+  "--suite": "suite",
   "--qa": "qaRaw",
   "--qa-model": "qaModel",
   "--opencode": "opencodeBin",
@@ -29,6 +45,8 @@ const FLAG_MAP = {
   "--cdp-port": "cdpPort",
 };
 
+const OFF_VALUES = new Set(["none", "false", "off", ""]);
+
 export function parseSoakArgs(argv) {
   const opts = {
     outDir: resolve("mac-soak-artifacts"),
@@ -37,7 +55,9 @@ export function parseSoakArgs(argv) {
     qaModel: DEFAULT_QA_MODEL,
     opencodeBin: process.env.OPENCODE_BIN || "opencode",
     qaTimeoutMs: 720_000,
-    site: "https://openlibrary.org",
+    site: DEFAULT_SITE,
+    secondSite: DEFAULT_SECOND_SITE,
+    suite: "comprehensive",
     qa: true,
     dryRun: false,
     cdpPort: 9222,
@@ -52,6 +72,11 @@ export function parseSoakArgs(argv) {
     if (key && argv[i + 1]) opts[key] = argv[++i];
   }
   if (opts.qaRaw !== undefined) opts.qa = opts.qaRaw !== "false" && opts.qaRaw !== "0";
+  const profile = suiteProfile(opts.suite);
+  opts.suite = profile.label;
+  opts.siteLimit = profile.siteLimit;
+  opts.macosUx = profile.macosUx;
+  opts.dualSite = profile.dualSite && !OFF_VALUES.has(String(opts.secondSite).toLowerCase());
   opts.cdpPort = Number(opts.cdpPort) || 9222;
   opts.outDir = resolve(String(opts.outDir));
   return opts;
@@ -94,28 +119,44 @@ const DRY_PHASES = [
   "phase8-filmstrip",
 ];
 
-async function runDryPlan(ctx) {
-  const phases = DRY_PHASES.map((name) => ({
-    name,
-    ok: true,
-    durationMs: 0,
-    detail:
-      name === "phase8-filmstrip"
-        ? { ok: true, dryRun: true, skipped: true, reason: "dry-run" }
-        : { ok: true, dryRun: true },
-  }));
-  const mcpProof = {
+export function dryPhaseNames(ctx) {
+  const names = [...DRY_PHASES];
+  if (ctx.macosUx) names.splice(names.indexOf("phase7-hygiene"), 0, "phase6b-macos-ux-resilience");
+  return names;
+}
+
+function dryMcpProof(ctx) {
+  const sites = [ctx.site, ...(ctx.dualSite ? [ctx.secondSite] : [])];
+  return {
     dryRun: true,
     site: ctx.site,
-    stdio: { ok: true },
+    secondSite: ctx.dualSite ? ctx.secondSite : null,
+    sites,
+    stdio: { ok: true, sites: sites.length },
     streamableHttp: { ok: true, unauthStatus: 401 },
     abilitiesTest: { ok: true },
     rungZero: { ok: true, modelCalls: 0 },
     openapi: { ok: true, pathCount: 2 },
   };
+}
+
+function dryDetail(name) {
+  if (name === "phase8-filmstrip" || name === "phase6b-macos-ux-resilience") {
+    return { ok: true, dryRun: true, skipped: true, reason: "dry-run" };
+  }
+  return { ok: true, dryRun: true };
+}
+
+async function runDryPlan(ctx) {
+  const phases = dryPhaseNames(ctx).map((name) => ({
+    name,
+    ok: true,
+    durationMs: 0,
+    detail: dryDetail(name),
+  }));
   await writeFile(
     join(ctx.outDir, "mcp-proof.json"),
-    `${JSON.stringify(mcpProof, null, 2)}\n`,
+    redactForArtifacts(`${JSON.stringify(dryMcpProof(ctx), null, 2)}\n`),
     "utf8",
   );
   const spend = aggregateSpend({
@@ -155,24 +196,32 @@ async function runDryPlan(ctx) {
 }
 
 function livePhaseTable(ctx) {
-  return [
+  const table = [
     { name: "phase1-health-daemon", timeoutMs: 120_000, run: () => runHealthPhase(ctx) },
-    { name: "phase2-cursor-box", timeoutMs: 660_000, run: () => runUiPhase(ctx) },
+    { name: "phase2-cursor-box", timeoutMs: 600_000, run: () => runUiPhase(ctx) },
     { name: "phase3-browser-capabilities", timeoutMs: 360_000, run: () => runBrowserPhase(ctx) },
-    { name: "phase4-site-abilities-mcp", timeoutMs: 540_000, run: () => runMcpPhase(ctx) },
+    { name: "phase4-site-abilities-mcp", timeoutMs: 960_000, run: () => runMcpPhase(ctx) },
     {
       name: "phase5-boosts-watchers-record-keychain",
       timeoutMs: 300_000,
       run: () => runFeaturesPhase(ctx),
     },
-    { name: "phase6-real-big-sites", timeoutMs: 900_000, run: () => runRealSitesPhase(ctx) },
+    { name: "phase6-real-big-sites", timeoutMs: 1_080_000, run: () => runRealSitesPhase(ctx) },
     { name: "phase7-hygiene", timeoutMs: 120_000, run: () => runHygienePhase(ctx) },
     {
       name: "phase8-filmstrip",
-      timeoutMs: 300_000,
+      timeoutMs: 240_000,
       run: () => buildFilmstrip({ outDir: ctx.outDir, cdpPort: ctx.cdpPort }),
     },
   ];
+  if (ctx.macosUx) {
+    table.splice(6, 0, {
+      name: "phase6b-macos-ux-resilience",
+      timeoutMs: 780_000,
+      run: () => runMacosUxPhase(ctx),
+    });
+  }
+  return table;
 }
 
 async function maybeLaunchBrowser(ctx) {
@@ -239,10 +288,12 @@ export async function writeCrashArtifacts(ctx, error) {
     ok: false,
     crashed: true,
     mode: ctx.dryRun ? "dry-run" : "live",
+    suite: ctx.suite,
     model: ctx.model,
     thinking: ctx.thinking,
     qaModel: ctx.qaModel,
     site: ctx.site,
+    secondSite: ctx.dualSite ? ctx.secondSite : null,
     phases,
     spend,
     hygiene: null,
@@ -252,7 +303,7 @@ export async function writeCrashArtifacts(ctx, error) {
   await writeFile(join(ctx.outDir, "crash.log"), `${new Date().toISOString()}\n${stack}\n`, "utf8");
   await writeFile(
     join(ctx.outDir, "summary.json"),
-    `${JSON.stringify(summary, null, 2)}\n`,
+    redactForArtifacts(`${JSON.stringify(summary, null, 2)}\n`),
     "utf8",
   );
   const report = renderSoakReport({
@@ -263,7 +314,7 @@ export async function writeCrashArtifacts(ctx, error) {
     hygiene: null,
     crash: stack,
   });
-  await writeFile(join(ctx.outDir, "mac-soak-report.md"), report, "utf8");
+  await writeFile(join(ctx.outDir, "mac-soak-report.md"), redactForArtifacts(report), "utf8");
   return summary;
 }
 
@@ -276,17 +327,20 @@ export async function runMacSoak(argv = process.argv.slice(2), overrides = {}) {
     const summary = {
       ok,
       mode: ctx.dryRun ? "dry-run" : "live",
+      suite: ctx.suite,
       model: ctx.model,
       thinking: ctx.thinking,
       qaModel: ctx.qaModel,
       site: ctx.site,
+      secondSite: ctx.dualSite ? ctx.secondSite : null,
+      siteLimit: ctx.siteLimit,
       phases: outcome.phases,
       spend: outcome.spend,
       hygiene: outcome.hygiene,
     };
     await writeFile(
       join(ctx.outDir, "summary.json"),
-      `${JSON.stringify(summary, null, 2)}\n`,
+      redactForArtifacts(`${JSON.stringify(summary, null, 2)}\n`),
       "utf8",
     );
     const report = renderSoakReport({
@@ -296,7 +350,7 @@ export async function runMacSoak(argv = process.argv.slice(2), overrides = {}) {
       qaAudit: outcome.qaAudit,
       hygiene: outcome.hygiene,
     });
-    await writeFile(join(ctx.outDir, "mac-soak-report.md"), report, "utf8");
+    await writeFile(join(ctx.outDir, "mac-soak-report.md"), redactForArtifacts(report), "utf8");
     return summary;
   } catch (error) {
     await writeCrashArtifacts(ctx, error).catch(() => undefined);
@@ -309,7 +363,7 @@ if (isMain) {
   try {
     const summary = await runMacSoak();
     process.stdout.write(
-      `${JSON.stringify({ ok: summary.ok, mode: summary.mode, totalUsd: summary.spend.total.costUsd, totalInr: summary.spend.total.costInr })}\n`,
+      `${JSON.stringify({ ok: summary.ok, mode: summary.mode, suite: summary.suite, totalUsd: summary.spend.total.costUsd, totalInr: summary.spend.total.costInr })}\n`,
     );
     if (!summary.ok) process.exitCode = 1;
   } catch (error) {

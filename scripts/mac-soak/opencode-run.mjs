@@ -1,7 +1,19 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execAsync } from "./cli-exec.mjs";
+import { collectLiteralSecrets, redactText } from "./leak-guard.mjs";
 import { buildQaArgs, QA_RESULT_MARKER } from "./qa-brief.mjs";
+
+export const PRIVATE_QA_DIR = "mac-soak-private";
+
+/**
+ * Raw driver streams stay outside the artifact folder: a model answer can quote secrets from
+ * live tool output, and the upload must stay clean even when that happens.
+ */
+export function privateQaDir(env = process.env) {
+  return env.GRAFT_SOAK_PRIVATE_DIR || join(tmpdir(), PRIVATE_QA_DIR);
+}
 
 function num(value) {
   return Number(value ?? 0);
@@ -106,8 +118,16 @@ export async function runOpencodeQa(options) {
   const parsed = parseOpencodeJsonl(res.stdout);
   const critique = extractCritique(parsed.answer);
   if (outDir) {
-    await writeFile(join(outDir, "qa-opencode.jsonl"), res.stdout, "utf8").catch(() => undefined);
-    await writeFile(join(outDir, "qa-opencode-answer.md"), `${parsed.answer}\n`, "utf8").catch(
+    const privateDir = privateQaDir();
+    await mkdir(privateDir, { recursive: true }).catch(() => undefined);
+    await writeFile(join(privateDir, "qa-opencode.jsonl"), res.stdout, "utf8").catch(
+      () => undefined,
+    );
+    await writeFile(join(privateDir, "qa-opencode-answer.md"), `${parsed.answer}\n`, "utf8").catch(
+      () => undefined,
+    );
+    const safeAnswer = redactText(parsed.answer, collectLiteralSecrets());
+    await writeFile(join(outDir, "qa-opencode-answer.md"), `${safeAnswer}\n`, "utf8").catch(
       () => undefined,
     );
   }
