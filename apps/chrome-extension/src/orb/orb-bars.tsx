@@ -11,7 +11,7 @@ import { InkDots } from "./orb-view-parts.js";
 export const GLYPHS = {
   popOut: "M6 4.5h5.5V10M11.5 4.5 4.5 11.5",
   stop: "M5 5h6v6H5z",
-  collapse: "M4.5 9.5 8 6l3.5 3.5",
+  collapse: "M4 6 8 10l4-4",
   send: "M8 12.5v-9M4.5 7 8 3.5 11.5 7",
   add: "M8 3.5v9M3.5 8h9",
   copy: "M5.5 5.5V3.5h7v7h-2M3.5 5.5h7v7h-7z",
@@ -197,8 +197,12 @@ export function TranscriptPane({
 }): ReactElement {
   return (
     <div className="isl-transcript">
-      <div className="isl-transcript-head">
-        <span className="isl-transcript-title">{running ? "Working" : "Transcript"}</span>
+      {/* No title: the turn below already says Working · 15s, so this bar keeps only its controls. */}
+      <div
+        className="isl-transcript-head"
+        role="group"
+        aria-label={running ? "Working" : "Transcript"}
+      >
         <GlyphButton label="Collapse" glyph="collapse" onClick={onCollapse} />
         <PopOut onClick={onPopOut} />
       </div>

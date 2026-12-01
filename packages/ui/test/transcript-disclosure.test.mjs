@@ -82,3 +82,38 @@ test("tool turns preserve ordered thinking disclosures inside the aggregate", ()
   assert.match(html, /<strong>Checking the result<\/strong>/);
   assert.doesNotMatch(html, /\*\*/);
 });
+
+test("a finished turn's work header says Worked for a duration, not Show work", () => {
+  const rows = [
+    row("step", [
+      { type: "tool-call", toolCallId: "call", toolName: "browser_tabs", arguments: {} },
+    ]),
+    {
+      kind: "tool-group",
+      key: "tools",
+      group: {
+        key: "tools",
+        steps: [
+          {
+            key: "call",
+            toolCallId: "call",
+            toolName: "browser_tabs",
+            arguments: {},
+            state: "complete",
+            partialResult: "",
+            result: "[]",
+            isError: false,
+            startedAt: 1000,
+            endedAt: 34_000,
+          },
+        ],
+      },
+    },
+    row("answer", [{ type: "text", text: "Done." }], "stop"),
+  ];
+  const html = renderToStaticMarkup(
+    createElement(TranscriptTurn, { rows, actions: { actionsDisabled: false } }),
+  );
+  assert.match(html, /<span class="activity-duration">Worked for \d+[sm]/);
+  assert.doesNotMatch(html, /Show work/);
+});

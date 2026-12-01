@@ -244,15 +244,10 @@ button.icon svg {
 .isl-transcript-head {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
-  padding: 8px 8px 4px 14px;
-}
-.isl-transcript-title {
-  flex: 1;
-  color: var(--muted);
-  font-size: var(--graft-fs-sm);
-  font-weight: 500;
-  letter-spacing: -0.015em;
+  /* The ↗ ink ends on the same right edge as the transcript's bubbles and text. */
+  padding: 8px 18px 4px 14px;
 }
 .isl-transcript-body {
   /* A fixed cap: the frame sizes itself to the box, so a viewport-relative cap would collapse. */

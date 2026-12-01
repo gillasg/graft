@@ -191,13 +191,18 @@ test("every continuous visual routes through the visibility gate", async () => {
     ["mini-swarm", swarm],
     ["lattice-mark", lattice],
     ["pending-work", pending],
-    ["chat-activity", activity],
     ["transcript-turn", turn],
   ]) {
     assert.match(source, /from "\.\/visible-work\.js"/, `${name} must use the visibility gate`);
     assert.doesNotMatch(source, /requestAnimationFrame\(/, `${name} must not schedule raw frames`);
     assert.doesNotMatch(source, /setInterval\(/, `${name} must not schedule raw timers`);
   }
+  // Tool rows keep no clock of their own: the turn above them is the only ticking header.
+  assert.doesNotMatch(
+    activity,
+    /runVisibleInterval|requestAnimationFrame\(|setInterval\(/,
+    "tool rows must not tick",
+  );
   assert.match(
     lattice,
     /if \(still\)[\s\S]{0,160}return \(\) => \{\}/,

@@ -46,8 +46,9 @@ export function TranscriptTurn({
   const answerKey = state.active
     ? undefined
     : lastAssistantKey(state.final.length ? state.final : rows);
+  const duration = seconds === undefined ? undefined : formatSeconds(seconds);
   const final = (row: TranscriptRow): ReactElement =>
-    renderRow(row, actions, true, row.key === answerKey ? formatSeconds(seconds) : undefined);
+    renderRow(row, actions, true, row.key === answerKey ? duration : undefined);
   if (!state.hasWork)
     return <>{rows.map((row) => (row.key === answerKey ? final(row) : renderRow(row, actions)))}</>;
   return (
@@ -60,9 +61,7 @@ export function TranscriptTurn({
         data-failed={String(state.steps.some((step) => step.isError))}
       >
         <summary>
-          <span className="activity-duration">
-            {state.active ? `Working · ${formatSeconds(seconds)}` : "Show work"}
-          </span>
+          <span className="activity-duration">{headerLabel(state.active, seconds)}</span>
           {!state.active && state.stopped ? (
             <span className="turn-stopped" data-testid="turn-stopped">
               Stopped
@@ -154,12 +153,7 @@ function TurnWork({
     <>
       {shown.map((row) =>
         row.kind === "tool-group" ? (
-          <ChatActivityGroup
-            key={row.key}
-            group={row.group}
-            aggregateOnly
-            streaming={active && row === tail}
-          />
+          <ChatActivityGroup key={row.key} group={row.group} streaming={active && row === tail} />
         ) : (
           renderRow(row, actions, !showThinking)
         ),
@@ -189,8 +183,7 @@ function renderRow(
   hideThinking = false,
   duration?: string,
 ): ReactElement {
-  if (row.kind === "tool-group")
-    return <ChatActivityGroup key={row.key} group={row.group} aggregateOnly />;
+  if (row.kind === "tool-group") return <ChatActivityGroup key={row.key} group={row.group} />;
   return (
     <TranscriptMessage
       key={row.key}
@@ -201,18 +194,40 @@ function renderRow(
     />
   );
 }
-/** The turn's own span: its start, and its last event unless it is still running. */
+/**
+ * The turn's header once it has finished: `Worked for 33s`, or plain `Worked` when no time is
+ * known.
+ */
+export function workedLabel(seconds: number | undefined): string {
+  return seconds === undefined ? "Worked" : `Worked for ${formatSeconds(seconds)}`;
+}
+
+/** The turn's header: it ticks while the turn runs, then says how long the turn worked. */
+function headerLabel(active: boolean, seconds: number | undefined): string {
+  return active ? `Working · ${formatSeconds(seconds ?? 0)}` : workedLabel(seconds);
+}
+
+/**
+ * The turn's own span: its start, and its last event unless it is still running. Undefined when
+ * the turn carries no timed events, so a missing duration is never shown as `0s`.
+ */
 function secondsOf(
   rows: readonly TranscriptRow[],
   steps: readonly ToolStep[],
   now?: number,
-): number {
+): number | undefined {
+  const { start, end } = spanOf(rows, steps, now);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return undefined;
+  return Math.max(0, Math.floor((end - start) / 1000));
+}
+
+function spanOf(
+  rows: readonly TranscriptRow[],
+  steps: readonly ToolStep[],
+  now?: number,
+): { start: number; end: number } {
   const found = rows.find((row) => row.timing)?.timing;
-  const timestamps = rows.flatMap((row) =>
-    row.kind === "entry" && row.entry.message?.role === "assistant"
-      ? [Date.parse(row.entry.timestamp)].filter(Number.isFinite)
-      : [],
-  );
+  const timestamps = assistantTimes(rows);
   const ownEnd = Math.max(
     ...timestamps,
     ...steps.map((step) => step.endedAt ?? step.lastActivityAt ?? step.startedAt),
@@ -230,7 +245,16 @@ function secondsOf(
       ...timestamps,
       ...steps.map((step) => step.endedAt ?? step.lastActivityAt ?? step.startedAt),
     );
-  return Math.max(0, Math.floor((end - start) / 1000) || 0);
+  return { start, end };
+}
+
+/** When each of the turn's assistant messages was written, in ms. */
+function assistantTimes(rows: readonly TranscriptRow[]): number[] {
+  return rows.flatMap((row) =>
+    row.kind === "entry" && row.entry.message?.role === "assistant"
+      ? [Date.parse(row.entry.timestamp)].filter(Number.isFinite)
+      : [],
+  );
 }
 
 /** A turn's header for tests: whether it is ticking, and the seconds it shows. */
@@ -238,7 +262,7 @@ export function turnSummary(
   rows: readonly TranscriptRow[],
   live: boolean,
   now: number,
-): { active: boolean; seconds: number } {
+): { active: boolean; seconds: number | undefined } {
   const state = turnState(rows, live);
   return {
     active: state.active,
