@@ -2,6 +2,8 @@ import { noteDeviceEmulation, withFocusEmulation } from "./native-browser-sessio
 export { viewportFingerprint } from "./native-browser-viewport-print.js";
 import {
   hintEvaluateError,
+  navigateResultError,
+  navigationError,
   pageExceptionCode,
   policyBlockedError,
   stillLoading,
@@ -16,7 +18,7 @@ export {
   waitForIdleUntil,
   type IdleResult,
 };
-import { chromeNetErrorCode, type BrowserExecutorRequest } from "@browserkit/protocol";
+import type { BrowserExecutorRequest } from "@browserkit/protocol";
 import { BrowserActionError } from "./native-browser-common.js";
 import { withContextRetry } from "./cdp/context-retry.js";
 import { evalIsolated, ISOLATED_WORLD_NAME } from "./cdp/isolated-world.js";
@@ -481,6 +483,10 @@ export async function navigateReady(
         chrome.webNavigation.onHistoryStateUpdated.removeListener(sameDocument);
         chrome.webNavigation.onReferenceFragmentUpdated.removeListener(sameDocument);
       };
+      const fail = (cause: Error) => {
+        clean();
+        reject(cause);
+      };
       const finish = (nextUrl: string, timedOut = false) => {
         clean();
         resolve({ url: nextUrl, timedOut });
@@ -497,16 +503,8 @@ export async function navigateReady(
         if (top(event) && !interim(event.url)) finish(event.url);
       };
       const error = (event: chrome.webNavigation.WebNavigationFramedErrorCallbackDetails) => {
-        if (top(event) && !event.error.includes("ERR_ABORTED")) {
-          clean();
-          reject(
-            policyBlockedError(event.error, event.url || url) ??
-              new BrowserActionError(
-                chromeNetErrorCode(event.error) ?? "CHROME_ERROR",
-                "navigation failed: " + event.error,
-              ),
-          );
-        }
+        const failure = top(event) ? navigationError(event.error, event.url || url) : undefined;
+        if (failure) fail(failure);
       };
       const timer = setTimeout(
         () => {
@@ -534,10 +532,10 @@ export async function navigateReady(
         : referer
           ? send({ tabId }, "Page.navigate", { url, referrer: referer }, { label: "navigateReady" })
           : chrome.tabs.update(tabId, { url });
-      void navigate.catch((cause) => {
-        clean();
-        reject(cause);
-      });
+      void navigate.then((done) => {
+        const failed = navigateResultError(done, url);
+        if (failed) fail(failed);
+      }, fail);
     },
   );
   const idle = navigation.timedOut

@@ -1,4 +1,5 @@
 import {
+  chromeNetErrorCode,
   leadingCode,
   usableCandidates,
   type BrowserTargetKey,
@@ -146,6 +147,10 @@ export function errorCode(error: unknown): string {
   // A narrower code ("MODEL_FAILED: 403 …") stands for its shared one (NETWORK), never Chrome.
   const shared = leadingCode(value);
   if (shared && isKernelErrorCode(shared)) return shared;
+  // Chrome's own net::ERR_* is the network's failure, not "Chrome refused the step": a proxy,
+  // SOCKS tunnel or certificate that failed must say so, as the navigation event path does.
+  const net = chromeNetErrorCode(value);
+  if (net) return net;
   const lower = value.toLowerCase();
   if (lower.includes("detached while handling command")) return "TARGET_LOST";
   if (/different extension|cannot access a chrome(-extension|:\/\/)/.test(lower))

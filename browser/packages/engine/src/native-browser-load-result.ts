@@ -1,6 +1,7 @@
 import { isKernelErrorCode } from "./kernel-errors.js";
 import { BrowserActionError } from "./native-browser-common.js";
 import { pendingRequests, settleBrowserPage } from "./native-browser-navigation.js";
+import { chromeNetErrorCode } from "@browserkit/protocol";
 
 // How a page load ends: bounded at the caller's deadline with what is still loading, or at once
 // with POLICY_BLOCKED when Chrome refused it (or a redirect hop) for policy reasons.
@@ -82,6 +83,28 @@ export function policyBlockedError(
     "POLICY_BLOCKED",
     `${host} is blocked by ${rule}; allow it in Settings → Sites`,
   );
+}
+
+/**
+ * A navigation Chrome refused, as the step's error: a policy block, or NETWORK for a proxy, SOCKS
+ * tunnel or certificate failure (with that failure's hint), else Chrome's own message. A superseded
+ * navigation (ERR_ABORTED) is not a failure.
+ */
+export function navigationError(chromeError: string, url: string): BrowserActionError | undefined {
+  if (!chromeError || chromeError.includes("ERR_ABORTED")) return undefined;
+  return (
+    policyBlockedError(chromeError, url) ??
+    new BrowserActionError(
+      chromeNetErrorCode(chromeError) ?? "CHROME_ERROR",
+      "navigation failed: " + chromeError,
+    )
+  );
+}
+
+/** The `errorText` a CDP navigate answer carries instead of throwing when it refuses the page. */
+export function navigateResultError(result: unknown, url: string): BrowserActionError | undefined {
+  const errorText = (result as { errorText?: unknown } | undefined)?.errorText;
+  return typeof errorText === "string" ? navigationError(errorText, url) : undefined;
 }
 
 /**

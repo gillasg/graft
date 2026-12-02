@@ -24,6 +24,9 @@ export const CHALLENGE_PROBE_EXPRESSION = `(() => {
   try { cookies = String(document.cookie || ""); } catch (e) {}
   const text = document.body ? String(document.body.innerText || "").slice(0, 4000) : "";
   const all = srcs + " " + inline;
+  // An interstitial says so in its body as well as its title (and often only in its body): a short
+  // page carrying one of these lines is a check in progress, not a site whose sleep can be cut.
+  const waiting = text.length < 1200 && /checking your browser|verify you are human|just a moment|enable javascript and cookies to continue|ddos protection by|please wait while we (check|verify)|attention required/i.test(text);
   const vendors = [];
   const add = (name, hit) => { if (hit && !vendors.includes(name)) vendors.push(name); };
   add("cloudflare", /challenges\\.cloudflare\\.com|\\/cdn-cgi\\/challenge-platform\\/|_cf_chl_opt|cf-turnstile|turnstile\\/v0/i.test(all) || q(".cf-turnstile, #challenge-form, #cf-challenge-running, .cf-browser-verification, #challenge-running, #cf-wrapper #challenge-stage") || /(^|;\\s*)(cf_clearance|cf_chl_\\w*)=/.test(cookies));
@@ -35,7 +38,8 @@ export const CHALLENGE_PROBE_EXPRESSION = `(() => {
   add("captcha", /hcaptcha\\.com|recaptcha\\/(api|enterprise)|google\\.com\\/recaptcha|arkoselabs\\.com|funcaptcha|geetest/i.test(srcs) || q(".h-captcha, .g-recaptcha, #arkose, [data-sitekey]"));
   add("behavioral", /fpjs\\.io|fingerprintjs|\\/fp\\.min\\.js|creepjs|incolumitas|botd(\\.min)?\\.js|sardine\\.ai|forter\\.com|siftscience|sift\\.com\\/s\\.js|shieldsquare|radwarebotmanager|imperva|incapsula|_Incapsula_Resource|reese84/i.test(all) || /(^|;\\s*)(incap_ses_\\w+|visid_incap_\\w+|reese84)=/.test(cookies));
   const challenge = /^(just a moment|attention required|checking your browser|please wait|one moment, please|ddos-guard|pardon our interruption|access to this page has been denied|human verification|verify you are human|are you a robot)/i.test(title) ||
-    q("#challenge-form, #cf-challenge-running, .cf-browser-verification, #challenge-running, #cf-wrapper #challenge-stage, script[src*='/cdn-cgi/challenge-platform/'], #px-captcha, #sec-if-cpt-container, awswaf-captcha, iframe[src*='captcha-delivery.com']");
+    q("#challenge-form, #cf-challenge-running, .cf-browser-verification, #challenge-running, #cf-wrapper #challenge-stage, script[src*='/cdn-cgi/challenge-platform/'], #px-captcha, #sec-if-cpt-container, awswaf-captcha, iframe[src*='captcha-delivery.com']") ||
+    waiting;
   return { challenge, vendors };
 })()`;
 
