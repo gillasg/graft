@@ -275,8 +275,36 @@ function handleSettings(
 /** External tool calls still running, by request id, so a core.tool.cancel can stop one. */
 const runningTools = new Map<string, AbortController>();
 
+interface RunningTool {
+  requestId: string;
+  controller: AbortController;
+}
+
+/** A socket's running tools, aborted when it closes: a gone client must not keep driving Chrome. */
+const toolsBySocket = new WeakMap<WebSocket, Set<RunningTool>>();
+
+function trackTool(socket: WebSocket, requestId: string, controller: AbortController): () => void {
+  let running = toolsBySocket.get(socket);
+  if (!running) {
+    const set = new Set<RunningTool>();
+    running = set;
+    toolsBySocket.set(socket, set);
+    socket.once("close", () => {
+      for (const tool of set) tool.controller.abort();
+      set.clear();
+    });
+  }
+  const entry = { requestId, controller };
+  running.add(entry);
+  runningTools.set(requestId, controller);
+  return () => {
+    running?.delete(entry);
+    runningTools.delete(requestId);
+  };
+}
+
 /** The chat tools for agents outside Graft: listed, or called in a named session. */
-function handleToolRequest(
+export function handleToolRequest(
   socket: WebSocket,
   candidate: unknown,
   service: ChatService,
@@ -285,8 +313,10 @@ function handleToolRequest(
   const request = CoreToolRequestSchema.safeParse(candidate);
   if (!request.success) return false;
   const { requestId } = request.data;
-  const send = (body: Record<string, unknown>) =>
+  const send = (body: Record<string, unknown>) => {
+    if (socket.readyState !== WebSocket.OPEN) return;
     socket.send(JSON.stringify({ kind: "core.tool.result", requestId, ...body }));
+  };
   if (request.data.kind === "core.tool.list") {
     send({ tools: service.externalTools() });
     return true;
@@ -297,10 +327,10 @@ function handleToolRequest(
   }
   const { tool, session, browser, arguments: input } = request.data;
   const controller = new AbortController();
-  runningTools.set(requestId, controller);
+  const done = trackTool(socket, requestId, controller);
   (browser ? pinSession(session, browser) : Promise.resolve())
     .then(() => service.callExternalTool(tool, session, input, controller.signal))
-    .finally(() => runningTools.delete(requestId))
+    .finally(done)
     .then(
       (result) => send(result),
       (error: unknown) =>

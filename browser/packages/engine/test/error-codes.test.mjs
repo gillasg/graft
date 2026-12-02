@@ -154,11 +154,34 @@ test("goto that timed out on the previous page throws TIMEOUT; a slow page that 
   );
 });
 
-test("a short legacy portal keeps its navigation text instead of the stripped main part", async () => {
-  const whole = {
-    markdown: "Home | Archives | Search | Inventaris VOC Batavia ... ".repeat(8),
-    chars: 400,
-  };
+test("a 542-char legacy table portal keeps its menus instead of the stripped main cell", async () => {
+  const navigation = [
+    "Sejarah Nusantara",
+    "Beranda",
+    "Koleksi Digital",
+    "Inventaris VOC Batavia",
+    "Peta & Atlas",
+    "Naskah Kuno",
+    "Foto Lama",
+    "Kontak",
+    "Tentang Kami",
+    "Pencarian",
+    "Arsip Nasional Republik Indonesia",
+    "Jl. Ampera Raya No. 7, Jakarta",
+    "Jam layanan 08.00-16.00",
+    "Hak cipta 2026",
+    "Peta situs",
+    "Kebijakan privasi",
+    "Selamat datang di portal arsip sejarah Nusantara. Telusuri koleksi digital kami.",
+    "Koleksi mencakup naskah, peta, foto, dan dokumen pemerintahan kolonial abad ke-17 hingga ke-20.",
+    "Layanan Publik",
+    "Berita",
+    "Agenda",
+    "Galeri",
+    "Unduhan",
+  ].join(" | ");
+  assert.ok(navigation.length > 500 && navigation.length < 600, `${navigation.length} chars`);
+  const whole = { markdown: navigation, chars: navigation.length };
   const asks = [];
   const keep = pick(browserReadApi, "__keepShortPage", {
     __compact: (fn) => String(fn),
@@ -167,10 +190,13 @@ test("a short legacy portal keeps its navigation text instead of the stripped ma
   });
   const base = { peek: async (source) => (asks.push(source), whole) };
   const batch = {
-    probe: { bodyChars: 542 },
+    probe: { bodyChars: navigation.length },
     markdown: { markdown: "Selamat datang di arsip", chars: 71 },
   };
-  assert.equal(await keep(base, {}, batch, 40000, () => false), whole);
+  const kept = await keep(base, {}, batch, 40000, () => false);
+  assert.equal(kept, whole);
+  assert.match(kept.markdown, /Inventaris VOC Batavia/);
+  assert.match(kept.markdown, /Kebijakan privasi/);
   assert.match(asks[0], /"mainOnly":false/);
   // A long page, a chosen selector, or a read that kept most of the text stays as read.
   assert.equal(
@@ -183,18 +209,36 @@ test("a short legacy portal keeps its navigation text instead of the stripped ma
 });
 
 test("a bot-check interstitial is recognized, so sleeps are not cut short there", () => {
-  const check = (title, selectors = []) =>
+  const check = (title, selectors = [], body = "") =>
     vm.runInContext(
       CHALLENGE_PAGE_EXPRESSION,
       vm.createContext({
         document: {
           title,
+          body: { innerText: body },
           querySelector: (query) => (selectors.some((s) => query.includes(s)) ? {} : null),
+          querySelectorAll: () => [],
+          cookie: "",
         },
       }),
     );
   assert.equal(check("Just a moment..."), true);
   assert.equal(check("Loading", ["#challenge-form"]), true);
   assert.equal(check("Loading", ["/cdn-cgi/challenge-platform/"]), true);
+  // The interstitial's own words are enough when its title is the site's.
+  assert.equal(
+    check("KGB documents", [], "Checking your browser before accessing kgbdocuments.eu."),
+    true,
+  );
+  assert.equal(check("Archives", [], "Verify you are human by completing the action below."), true);
+  // A real page that merely talks about a challenge is not one.
+  assert.equal(
+    check(
+      "Archives",
+      [],
+      'An article about Cloudflare\'s "Just a moment..." interstitial. '.repeat(40),
+    ),
+    false,
+  );
   assert.equal(check("KGB documents"), false);
 });

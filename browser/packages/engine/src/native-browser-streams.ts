@@ -8,6 +8,7 @@ import { onEngineInstall } from "./native-engine-install.js";
 import { publishBrowserEvent } from "./native-browser-events.js";
 import { recorderOf } from "./native-browser-network.js";
 import {
+  BINARY_MAX,
   Ring,
   dropTap,
   installTap,
@@ -233,17 +234,35 @@ export function streamEvent(tabId: number, method: string, params: Params): void
   }
 }
 
-// Wraps RTCDataChannel send and message delivery in the page; reports through the binding.
-function rtcTapSource(): string {
+// Wraps RTCDataChannel send and message delivery in the page; reports through the binding. A binary
+// payload (an ArrayBuffer, a typed array or a Blob) is base64-encoded up to BINARY_MAX characters,
+// so a decoder receives bytes instead of the empty string a JSON payload can only carry.
+export function rtcTapSource(): string {
   const off = JSON.stringify(RTC_TAP.off);
   return `(() => {
   if (!window.RTCDataChannel || window[${off}]) return;
-  const tell = (channel, direction, data) => {
+  const cap = ${BINARY_MAX};
+  const encode = (view) => {
+    let text = "";
+    const end = Math.min(view.length, Math.floor(cap / 4) * 3);
+    for (let i = 0; i < end; i++) text += String.fromCharCode(view[i]);
+    return btoa(text);
+  };
+  const viewOf = (data) => data instanceof ArrayBuffer ? new Uint8Array(data)
+    : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : undefined;
+  const report = (channel, direction, binary, data) => {
     try {
-      const binary = typeof data !== 'string';
       const fn = window[${JSON.stringify(RTC_BINDING)}];
-      if (fn) fn(JSON.stringify({direction, label: channel.label, url: location.origin + '#datachannel:' + channel.label, binary, data: binary ? '' : data.slice(0, 8192)}));
+      if (fn) fn(JSON.stringify({direction, label: channel.label, url: location.origin + '#datachannel:' + channel.label, binary, data: String(data || "").slice(0, cap)}));
     } catch {}
+  };
+  const tell = (channel, direction, data) => {
+    if (typeof Blob !== 'undefined' && data instanceof Blob) {
+      data.arrayBuffer().then((buffer) => report(channel, direction, true, encode(new Uint8Array(buffer)))).catch(() => {});
+      return;
+    }
+    const view = typeof data === 'string' ? undefined : viewOf(data);
+    report(channel, direction, view !== undefined, view ? encode(view) : data);
   };
   const proto = RTCDataChannel.prototype, send = proto.send;
   proto.send = function (data) { tell(this, 'sent', data); return send.apply(this, arguments); };
