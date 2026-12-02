@@ -3,10 +3,14 @@ import test from "node:test";
 import {
   CHROME_FLAGS,
   CHROME_LAUNCH_FLAGS,
+  chromeFlagSummary,
+  chromeFlagsFor,
   chromeRelaunchCommand,
   mergeChromeFlags,
   missingChromeFlags,
 } from "../dist/index.js";
+
+const WINDOWS_FLAG = "--disable-features=CalculateNativeWinOcclusion";
 
 test("the canonical list is the six decided flags, none a stealth tell", () => {
   assert.deepEqual(CHROME_FLAGS, [
@@ -45,14 +49,32 @@ test("missing-flag detection reads the feature inside a merged list", () => {
   assert.deepEqual(missingChromeFlags(["chrome --silent-debugger-extension-api-x"]), CHROME_FLAGS);
 });
 
-test("the relaunch command is copy-pasteable on each OS", () => {
-  const all = CHROME_FLAGS.join(" ");
-  assert.equal(chromeRelaunchCommand("darwin"), `open -na "Google Chrome" --args ${all}`);
-  assert.equal(chromeRelaunchCommand("MacIntel"), `open -na "Google Chrome" --args ${all}`);
-  assert.equal(chromeRelaunchCommand("linux"), `google-chrome ${all}`);
+test("the relaunch command is copy-pasteable on each OS, without another OS's flags", () => {
+  const mac = CHROME_FLAGS.filter((flag) => flag !== WINDOWS_FLAG).join(" ");
+  assert.equal(chromeRelaunchCommand("darwin"), `open -na "Google Chrome" --args ${mac}`);
+  assert.equal(chromeRelaunchCommand("MacIntel"), `open -na "Google Chrome" --args ${mac}`);
+  assert.equal(chromeRelaunchCommand("linux"), `google-chrome ${mac}`);
   assert.equal(
     chromeRelaunchCommand("win32"),
     `Start-Process chrome.exe -ArgumentList ${CHROME_FLAGS.map((f) => `'${f}'`).join(",")}`,
   );
   assert.equal(chromeRelaunchCommand("Windows"), chromeRelaunchCommand("win32"));
+});
+
+test("only Windows gets the occlusion flag; the notice's words are plain", () => {
+  assert.deepEqual(
+    chromeFlagsFor("darwin"),
+    CHROME_FLAGS.filter((f) => f !== WINDOWS_FLAG),
+  );
+  assert.deepEqual(
+    chromeFlagsFor("linux"),
+    CHROME_FLAGS.filter((f) => f !== WINDOWS_FLAG),
+  );
+  assert.deepEqual(chromeFlagsFor("win32"), [...CHROME_FLAGS]);
+  for (const item of CHROME_LAUNCH_FLAGS) {
+    assert.ok(item.summary.length > 0);
+    assert.equal(chromeFlagSummary(item.flag), item.summary);
+  }
+  assert.match(chromeFlagSummary(WINDOWS_FLAG), /Windows/);
+  assert.equal(chromeFlagSummary("--not-a-flag"), "--not-a-flag");
 });

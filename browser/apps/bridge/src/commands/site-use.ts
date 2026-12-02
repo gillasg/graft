@@ -47,15 +47,28 @@ async function ops(args: Args): Promise<number> {
   if (has(args, "json")) {
     printJson({
       site: model.site,
-      operations: model.operations.map((op) => ({
-        id: op.id,
-        method: op.method,
-        path: op.path,
-        inputs: inputParams(op).map((param) => param.name),
-        role: op.role,
-        capabilities: op.capabilities ?? [],
-        volatile: op.volatile ?? [],
-      })),
+      operations: model.operations.map((op) => {
+        const inputs = inputParams(op);
+        return {
+          id: op.id,
+          method: op.method,
+          path: op.path,
+          inputs: inputs.map((param) => param.name),
+          defaults: Object.fromEntries(
+            inputs
+              .filter((param) => param.default !== undefined)
+              .map((param) => [param.name, param.default]),
+          ),
+          examples: Object.fromEntries(
+            inputs
+              .filter((param) => param.examples?.length)
+              .map((param) => [param.name, param.examples?.[0]]),
+          ),
+          role: op.role,
+          capabilities: op.capabilities ?? [],
+          volatile: op.volatile ?? [],
+        };
+      }),
       pages: model.pages.map((page) => ({ id: page.id, path: page.path })),
     });
     return 0;

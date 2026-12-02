@@ -19,7 +19,7 @@ import { bodyConstants } from "./body-constants.js";
 import { constantOrDefault, inputExamples, inputSchema, splitBodyConstants } from "./inputs.js";
 import { inferSchema, shapeKey, similarity } from "./schema.js";
 import { camel, singular, templatePaths, type SegmentKind } from "./templates.js";
-import { undoubled } from "../sealed.js";
+import { isSealedValue, undoubled } from "../sealed.js";
 
 // Groups exchanges into operations: one per method and path template, split further by GraphQL
 // operation, JSON-RPC method, action field, or a response shape that differs by a parameter.
@@ -209,6 +209,7 @@ function collectParams(
   location: "query" | "header",
   lists: [string, string][][],
   total: number,
+  role: Operation["role"],
 ): Param[] {
   const values = new Map<string, string[]>();
   for (const list of lists)
@@ -232,18 +233,52 @@ function collectParams(
       schema: stringSchema(list, name),
       examples: inputExamples(list),
     };
-    if (location === "query" && total >= 2 && new Set(list).size === 1 && presence === total)
-      constantOrDefault(param, list[0] as string);
-    // A header the page sent with one value (a platform flag, a schema name) is replayed as is:
-    // a caller never has to pass it.
-    if (location === "header" && param.constant === undefined && new Set(list).size === 1)
-      param.constant = list[0] as string;
-    if (location === "header") param.required = false;
+    if (location === "query") queryFallback(param, list, total, presence, role);
+    else headerFallbackParam(param, list);
     return param;
   });
 }
 
-function params(group: Group, skipQuery: Set<string>): Param[] {
+/**
+ * A learned read replays with the values it was recorded with when the caller passes none: a
+ * search box's word, a list's page size, an API's one-shot format flag. A single captured sample
+ * is still a real example, and rung-0 replay must not fail asking for it. Writes and account
+ * changes keep their required inputs, paging stays semantic, and never a secret.
+ */
+function queryFallback(
+  param: Param,
+  list: string[],
+  total: number,
+  presence: number,
+  role: Operation["role"],
+): void {
+  if (SEMANTIC_PAGING.test(param.name)) return;
+  const sameValue = new Set(list).size === 1 && presence === total;
+  if (sameValue && (total >= 2 || role === "read")) {
+    constantOrDefault(param, list[0] as string);
+    return;
+  }
+  if (role !== "read" || param.constant !== undefined || param.default !== undefined) return;
+  const value = list[0];
+  if (value === undefined || isSealedValue(value) || READ_SECRET_PARAM.test(param.name)) return;
+  param.default = value;
+  param.required = false;
+}
+
+/** A header the page sent with one value (a platform flag, a schema name) is replayed as is. */
+function headerFallbackParam(param: Param, list: string[]): void {
+  if (param.constant === undefined && new Set(list).size === 1) param.constant = list[0] as string;
+  param.required = false;
+}
+
+/** Query inputs that carry a session secret: never replayed as a learned default. */
+const READ_SECRET_PARAM = /token|secret|password|csrf|xsrf|session|api[-_]?key|auth|signature/i;
+
+/** Paging is semantic: a recorded page number or cursor must never become the first page. */
+const SEMANTIC_PAGING =
+  /^(page|page_?num(ber)?|offset|skip|cursor|after|before|start|start_?index|first|last)$/i;
+
+function params(group: Group, skipQuery: Set<string>, role: Operation["role"]): Param[] {
   const total = group.members.length;
   const path: Param[] = group.pathParams.map(({ name, kind }) => {
     const values = group.members.map((member) => member.pathValues[name] ?? "");
@@ -268,6 +303,7 @@ function params(group: Group, skipQuery: Set<string>): Param[] {
       [...new URL(m.exchange.url).searchParams].filter(([key]) => !skipQuery.has(key)),
     ),
     total,
+    role,
   );
   const headers = collectParams(
     "header",
@@ -278,6 +314,7 @@ function params(group: Group, skipQuery: Set<string>): Param[] {
         .map(([key, value]) => [key, undoubled(value)] as [string, string]),
     ),
     total,
+    role,
   );
   return [...path, ...query, ...headers];
 }
@@ -506,15 +543,16 @@ export function buildOperation(group: Group): Operation {
   if (group.kind === "graphql")
     ["query", "operationName", "extensions"].forEach((key) => skipQuery.add(key));
   if (group.match?.field?.in === "query") skipQuery.add(group.match.field.name);
+  const operationRole = role(group);
   const operation: Operation = {
     id: "",
     method: group.method,
     origin: group.origin,
     path: group.template,
     kind: group.kind,
-    params: params(group, skipQuery),
+    params: params(group, skipQuery, operationRole),
     responses: responses(group),
-    role: role(group),
+    role: operationRole,
     security: [],
     dependencies: [],
     confidence: 0,

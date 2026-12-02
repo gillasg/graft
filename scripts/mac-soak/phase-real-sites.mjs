@@ -80,19 +80,27 @@ async function copyShot(ctx, saved, name) {
   }
 }
 
-function visitCellCode(url, shotName) {
+export function visitCellCode(url, shotName) {
   return [
     `const page = await browser.openTab(${JSON.stringify(url)});`,
-    "await page.waitForLoad({ timeout: 20000 }).catch(() => undefined);",
-    "await page.waitForTimeout(1200);",
-    'const title = await page.title().catch(() => "");',
-    'const finalUrl = typeof page.url === "function" ? await page.url().catch(() => "") : String(page.url ?? "");',
-    "const status = await page.evaluate(() => performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0).catch(() => 0);",
-    "const dpr = await page.evaluate(() => devicePixelRatio).catch(() => 0);",
-    `const shot = await page.screenshot({ path: ${JSON.stringify(shotName)} }).catch(() => null);`,
-    'const read = await page.read({ max: 6000 }).catch(() => ({ text: "" }));',
-    "await page.close().catch(() => undefined);",
-    "return JSON.stringify({ title, finalUrl, status, dpr, text: String(read?.text ?? ''), saved: shot?.saved ?? null });",
+    "let result;",
+    "try {",
+    "  await page.waitForLoad({ timeout: 20000 }).catch(() => undefined);",
+    "  await page.waitForTimeout(1200);",
+    '  const title = await page.title().catch(() => "");',
+    // page.url() is synchronous: chaining .catch on its string was a harness bug that made
+    // fourteen of twenty-two reachable sites look unreachable.
+    '  let finalUrl = "";',
+    '  try { finalUrl = String(page.url() ?? ""); } catch { finalUrl = ""; }',
+    "  const status = await page.evaluate(() => performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0).catch(() => 0);",
+    "  const dpr = await page.evaluate(() => devicePixelRatio).catch(() => 0);",
+    `  const shot = await page.screenshot({ path: ${JSON.stringify(shotName)} }).catch(() => null);`,
+    '  const read = await page.read({ max: 6000 }).catch(() => ({ text: "" }));',
+    "  result = JSON.stringify({ title, finalUrl, status, dpr, text: String(read?.text ?? ''), saved: shot?.saved ?? null });",
+    "} finally {",
+    "  await page.close().catch(() => undefined);",
+    "}",
+    "return result;",
   ].join("\n");
 }
 

@@ -24,6 +24,28 @@ export function chatIdsOf(chats) {
   return new Set((Array.isArray(chats) ? chats : []).map((chat) => chat.chatId));
 }
 
+/** What each chat looked like before a send: a continued chat must show a newer run. */
+export function chatStates(chats) {
+  return new Map(
+    (Array.isArray(chats) ? chats : []).map((chat) => [chat.chatId, String(chat.updatedAt ?? "")]),
+  );
+}
+
+/**
+ * The chat a send started: a brand-new chat, or the box's own chat with a new turn. The Cursor
+ * Box keeps one chat per tab, so a second task on the same page continues that chat instead of
+ * opening another; treating "no new id" as "no chat" was a false harness failure.
+ */
+export function startedSince(chats, before) {
+  return (Array.isArray(chats) ? chats : []).find(
+    (chat) =>
+      !before.has(chat.chatId) ||
+      String(chat.updatedAt ?? "") !== before.get(chat.chatId) ||
+      chat.status === "running" ||
+      chat.status === "waiting",
+  );
+}
+
 /** The first chat a probe saw that was not in the snapshot taken before it submitted. */
 export function newChatSince(chats, before) {
   const known = before instanceof Set ? before : chatIdsOf(before);
@@ -111,16 +133,17 @@ export async function submitInBox(ctx, host, text, ws) {
 }
 
 export async function startBoxChat(ctx, host, text) {
-  const before = chatIdsOf(await listChats());
+  const before = chatStates(await listChats());
   const opened = await ensureBoxOpen(ctx, host);
   const sent = await submitInBox(ctx, host, text, opened?.ws);
-  const chat = await waitForChat((item) => !before.has(item.chatId), 90_000);
+  const chat = await waitForChat((item) => Boolean(startedSince([item], before)), 90_000);
   return {
     opened: Boolean(opened?.open),
     typed: sent.typed,
     typedInto: sent.typedInto,
     chat,
     chatId: chat?.chatId,
+    continued: Boolean(chat && before.has(chat.chatId)),
     reason: chat
       ? undefined
       : sent.typed

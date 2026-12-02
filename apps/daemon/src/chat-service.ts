@@ -452,17 +452,23 @@ export class ChatService {
     if (!session.editQueue) throw new Error("Queue editing is unavailable in this session.");
     session.editQueue(input);
   }
-  async stop(chatId: ChatId): Promise<void> {
+  /**
+   * Stops the chat's current run. Answers whether a run was actually in flight, so `graft stop`
+   * can say "already finished" instead of claiming to have cancelled something.
+   */
+  async stop(chatId: ChatId): Promise<boolean> {
     const pending = this.starting.get(chatId);
     if (pending) pending.stopped = true;
     const { session } = await this.resolveSession(this.requireChat(chatId));
     this.observeSession(chatId, session);
+    const wasRunning = Boolean(pending) || session.controls().active;
     try {
       await session.abort();
       if (pending) await this.abortLateStart(chatId, pending, session);
     } finally {
       this.stoppedListener?.(chatId);
     }
+    return wasRunning;
   }
   // A stop pressed while the prompt was still being prepared finds no run to abort, and the run
   // starts right after: abort it once it does, for as long as that submission is pending.

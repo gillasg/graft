@@ -3,7 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { ENGINE_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSION } from "@graft/protocol";
+import {
+  ENGINE_PROTOCOL_VERSION,
+  SUPPORTED_PROTOCOL_VERSION,
+  chromeFlagsFor,
+} from "@graft/protocol";
 import {
   CHROME_FLAGS,
   chromeFlagsCommand,
@@ -21,8 +25,12 @@ test("the flags fix prints the exact relaunch command for each OS", () => {
   assert.match(chromeFlagsCommand("win32"), /^Start-Process chrome\.exe -ArgumentList '--/);
   assert.match(chromeFlagsCommand("linux"), /^google-chrome /);
   for (const platform of ["darwin", "win32", "linux"]) {
-    for (const flag of CHROME_FLAGS) assert.ok(chromeFlagsCommand(platform).includes(flag));
+    for (const flag of chromeFlagsFor(platform))
+      assert.ok(chromeFlagsCommand(platform).includes(flag));
   }
+  assert.ok(!chromeFlagsCommand("darwin").includes("CalculateNativeWinOcclusion"));
+  assert.ok(!chromeFlagsCommand("linux").includes("CalculateNativeWinOcclusion"));
+  assert.ok(chromeFlagsCommand("win32").includes("CalculateNativeWinOcclusion"));
 });
 
 test("a normal Chrome launch passes the flags check; the flags are optional", () => {

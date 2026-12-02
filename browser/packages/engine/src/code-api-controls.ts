@@ -253,6 +253,14 @@ function __pageControls(arg) {
     return {name, selector: '[data-v-a41c7e23="' + arg.tag + '"]'};
   };
   if (arg.mode === 'find') return find();
+  // A styled checkbox can ignore a synthetic pointer click while still reacting to its own
+  // activation. page.batch falls back to this before it reports the control stuck.
+  if (arg.mode === 'activate') {
+    var active = tagged('data-v-a41c7e22');
+    if (!active) throw new Error('STALE_REF: the control is gone');
+    if (typeof active.click === 'function') active.click();
+    return {activated: true, checked: active.checked === undefined ? null : active.checked};
+  }
   if (arg.mode === 'findMany') {
     // fillForm's fields: one page scan tags each control so its fill needs no second find.
     for (var stale of deep('[data-v-a41c7e21]')) stale.removeAttribute('data-v-a41c7e21');
@@ -439,6 +447,16 @@ async function __batchCheck(target, op, found) {
     after = (await __batchFind(target, op)).control;
     if (after.checked === want) break;
     await __sleep(200);
+  }
+  // A styled or covered checkbox can swallow the pointer click. Its own DOM activation is the
+  // control's real behavior, and the state is read back after it, never assumed.
+  if (after.checked !== want && ['checkbox', 'radio', 'switch'].includes(found.control.role)) {
+    await browser.page(target).inspect(__pageControls, {mode: 'activate', token: found.token}).catch(function () {});
+    for (var retry = 0; retry < 5; retry++) {
+      after = (await __batchFind(target, op)).control;
+      if (after.checked === want) break;
+      await __sleep(200);
+    }
   }
   if (after.checked !== want) throw Error('the control is still ' + (after.checked ? 'checked' : 'unchecked') + ' after clicking it');
   return {checked: want};
