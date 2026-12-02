@@ -48,6 +48,7 @@ import { liveWayStats, withRunStats, type AbilityWayStats, type WayNote } from "
 import { join } from "node:path";
 import type { AbilityCheck } from "./ability-records.js";
 import type { ReadBack, WriteOutcome } from "./ability-writes.js";
+import type { WriteOutcomeVerdict } from "./write-outcome.js";
 import { builtinAbilities, builtinWay } from "./builtin-abilities.js";
 import { loadModel, siteDir, siteName, writeAtomic } from "./registry.js";
 import type { CollectRecipe, RecipePagination } from "./recipes.js";
@@ -244,6 +245,8 @@ export interface AbilityRunResult {
   write?: Partial<WriteOutcome> & { key?: string; replayed?: boolean };
   /** Steps that ran on a renamed control (the page drifted, the match was still unique). */
   adapted?: AdaptedStep[];
+  /** Writes: whether the change reached the site, from the response and any read-back. */
+  writeOutcome?: WriteOutcomeVerdict;
   /** Writes with readBack: whether the site shows the change. */
   readBack?: { ok: boolean; missing: string[] };
   /** The way that ran only had part of the contract. */

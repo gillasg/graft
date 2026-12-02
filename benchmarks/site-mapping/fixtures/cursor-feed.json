@@ -1,0 +1,1 @@
+{"data":{"feed":[{"id":"f1","title":"Shipping update","body":"Your parcel moved","cursor":"c1"},{"id":"f2","title":"Refund issued","body":"Refund is on its way","cursor":"c2"},{"id":"f3","title":"New login","body":"A new device signed in","cursor":"c3"}],"cursors":{"after":"c3","before":"c1"}}}

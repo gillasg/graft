@@ -2,6 +2,7 @@
 // embedded data and metadata, clean Markdown, session export, fetching without a tab, and a
 // pool that works through many URLs in parallel tabs. Evaluated in the sandbox realm.
 import { literalLoopback, privateTarget } from "@browserkit/protocol";
+import { selectJsonSource } from "@browserkit/site-mapper/select-json";
 import { THROTTLE_PAGE_JS } from "./rate-limit.js";
 import * as readers from "./page-readers.js";
 
@@ -142,6 +143,42 @@ ${readers.__readPageData.toString()}
 var __PAGE_GLOBALS_READ = ${JSON.stringify(readers.PAGE_GLOBALS_READ)};
 var __PAGE_GLOBAL_NAMES = /^(__NUXT__|__NUXT_DATA__|__APOLLO_STATE__|__INITIAL_STATE__|__PRELOADED_STATE__|__REDUX_STATE__|__INITIAL_DATA__|__DATA__|__STATE__|__remixContext|__staticRouterHydrationData|__next_f)$/;
 
+// Runs in the page. The slicer and its helpers are pasted in by source, so only the selected
+// values cross the bridge: a __NEXT_DATA__ blob of megabytes never reaches the model.
+function __pageSliceEntry(arg) {
+${selectJsonSource()}
+  return __pageSliceBody(arg);
+}
+
+// Reads the named element or global and returns only the selected values.
+function __pageSliceBody(arg) {
+  try {
+    var source = arg.source, input;
+    if (source && typeof source === 'object' && typeof source.global === 'string') {
+      input = window;
+      for (var key of source.global.split('.')) input = input === null || input === undefined ? undefined : input[key];
+      if (input === undefined) return {error: 'NOT_FOUND: the page has no global ' + source.global};
+    } else {
+      var selector = typeof source === 'string' ? source : String(source && source.selector || '');
+      var elements = document.querySelectorAll(selector);
+      if (elements.length !== 1) return {error: (elements.length ? 'AMBIGUOUS' : 'NOT_FOUND') + ': ' + elements.length + ' elements matched ' + selector};
+      input = elements[0].textContent || '';
+    }
+    if (typeof input === 'string' && arg.decode === 'uri') input = decodeURIComponent(input);
+    return selectJson(input, arg.select, arg.maxBytes ? {maxBytes: arg.maxBytes} : {});
+  } catch (error) {
+    return {error: 'PAGE_DATA: ' + String(error && error.message || error)};
+  }
+}
+async function __selectPageJson(base, target, source, select, options) {
+  __noteRead(target);
+  var arg = {source, select, maxBytes: options.maxBytes, decode: options.decode};
+  var global = typeof source === 'object' && source !== null && typeof source.global === 'string';
+  var answer = await (global ? base.inspect(__pageSliceEntry, arg) : base.peek(__pageSliceEntry, arg));
+  if (answer && answer.error) throw Error(answer.error);
+  return answer;
+}
+
 // The page's data, read from an isolated world (the DOM: __NEXT_DATA__, JSON-LD, JSON scripts,
 // metadata). Globals that live only in the page's own JS world are then read there, by one
 // anonymous expression, only when the page's inline scripts name them; the two are merged and
@@ -215,6 +252,10 @@ function __extendPageData(target, base) {
       __noteRead(target);
       return __pageData(base, options);
     },
+    // In-page selective JSON: a dot/bracket path, an array limit and a byte budget, applied before
+    // anything crosses the bridge. source is a CSS selector or {global: "__INITIAL_STATE__"}.
+    selectJson: (source, select, options = {}) => __selectPageJson(base, target, source, select, options),
+    readPageData: (source, select, options = {}) => __selectPageJson(base, target, source, select, options),
     metadata: () => base.peek('(' + __readMetadata.toString() + ')()'),
     markdown: async (options = {}) => {
       __noteRead(target);

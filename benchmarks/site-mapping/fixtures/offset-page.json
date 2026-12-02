@@ -1,0 +1,1 @@
+{"items":[{"id":7,"title":"Keyboard","price":{"amount":99,"currency":"USD"},"stock":5},{"id":8,"title":"Mouse","price":{"amount":49,"currency":"USD"},"stock":9}],"total":8,"next":"/products?offset=8"}

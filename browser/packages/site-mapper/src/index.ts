@@ -26,6 +26,27 @@ export {
 } from "./restrictions.js";
 export { noteVisibleAbilityWrite, noteVisiblePageWrite } from "./visible-write.js";
 export {
+  DEFAULT_MAX_BYTES,
+  selectJson,
+  type JsonPath,
+  type JsonSelect,
+  type JsonSelection,
+  type SelectJsonOptions,
+  type SelectJsonResult,
+} from "./select-json.js";
+export {
+  verifyWrite,
+  type WriteOutcomeVerdict,
+  type WriteVerdict,
+  type WriteVerification,
+} from "./write-outcome.js";
+export {
+  pageDataExpression,
+  sliceEmbedded,
+  type PageDataOptions,
+  type PageDataResult,
+} from "./page-data.js";
+export {
   loadCapture,
   parseCapture,
   mergeCaptures,

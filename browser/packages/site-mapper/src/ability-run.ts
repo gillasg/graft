@@ -40,6 +40,7 @@ import type {
   AbilityWay,
 } from "./abilities.js";
 import { noteVisibleAbilityWrite } from "./visible-write.js";
+import { verifyWrite, type WriteOutcomeVerdict } from "./write-outcome.js";
 import { RecipeError } from "./runtime/recipe.js";
 
 export type RunRecorder = (ok: boolean, notes: WayNote[], differ?: DifferResult) => Promise<void>;
@@ -562,13 +563,44 @@ async function appliedWrite(
   if (key) await recordWriteKey(ability, key, { write_status: "applied", result: run.result });
   await record(true, notes);
   const check = await confirmWrite(ability, inputs, host);
+  const outcome = writeOutcomeOf(run.result, check);
   return {
     result: run.result,
     via: run.via,
     tried,
+    writeOutcome: outcome,
     write: { write_status: "applied", possible_commit: true, ...(key ? { key } : {}) },
     ...(check ? { readBack: { ok: check.ok, missing: check.missing } } : {}),
   };
+}
+
+/** The signals a landed write already produced decide done, not_done or unknown, with no model. */
+function writeOutcomeOf(
+  result: unknown,
+  check: { ok: boolean; missing: string[] } | undefined,
+): WriteOutcomeVerdict {
+  const status = httpStatusOf(result);
+  return verifyWrite({
+    body: result,
+    ...(status !== undefined ? { status } : {}),
+    ...(check ? { readBack: check } : {}),
+  });
+}
+
+/** A response-shaped result often carries the request's own status. */
+function httpStatusOf(result: unknown): number | undefined {
+  if (!result || typeof result !== "object") return undefined;
+  const record = result as Record<string, unknown>;
+  for (const key of ["status", "statusCode", "httpStatus"]) {
+    const value = record[key];
+    if (typeof value === "number" && value >= 100 && value <= 599) return value;
+  }
+  const response = record.response;
+  if (response && typeof response === "object") {
+    const nested = (response as Record<string, unknown>).status;
+    if (typeof nested === "number" && nested >= 100 && nested <= 599) return nested;
+  }
+  return undefined;
 }
 
 async function confirmWrite(

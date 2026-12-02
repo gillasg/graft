@@ -73,4 +73,5 @@ packages/pi-adapter/.agent-footprint-*
 /benchmarks/chaos/results/
 /benchmarks/kernel/results/
 /benchmarks/installed/results/
+/benchmarks/site-mapping/results/
 apps/chrome-extension/store-dist/

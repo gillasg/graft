@@ -85,7 +85,7 @@ function __fillResolved(target, resolved, value, options) {
   if (resolved.locator) return resolved.locator.fill(value, options);
   var ms = __stepTimeout(options);
   return __withMiss(resolved, () => __step({op:'fill',target,element:__wire(resolved.element),value:String(value),observe:false,
-    ...(options && options.human === true ? {human:true} : {}),...(options && options.force === true ? {force:true} : {}),...(ms !== undefined ? {timeoutMs: ms} : {})}));
+    ...(options && options.human === true ? {human:true} : {}),...(options && options.pace === 'human' ? {humanPace:true} : {}),...(options && options.force === true ? {force:true} : {}),...(ms !== undefined ? {timeoutMs: ms} : {})}));
 }
 // page.click / page.fill / page.type / page.hover / page.check through the one resolver.
 function __targetActions(target, base) {

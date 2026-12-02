@@ -1,0 +1,1 @@
+{"__INITIAL_STATE__":{"cart":{"items":[{"sku":"s1","qty":2,"price":10},{"sku":"s2","qty":1,"price":15}],"total":35},"user":{"id":"u9","segment":"returning"}}}

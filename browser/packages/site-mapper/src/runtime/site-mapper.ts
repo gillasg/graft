@@ -2,7 +2,7 @@ import { initialSession, paceOnChallenge, sessionRefresher } from "./client-help
 import { directWall, pageAfterWall } from "./page-retry.js";
 import { originMatches } from "../filter.js";
 import { breakingChanges, responseChanges } from "../diff.js";
-import { extractEmbedded, hiddenInputs, inlineScriptTokens, metaTags } from "../infer/html.js";
+import { hiddenInputs, inlineScriptTokens, metaTags } from "../infer/html.js";
 import { getPointer } from "../infer/schema.js";
 import { readOverrides, siteHome, siteName } from "../registry.js";
 import { loadCurrentModel } from "../model-refresh.js";
@@ -22,7 +22,8 @@ import type { SessionFile } from "./session.js";
 import { stopsRetry } from "./net-guard.js";
 import { DirectTransport, PageTransport, type CallContext, type Transport } from "./transports.js";
 import { chooseTransport, rememberedTransport } from "./transport-choice.js";
-import { pageExtractExpression } from "./page-extract.js";
+import type { PageDataOptions } from "../page-data.js";
+import { fetchPageData } from "./page-fetch.js";
 import { runAction, type ActionResult, type SiteAction } from "./actions.js";
 import {
   channelStartExpression,
@@ -675,43 +676,27 @@ export class SiteClient {
     return this.model.pages.find((page) => page.id === id);
   }
 
-  private pageUrl(page: PageEndpoint, params: Record<string, string>): string {
-    let path = page.path;
-    for (const param of page.params) {
-      const value = params[param.name];
-      if (value === undefined) throw new Error(`${page.id} needs ${param.name}`);
-      path = path.replace(`{${param.name}}`, encodeURIComponent(value));
-    }
-    return page.origin + path;
-  }
-
-  /** A server-rendered page's data: its embedded state, or fields read with its CSS extractor. */
-  async fetchPage(id: string, params: Record<string, string> = {}): Promise<unknown> {
-    await takePace(this.site);
+  /** A server-rendered page's data: its embedded state, or fields read with its CSS extractor.
+   *  With `slice.select`, only the named paths come back, sliced in the page. */
+  async fetchPage(
+    id: string,
+    params: Record<string, string> = {},
+    slice?: PageDataOptions,
+  ): Promise<unknown> {
     const page = this.pageEndpoint(id);
     if (!page) throw new Error(`${this.site} has no page endpoint ${id}`);
-    const url = this.pageUrl(page, params);
-    const home = page.origin + "/";
-    const inBrowser = page.extractor || (this.options.transport ?? "auto") !== "direct";
-    const transport = this.page as Partial<PageTransport>;
-    if (inBrowser && transport.inPage) {
-      const inPage = transport.inPage.bind(transport);
-      const result = await this.limiter.run(() =>
-        inPage(home, pageExtractExpression(url, page.extractor)),
-      );
-      if (page.extractor) return result;
-      return extractEmbedded(String((result as { html?: string } | null)?.html ?? ""));
-    }
-    const request = {
-      operationId: id,
-      origin: page.origin,
-      method: "GET",
-      url,
-      headers: { accept: "text/html" },
-    };
-    const response = await this.limiter.run(() => this.direct.send(request, { auth: [], home }));
-    paceOnChallenge(this.site, response, this.options.account);
-    return extractEmbedded(response.text ?? "");
+    return fetchPageData(
+      {
+        site: this.site,
+        page: this.page,
+        direct: this.direct,
+        limiter: this.limiter,
+        options: this.options,
+      },
+      page,
+      params,
+      slice,
+    );
   }
 
   /** A paced export: one call per row, with the expected time printed by the caller. */

@@ -120,6 +120,7 @@ export const BrowserStepSchema = z.discriminatedUnion("op", [
       observe: z.boolean().optional(),
       /** Skips the covered-field check; visible, enabled and editable are still required. */
       force: z.boolean().optional(),
+      humanPace: z.boolean().optional(),
       timeoutMs: z.number().int().min(100).max(120000).optional(),
     })
     .strict(),

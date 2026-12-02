@@ -308,6 +308,7 @@ export async function fillTextNode(
   debuggee: chrome.debugger.Debuggee,
   id: number,
   value: string,
+  options: { pace?: boolean } = {},
 ): Promise<{ readback: string; via: FillVia }> {
   const group = "graft-fill-" + crypto.randomUUID();
   try {
@@ -349,7 +350,7 @@ export async function fillTextNode(
     const keys = selected.result.objectId
       ? await listensForKeys(debuggee, selected.result.objectId, { deep: false })
       : false;
-    if (value) await humanType(debuggee, value, { keys });
+    if (value) await humanType(debuggee, value, { keys, pace: options.pace === true });
     else await clearSelection(debuggee);
     const field = node.node.backendNodeId;
     const kept = await retained(debuggee, field, value);

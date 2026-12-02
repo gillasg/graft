@@ -133,7 +133,7 @@ export async function fillNode(
   debuggee: chrome.debugger.Debuggee,
   id: number,
   value: string,
-  options: { vault?: boolean } = {},
+  options: { vault?: boolean; pace?: boolean } = {},
 ): Promise<{ readback?: string; via: FillVia }> {
   // A control's focus handler runs only while its document is the focused one, and a combobox
   // can move focus into a replacement input there. Graft fills tabs the user is not looking at,
@@ -169,7 +169,7 @@ export async function fillNode(
       return { via: "native-setter" };
     }
     if (native !== "text") throw new Error(native);
-    const typed = await fillTextNode(debuggee, id, value);
+    const typed = await fillTextNode(debuggee, id, value, { pace: options.pace === true });
     if (options.vault !== false) await noteVaultFill(debuggee, id).catch(() => undefined);
     return typed;
   });
@@ -758,6 +758,7 @@ async function dispatchAction(
           request.step.target.tabId,
           fillNode(field.frame, field.node.backendNodeId, value, {
             vault: vaultField(field.node.name),
+            pace: request.step.humanPace === true,
           }),
           undefined,
         );
@@ -788,7 +789,6 @@ async function dispatchAction(
   } else await scrollAt(debuggee, top.x, top.y, request.step.direction, request.step.amount);
   return measured ? { box: measured } : undefined;
 }
-
 async function scrollViewport(
   debuggee: chrome.debugger.Debuggee,
   request: ActionRequest,

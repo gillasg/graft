@@ -1,6 +1,7 @@
 // Human-like pointer and keyboard timing for input sent through the debugger.
 import { send } from "./cdp/send.js";
 import { onEngineInstall } from "./native-engine-install.js";
+import { typingPlan, type PacedCharacter } from "./human-type.js";
 
 type Point = { x: number; y: number };
 type Params = Record<string, unknown>;
@@ -384,26 +385,62 @@ export function keyFor(char: string): KeyEvent | undefined {
  * Types `text`. Real key events when `keys` is set (a site listens, or the caller asked to
  * press keys), for the whole value. Otherwise one insert, which is a single round trip.
  * A value longer than 120 characters is never insertText when keys were requested.
+ *
+ * `pace: true` opts this call into person-paced typing (about `wpm`, default 130, with pauses at
+ * word boundaries and punctuation) even when the tab has not shown a challenge, and `signal`
+ * cancels it between characters.
  */
 export async function humanType(
   debuggee: chrome.debugger.Debuggee,
   text: string,
-  options?: { keys?: boolean },
+  options?: {
+    keys?: boolean;
+    pace?: boolean;
+    wpm?: number;
+    seed?: number;
+    signal?: AbortSignal;
+  },
 ): Promise<void> {
   // A challenge tab always gets real keystrokes at a person's cadence: a field that receives a
   // whole value in one insertText is exactly what bot checks score.
-  const human = humanOn(debuggee.tabId);
+  const human = humanOn(debuggee.tabId) || options?.pace === true;
   const keys = options?.keys || human;
   if (!keys) {
     await send(debuggee, "Input.insertText", { text }, { label: "humanType" });
     return;
   }
-  let previous = "";
-  for (const char of text) {
-    if (human && previous) await sleep(keyGap(previous, char));
-    await typeChar(debuggee, char);
-    previous = char;
+  if (!human) {
+    for (const char of text) await typeChar(debuggee, char);
+    return;
   }
+  const plan = typingPlan(text, {
+    ...(options?.wpm !== undefined ? { wpm: options.wpm } : {}),
+    ...(options?.seed !== undefined ? { seed: options.seed } : {}),
+  });
+  for (const [index, step] of plan.entries()) {
+    if (options?.signal?.aborted) throw abortReason(options.signal);
+    if (index > 0) await sleep(step.delayMs);
+    await typeChar(debuggee, step.char);
+  }
+}
+
+function abortReason(signal: AbortSignal): Error {
+  const reason = signal.reason as unknown;
+  if (reason instanceof Error) return reason;
+  return Object.assign(new Error("TYPING_ABORTED: person-paced typing was cancelled"), {
+    name: "AbortError",
+  });
+}
+
+/** The plan humanType follows, exposed so a caller can check the cadence before typing. */
+export function typingSteps(
+  text: string,
+  options?: { wpm?: number; seed?: number },
+): PacedCharacter[] {
+  return typingPlan(text, {
+    ...(options?.wpm !== undefined ? { wpm: options.wpm } : {}),
+    ...(options?.seed !== undefined ? { seed: options.seed } : {}),
+  });
 }
 
 /** Milliseconds between two typed characters: faster inside a word, slower after a space or a stop. */

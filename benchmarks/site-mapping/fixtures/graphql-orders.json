@@ -1,0 +1,1 @@
+{"data":{"orders":{"edges":[{"node":{"id":"o1","total":120,"status":"PAID","customer":{"id":"u1","name":"Asha"}}},{"node":{"id":"o2","total":80,"status":"PENDING","customer":{"id":"u2","name":"Bilal"}}},{"node":{"id":"o3","total":45,"status":"PAID","customer":{"id":"u3","name":"Chen"}}}],"pageInfo":{"endCursor":"o3","hasNextPage":true,"startCursor":"o1"}}}}
