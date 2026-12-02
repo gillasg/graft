@@ -89,8 +89,13 @@ async function runAction(
   input: SiteMapperToolInput,
   workspace: string | undefined,
   model?: () => Promise<ModelLike>,
+  signal?: AbortSignal,
 ): Promise<ToolText> {
-  const context = { ...(workspace ? { workspace } : {}), ...(model ? { model } : {}) };
+  const context = {
+    ...(workspace ? { workspace } : {}),
+    ...(model ? { model } : {}),
+    ...(signal ? { signal } : {}),
+  };
   const result = await siteMapperTool.run(input, context);
   if (input.action === "explore" || input.action === "operations" || input.action === "import")
     return textResult(result);
@@ -122,9 +127,9 @@ export function createSiteMapperTool(
     promptSnippet: "Use site_mapper for mapped sites: one API call instead of many page actions.",
     promptGuidelines: GUIDELINES,
     parameters: Parameters,
-    execute: async (_toolCallId, input) => {
+    execute: async (_toolCallId, input, signal) => {
       try {
-        return await inChat(chatId, () => runAction(input, workspace, model));
+        return await inChat(chatId, () => runAction(input, workspace, model, signal));
       } catch (error) {
         return errorResult(error);
       }

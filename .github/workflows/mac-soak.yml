@@ -198,6 +198,10 @@ jobs:
           printf 'SOAK_CHROME_PROFILE=%s\n' "$profile" >> "$GITHUB_ENV"
           printf 'SOAK_EXTENSION_DIR=%s\n' "$PWD/apps/chrome-extension/native-dist" >> "$GITHUB_ENV"
           printf 'SOAK_OUT_DIR=%s\n' "$RUNNER_TEMP/mac-soak-artifacts" >> "$GITHUB_ENV"
+          # The QA pilot's raw stream (shell output, env, tokens) lives here, never in the
+          # uploaded artifacts folder; the always-running cleanup below wipes it.
+          mkdir -p "$RUNNER_TEMP/mac-soak-private"
+          printf 'GRAFT_SOAK_PRIVATE_DIR=%s\n' "$RUNNER_TEMP/mac-soak-private" >> "$GITHUB_ENV"
 
       - name: Grant screen capture and accessibility permission
         run: |
@@ -322,6 +326,13 @@ jobs:
             echo "===== chrome.log (tail) ====="
             tail -n 80 "$out_dir/chrome.log"
           fi
+          # The QA stream holds shell output and can hold tokens: report its size and step
+          # count only, never its text.
+          stream="${{ runner.temp }}/mac-soak-private/qa-opencode.jsonl"
+          if [ -f "$stream" ]; then
+            echo "===== qa stream (private) ====="
+            echo "bytes: $(wc -c < "$stream" | tr -d ' ') events: $(grep -c '^{' "$stream" || true)"
+          fi
           exit 0
 
       - name: Clean up temporary auth
@@ -331,6 +342,7 @@ jobs:
           rm -rf "$HOME/.pi/agent/auth.json" "$HOME/.pi/agent/settings.json" "$RUNNER_TEMP/mac-soak-tmp-auth"
           rm -rf "$HOME/.local/share/opencode" "$HOME/.config/opencode" "$HOME/.local/state/opencode"
           rm -rf "$HOME/Library/Application Support/opencode" "$HOME/Library/Caches/opencode" "$HOME/Library/Logs/opencode"
+          # The QA raw stream lives here (or under the platform temp dir); wipe both.
           rm -rf "${TMPDIR:-/tmp}/mac-soak-private" "$RUNNER_TEMP/mac-soak-private"
 
       - name: Pre-upload leak guard

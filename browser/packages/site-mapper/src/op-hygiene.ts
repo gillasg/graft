@@ -13,6 +13,28 @@ const TOKEN_WORDS =
 const SELF_REPORT =
   /\/(?:client[-_]?errors?|error[-_]?logs?|events|expose[-_]?variant)(?:\/|\s|$)|\bexpose[\s_-]*variant\b/i;
 
+/**
+ * An error-reporting or analytics SDK endpoint captured on the site's own origin: Sentry's
+ * `/api/<project>/envelope/` (its params are `sentry_version`, `sentry_key`, `sentry_client`), a
+ * first-party `/collect`, `/track`, `/rum` or session-replay post. It answers `{"id": "..."}`, so
+ * the capture filter cannot always tell it from a real write, and it is never something to call.
+ */
+const TELEMETRY_PATH = /(?:^|\/)(?:envelope|telemetry|rum|beacon|session[-_]?replay)(?:\/|$|\?)/i;
+const TELEMETRY_PARAM =
+  /^(?:sentry_(?:version|key|client|transaction|sample_?rate)|writekey|anonymousid|distinct_id)$/i;
+const SDK_WORDS =
+  /\bsentry\b|\b(?:posthog|mixpanel|amplitude|segment|datadog|hotjar|fullstory|logrocket)\b/i;
+
+/** True for a telemetry or error-reporting endpoint that is not part of the site's API. */
+export function isTelemetryOperation(operation: HygieneOperation): boolean {
+  const named = operation.match?.field?.value ?? operation.match?.graphql?.operationName;
+  const text = `${spaced(operation.id)} ${operation.path} ${named ? spaced(named) : ""}`;
+  if (SDK_WORDS.test(text)) return true;
+  if ((operation.params ?? []).some((param) => TELEMETRY_PARAM.test(param.name))) return true;
+  // A path that only ever carries telemetry: the SDK's own envelope, RUM beacons, a replay post.
+  return TELEMETRY_PATH.test(operation.path);
+}
+
 function spaced(text: string): string {
   return text.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
 }
@@ -28,11 +50,14 @@ export function isAccountOperation(operation: HygieneOperation): boolean {
 
 type HygieneOperation = Pick<Operation, "id" | "path" | "role"> & {
   match?: { field?: { value?: string }; graphql?: { operationName?: string } } | undefined;
+  params?: readonly { name: string }[] | undefined;
 };
 
-/** The operations to offer an agent: everything except account and token plumbing. */
+/** The operations to offer an agent: everything except account plumbing and telemetry. */
 export function offeredOperations<T extends HygieneOperation>(operations: readonly T[]): T[] {
-  return operations.filter((operation) => !isAccountOperation(operation));
+  return operations.filter(
+    (operation) => !isAccountOperation(operation) && !isTelemetryOperation(operation),
+  );
 }
 
 // A segment after one of these names a person, not a resource: /user/<handle>/public_profile.

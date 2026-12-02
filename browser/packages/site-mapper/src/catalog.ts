@@ -64,7 +64,7 @@ export function catalogToolsForSite(
   return tools;
 }
 
-/** Every term must appear in the name, site, id or description. */
+/** Every term must appear in the name, site, id or description; reads first. */
 export function searchCatalog(
   tools: readonly CatalogTool[],
   query: string,
@@ -72,6 +72,7 @@ export function searchCatalog(
 ): CatalogTool[] {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
+  const wantsWrite = WRITE_WORDS.test(query);
   return tools
     .map((tool) => {
       const hay = `${tool.name} ${tool.site} ${tool.id} ${tool.description}`.toLowerCase();
@@ -79,9 +80,24 @@ export function searchCatalog(
       return { tool, score };
     })
     .filter((item) => item.score === terms.length)
-    .sort((a, b) => b.score - a.score || a.tool.name.localeCompare(b.tool.name))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        effectRank(a.tool.effect, wantsWrite) - effectRank(b.tool.effect, wantsWrite) ||
+        a.tool.name.localeCompare(b.tool.name),
+    )
     .slice(0, limit)
     .map((item) => item.tool);
+}
+
+/** A search for a site, a page or a read must not offer a write first: Sentry's envelope did. */
+const WRITE_WORDS =
+  /\b(?:write|create|post|send|submit|delete|remove|update|edit|upload|buy|order|pay|purchase|comment|reply|like|follow|save|set|publish|invite|add)\b/i;
+
+const EFFECT_ORDER: Record<CallEffect, number> = { read: 0, write: 1, irreversible: 2 };
+
+function effectRank(effect: CallEffect, wantsWrite: boolean): number {
+  return wantsWrite ? 0 : EFFECT_ORDER[effect];
 }
 
 function claimName(

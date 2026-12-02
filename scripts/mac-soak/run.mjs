@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launchChrome } from "./cli-exec.mjs";
 import { buildFilmstrip } from "./filmstrip.mjs";
+import { listTabCount, tabDelta } from "./graft-tabs.mjs";
 import { redactForArtifacts } from "./leak-guard.mjs";
 import { runBrowserPhase } from "./phase-browser.mjs";
 import { runFeaturesPhase } from "./phase-features.mjs";
@@ -54,7 +55,8 @@ export function parseSoakArgs(argv) {
     thinking: "medium",
     qaModel: DEFAULT_QA_MODEL,
     opencodeBin: process.env.OPENCODE_BIN || "opencode",
-    qaTimeoutMs: 720_000,
+    /** The focused QA pass: ~5 minutes of inspection plus its verdict, not a 12-minute tour. */
+    qaTimeoutMs: 420_000,
     site: DEFAULT_SITE,
     secondSite: DEFAULT_SECOND_SITE,
     suite: "comprehensive",
@@ -242,6 +244,23 @@ function captureBaselines(ctx, outcome) {
   }
 }
 
+/**
+ * Tabs added by this phase, measured on both sides of it. The end-of-soak total says a leak
+ * exists; this says which phase left it. A daemon that is not answering is asked twice, then
+ * left alone: each unanswered probe costs seconds.
+ */
+async function tabSnapshot(ctx) {
+  if (ctx.tabProbeDown) return undefined;
+  const count = await listTabCount().catch(() => undefined);
+  if (count?.ok) {
+    ctx.tabProbeMisses = 0;
+    return count;
+  }
+  ctx.tabProbeMisses = (ctx.tabProbeMisses ?? 0) + 1;
+  if (ctx.tabProbeMisses >= 2) ctx.tabProbeDown = true;
+  return undefined;
+}
+
 async function runLivePlan(ctx, overrides = {}) {
   const launch = overrides.launchBrowser ?? maybeLaunchBrowser;
   const browser = await launch(ctx);
@@ -252,7 +271,9 @@ async function runLivePlan(ctx, overrides = {}) {
   let hygiene;
   try {
     for (const step of overrides.phases ?? livePhaseTable(ctx)) {
+      const tabsBefore = await tabSnapshot(ctx);
       const outcome = await runWithTimeout(step.name, step.timeoutMs, step.run);
+      outcome.tabs = tabDelta(tabsBefore, await tabSnapshot(ctx));
       phases.push(outcome);
       captureBaselines(ctx, outcome);
       if (Array.isArray(outcome.detail?.chatResults))

@@ -35,11 +35,12 @@ import {
   parseOpencodeJsonl,
   qaAuthMissing,
 } from "./opencode-run.mjs";
-import { buildQaArgs, buildQaBrief, QA_RESULT_MARKER } from "./qa-brief.mjs";
+import { buildQaArgs, buildQaBrief, buildQaFallbackBrief, QA_RESULT_MARKER } from "./qa-brief.mjs";
 import { detectSiteBlock, findRealSite, REAL_SITES, siteHost } from "./real-sites.mjs";
-import { attentionMatches, skipReasonOf } from "./phase-features.mjs";
-import { READ_WEB_ARGS } from "./phase-browser.mjs";
+import { attentionMatches, runFinished, skipReasonOf } from "./phase-features.mjs";
+import { cellReport, READ_WEB_ARGS } from "./phase-browser.mjs";
 import { poolEntry } from "./phase-real-sites.mjs";
+import { tabDelta } from "./graft-tabs.mjs";
 import { DEFAULT_QA_MODEL, parseSoakArgs, runMacSoak } from "./run.mjs";
 import {
   INR_PER_USD,
@@ -221,7 +222,11 @@ test("OpenCode QA builder, stream parser and critique extraction", () => {
   assert.ok(args.includes("--archived"));
   assert.equal(args.filter((arg) => arg === "-f").length, 2);
   assert.equal(args.at(-1), "BRIEF");
+  assert.equal(qaAuthMissing({}), true);
+  assert.equal(qaAuthMissing({ OPENCODE_AUTH_JSON: "[]" }), false);
+});
 
+test("the QA brief is time-boxed, secret-blind and always asks for its verdict", () => {
   const brief = buildQaBrief({
     site: "https://openlibrary.org",
     model: "google/gemini-4-hydrogen",
@@ -231,17 +236,36 @@ test("OpenCode QA builder, stream parser and critique extraction", () => {
     grid: "/tmp/screenshots/mac-soak-grid.png",
     outDir: "/tmp/soak-artifacts",
   });
-  assert.ok(brief.includes("$0 rung-0 replay"));
-  assert.ok(brief.includes("Adversarial torture pass"));
-  assert.ok(brief.includes("Rapid Stop -> immediate follow-up"));
-  assert.ok(brief.includes("https://www.amazon.com"));
-  assert.ok(brief.includes("https://news.ycombinator.com"));
+  // The pilot is time-boxed and focused: a wide tour is what timed out Run #3 with no verdict.
+  assert.ok(brief.includes("Time box"));
+  assert.ok(brief.includes("Three break-checks"));
+  assert.ok(brief.includes("Stop then recover"));
+  assert.ok(brief.includes("Draft across tuck"));
+  assert.ok(brief.includes("Hand-off"));
+  assert.ok(brief.includes("~/.pi"));
+  assert.ok(brief.includes("~/.config/opencode"));
+  assert.ok(brief.includes("printenv"));
+  assert.ok(brief.includes("graft mcp token create"));
+  assert.match(brief, /about five minutes/);
   assert.ok(brief.includes("mac-soak-grid.png"));
   assert.ok(brief.includes("/tmp/soak-artifacts/screenshots"));
   assert.ok(brief.includes(QA_RESULT_MARKER));
   assert.ok(brief.includes("/tmp/ui-open.png"));
-  assert.equal(qaAuthMissing({}), true);
-  assert.equal(qaAuthMissing({ OPENCODE_AUTH_JSON: "[]" }), false);
+});
+
+test("the QA fallback pass asks for the verdict alone, from the runner's own facts", () => {
+  const fallback = buildQaFallbackBrief({
+    site: "https://openlibrary.org",
+    model: "google/gemini-4-hydrogen",
+    thinking: "medium",
+    phaseSummary: [{ name: "phase4-site-abilities-mcp", ok: false, error: "timeout" }],
+    screenshots: ["/tmp/ui-open.png"],
+  });
+  assert.ok(fallback.includes("ran out of time"));
+  assert.ok(fallback.includes("phase4-site-abilities-mcp"));
+  assert.ok(fallback.includes(QA_RESULT_MARKER));
+  assert.ok(fallback.includes("No tool calls"));
+  assert.equal(fallback.includes("Time box"), false);
 });
 
 test("MCP JSON-RPC line and Streamable HTTP parsers + live mock HTTP round-trip", async () => {
@@ -311,6 +335,45 @@ test("MCP stdio client live mock round-trip", async () => {
   } finally {
     await stdio.close();
   }
+});
+
+test("raw QA shell streams never land in the uploaded artifacts folder", async () => {
+  // Run #3: raw OpenCode tool output (14 secret/token matches) sat inside outDir, so the leak
+  // guard rightly blocked every screenshot. The stream now lives in a private temp dir.
+  const runner = await readFile(join(REPO_ROOT, "scripts", "mac-soak", "opencode-run.mjs"), "utf8");
+  assert.equal(
+    /writeFile\(\s*join\(\s*outDir\s*,\s*["']qa-opencode\.jsonl/.test(runner),
+    false,
+    "qa-opencode.jsonl must never be written to outDir",
+  );
+  assert.match(runner, /privateQaDir\(\)/);
+  assert.ok(runner.includes('join(privateDir, "qa-opencode.jsonl")'));
+  // The answer may be quoted in the report, so it is redacted on the way into the artifacts.
+  assert.match(runner, /redactText\(parsed\.answer, collectLiteralSecrets\(\)\)/);
+  assert.match(runner, /GRAFT_SOAK_PRIVATE_DIR/);
+  assert.ok(runner.includes("tmpdir()"));
+
+  const phaseQa = await readFile(join(REPO_ROOT, "scripts", "mac-soak", "phase-qa.mjs"), "utf8");
+  assert.equal(phaseQa.includes("qa-opencode.jsonl"), false);
+
+  const yml = await readFile(join(REPO_ROOT, ".github", "workflows", "mac-soak.yml"), "utf8");
+  assert.match(yml, /GRAFT_SOAK_PRIVATE_DIR/);
+  const cleanup = yml.slice(
+    yml.indexOf("Clean up temporary auth"),
+    yml.indexOf("Pre-upload leak guard"),
+  );
+  assert.match(cleanup, /if:\s*always\(\)/);
+  assert.match(cleanup, /rm -rf .*mac-soak-private/);
+  // The guard still gates the upload on outDir alone.
+  assert.ok(yml.indexOf("leak-guard.mjs") < yml.indexOf("actions/upload-artifact@v4"));
+  assert.match(yml, /--redact --fail-on-leak/);
+  // A failing run reports the private stream's size, never its text.
+  const diagnostics = yml.slice(
+    yml.indexOf("Show crash diagnostics"),
+    yml.indexOf("Clean up temporary auth"),
+  );
+  assert.match(diagnostics, /wc -c < "\$stream"/);
+  assert.equal(diagnostics.includes('cat "$stream"'), false);
 });
 
 test("mac-soak.yml passes zero-tunnel, trigger, OpenCode and dual-secret static guards", async () => {
@@ -619,6 +682,13 @@ test("soak CLI contracts match the real commands: web search, attention and pool
     "check false",
   );
   assert.equal(skipReasonOf({ lastRun: { state: "failed", error: "boom" } }), null);
+  // A queued or running run is not a finished one: checking attention too early was why the
+  // failing watcher looked missing.
+  assert.equal(runFinished({ lastRun: { state: "due" } }), false);
+  assert.equal(runFinished({ lastRun: { state: "running" } }), false);
+  assert.equal(runFinished({ lastRun: { state: "failed", error: "boom" } }), true);
+  assert.equal(runFinished({ lastRun: { state: "skipped" } }), true);
+  assert.equal(runFinished({}), false);
 
   assert.deepEqual(poolEntry({ ok: true, item: "u", value: { url: "u", title: "t" } }), {
     url: "u",
@@ -630,6 +700,45 @@ test("soak CLI contracts match the real commands: web search, attention and pool
     value: {},
     ok: false,
   });
+});
+
+test("each phase reports the tabs it added, so a leak names its phase", () => {
+  assert.deepEqual(tabDelta({ total: 3, nonUi: 1 }, { total: 5, nonUi: 3 }), {
+    beforeTotal: 3,
+    beforeNonUi: 1,
+    afterTotal: 5,
+    afterNonUi: 3,
+    addedNonUi: 2,
+    closedTotal: 0,
+  });
+  assert.equal(tabDelta({ total: 3, nonUi: 1 }, { total: 2, nonUi: 1 }).addedNonUi, 0);
+  assert.equal(tabDelta({ total: 3, nonUi: 3 }, { total: 2, nonUi: 1 }).closedTotal, 1);
+  assert.equal(tabDelta(undefined, { total: 1, nonUi: 0 }), null);
+});
+
+test("a failed phase3 cell keeps the CLI's own stdout and stderr", () => {
+  const failed = cellReport(
+    {
+      code: 1,
+      timedOut: false,
+      stdout: "[ok] openTab\n",
+      stderr: "UNSUPPORTED: NEEDS_MODEL: page.observe needs a model",
+    },
+    undefined,
+    false,
+  );
+  assert.equal(failed.ok, false);
+  assert.equal(failed.exitCode, 1);
+  assert.match(failed.stderr, /NEEDS_MODEL/);
+  assert.match(failed.stdout, /openTab/);
+  assert.equal(failed.detail, undefined);
+  const passed = cellReport({ code: 0, stdout: "", stderr: "" }, { values: 1 }, true);
+  assert.deepEqual(passed, { ok: true, exitCode: 0, detail: { values: 1 } });
+  assert.equal(cellReport({ code: 0 }, { values: 1 }, false).ok, false);
+  assert.equal(
+    cellReport({ code: 124, timedOut: true, stdout: "", stderr: "" }, undefined, false).timedOut,
+    true,
+  );
 });
 
 test("parseTrailingJson reads the cell value after its log lines, not the first brace", () => {

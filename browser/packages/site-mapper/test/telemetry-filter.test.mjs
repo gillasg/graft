@@ -120,6 +120,63 @@ test("real endpoints that look similar are kept", () => {
   );
 });
 
+test("a Sentry envelope on the site's own origin is telemetry, never a write to offer", () => {
+  // openlibrary.org: POST /api/82/envelope/ answers {"id": "..."}, so the bare-ack rule missed it
+  // and graft_find offered create82Envelope (a write) as the site's first result.
+  assert.equal(
+    kept({
+      url: "https://openlibrary.org/api/82/envelope/",
+      requestBody: JSON.stringify({
+        sentry_version: 7,
+        sentry_key: "b1d2c3",
+        sentry_client: "sentry.javascript.react/7.1.0",
+      }),
+      responseBody: JSON.stringify({ id: "8f14e45fceea167a" }),
+    }),
+    0,
+  );
+  // A first-party analytics post with SDK-only fields, on any path, is telemetry too.
+  for (const body of [
+    JSON.stringify({ writeKey: "wk", batch: [{ event: "view" }] }),
+    JSON.stringify({ distinct_id: "u1", event: "$pageview" }),
+    JSON.stringify({ anonymousId: "a1", traits: {} }),
+  ]) {
+    assert.equal(
+      kept({ url: "https://shop.test/api/v2/collect", requestBody: body }),
+      0,
+      `${body} is an SDK post`,
+    );
+  }
+  // A real write keeps its own fields, even under a collector-ish path.
+  assert.equal(
+    kept({
+      url: "https://shop.test/api/orders",
+      requestBody: JSON.stringify({ items: [1], total: 42 }),
+      responseBody: JSON.stringify({ id: 9, status: "created", total: 42 }),
+    }),
+    1,
+  );
+});
+
+test("a real endpoint that answers data on /track or /rum is not mistaken for telemetry", () => {
+  assert.equal(
+    kept({
+      method: "GET",
+      url: "https://shop.test/api/track/42",
+      responseBody: JSON.stringify({ id: 42, title: "Song", artist: "Band" }),
+    }),
+    1,
+  );
+  assert.equal(
+    kept({
+      url: "https://shop.test/api/track",
+      requestBody: JSON.stringify({ title: "Untitled", album: "Live" }),
+      responseBody: JSON.stringify({ id: 43, title: "Untitled", album: "Live" }),
+    }),
+    1,
+  );
+});
+
 test("beacons that reach grouping by another route never become operations", () => {
   const beacon = exchange({
     url: "https://shop.test/api/collect",

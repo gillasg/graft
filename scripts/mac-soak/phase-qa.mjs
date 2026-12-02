@@ -5,12 +5,16 @@ import { graftDataDir } from "./graft-paths.mjs";
 import { execAsync } from "./cli-exec.mjs";
 import { GRID_FILES, SITES_GRID_FILE, UI_GRID_FILE } from "./filmstrip.mjs";
 import { redactForArtifacts } from "./leak-guard.mjs";
-import { runOpencodeQa } from "./opencode-run.mjs";
-import { buildQaBrief } from "./qa-brief.mjs";
+import { privateQaDir, runOpencodeQa } from "./opencode-run.mjs";
+import { buildQaBrief, buildQaFallbackBrief } from "./qa-brief.mjs";
 import { aggregateSpend, formatSpendMarkdown } from "./spend.mjs";
 
 const MAX_SHOTS = 24;
 const GRID_FILE = "mac-soak-grid.png";
+/** The focused pass: five minutes of inspection plus its answer. */
+const QA_PASS_MS = 420_000;
+/** The answer-only pass, used when the first one produced no critique. */
+const QA_FALLBACK_MS = 240_000;
 
 async function readToolUsageLedger() {
   const path = join(graftDataDir(), "tool-usage.jsonl");
@@ -197,18 +201,22 @@ function contextSection(ctx) {
   ];
 }
 
+/** One phase's row, including the tabs it added: a leak then names the phase that made it. */
+export function phaseRow(phase) {
+  const added = phase.tabs?.addedNonUi;
+  const tabs = added === undefined || added === null ? "n/a" : String(added);
+  const status = phase.ok ? "PASS" : "FAIL";
+  return `| ${phase.name} | ${status} | ${(phase.durationMs / 1000).toFixed(1)} | ${tabs} |`;
+}
+
 function phaseTable(phases) {
   const lines = [
     "## Phase Summary",
     "",
-    "| Phase | Status | Duration (s) |",
-    "| --- | --- | ---: |",
+    "| Phase | Status | Duration (s) | Tabs added |",
+    "| --- | --- | ---: | ---: |",
   ];
-  for (const phase of phases) {
-    lines.push(
-      `| ${phase.name} | ${phase.ok ? "PASS" : "FAIL"} | ${(phase.durationMs / 1000).toFixed(1)} |`,
-    );
-  }
+  for (const phase of phases) lines.push(phaseRow(phase));
   return [...lines, ""];
 }
 
@@ -249,50 +257,86 @@ async function driverAvailable(bin) {
 async function runQaDriver(ctx, phases, shots) {
   if (!shots.length) return { ok: false, skipped: true, reason: "no-screenshots" };
   const driver = await driverAvailable(ctx.opencodeBin);
-  if (!driver.ok) {
+  if (!driver.ok)
     return {
       ok: false,
       error: `OpenCode QA driver is not runnable (${ctx.opencodeBin})`,
       skipped: true,
     };
-  }
-  const grid = join(ctx.outDir, "screenshots", GRID_FILE);
-  const uiGrid = join(ctx.outDir, "screenshots", UI_GRID_FILE);
-  const sitesGrid = join(ctx.outDir, "screenshots", SITES_GRID_FILE);
-  const prompt = buildQaBrief({
-    site: ctx.site,
-    secondSite: ctx.dualSite ? ctx.secondSite : null,
-    model: ctx.model,
-    thinking: ctx.thinking,
-    phaseSummary: phaseSummary(phases),
-    screenshots: shots,
-    grid: existsSync(grid) ? grid : null,
-    uiGrid: existsSync(uiGrid) ? uiGrid : null,
-    sitesGrid: existsSync(sitesGrid) ? sitesGrid : null,
-    outDir: ctx.outDir,
-  });
-  const result = await runOpencodeQa({
-    model: ctx.qaModel,
-    prompt,
-    files: shots,
-    timeoutMs: ctx.qaTimeoutMs,
-    bin: ctx.opencodeBin,
-    outDir: ctx.outDir,
-  });
+  const summary = phaseSummary(phases);
+  const { pass, fallback } = await qaPasses(ctx, summary, shots);
+  const result = pass.critique || !fallback ? pass : fallback;
+  const ok = Boolean(result.ok && result.critique);
   return {
-    ok: result.ok,
+    ok,
     exitCode: result.exitCode,
     timedOut: result.timedOut,
-    error: result.ok ? undefined : result.stderr || "OpenCode QA produced no answer",
+    error: ok ? undefined : result.stderr || "OpenCode QA produced no answer",
+    passes: fallback ? 2 : 1,
     driver: {
       model: ctx.qaModel,
       sessionID: result.sessionID,
       steps: result.steps,
-      usage: result.usage,
+      usage: sumUsage([pass, fallback]),
+      privateDir: privateQaDir(),
     },
     critique: result.critique ?? null,
     screenshots: shots.map((path) => path.split("/").at(-1)),
   };
+}
+
+/** The focused pass, then a verdict-only pass when it produced no critique. */
+async function qaPasses(ctx, summary, shots) {
+  const grid = join(ctx.outDir, "screenshots", GRID_FILE);
+  const uiGrid = join(ctx.outDir, "screenshots", UI_GRID_FILE);
+  const sitesGrid = join(ctx.outDir, "screenshots", SITES_GRID_FILE);
+  const pass = await runOpencodeQa({
+    model: ctx.qaModel,
+    prompt: buildQaBrief({
+      site: ctx.site,
+      secondSite: ctx.dualSite ? ctx.secondSite : null,
+      model: ctx.model,
+      thinking: ctx.thinking,
+      phaseSummary: summary,
+      screenshots: shots,
+      grid: existsSync(grid) ? grid : null,
+      uiGrid: existsSync(uiGrid) ? uiGrid : null,
+      sitesGrid: existsSync(sitesGrid) ? sitesGrid : null,
+      outDir: ctx.outDir,
+    }),
+    files: shots,
+    timeoutMs: ctx.qaTimeoutMs ?? QA_PASS_MS,
+    bin: ctx.opencodeBin,
+    outDir: ctx.outDir,
+  });
+  if (pass.critique) return { pass };
+  const fallback = await runOpencodeQa({
+    model: ctx.qaModel,
+    prompt: buildQaFallbackBrief({
+      site: ctx.site,
+      model: ctx.model,
+      thinking: ctx.thinking,
+      phaseSummary: summary,
+      screenshots: shots.slice(0, 2),
+    }),
+    files: shots.slice(0, 1),
+    timeoutMs: QA_FALLBACK_MS,
+    bin: ctx.opencodeBin,
+    outDir: ctx.outDir,
+  });
+  return { pass, fallback };
+}
+
+/** Tokens and cost from both passes, so the report never counts only half the driver's work. */
+function sumUsage(items) {
+  return items.filter(Boolean).reduce(
+    (total, item) => ({
+      input: total.input + (item.usage?.input ?? 0),
+      cacheRead: total.cacheRead + (item.usage?.cacheRead ?? 0),
+      output: total.output + (item.usage?.output ?? 0),
+    }),
+    { input: 0, cacheRead: 0, output: 0 },
+  );
 }
 
 export async function runQaAndSpendPhase(ctx, phases, allChatResults, hygiene) {

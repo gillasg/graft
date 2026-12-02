@@ -13,6 +13,11 @@ export function handoffHidesRun(state: OrbVisualState, askOnPage: boolean): bool
   return askOnPage && state !== "listening";
 }
 
+/** A hand-off is showing on this tab: the page's own card, or this box asking in the same frame. */
+export function handoffShowing(input: { boxHandoff: boolean; askOnPage: boolean }): boolean {
+  return input.boxHandoff || input.askOnPage;
+}
+
 /** Calls `onChange` with whether the card is on the page now and every time that changes. */
 export function watchHandoffAsk(doc: Document, onChange: (askOnPage: boolean) => void): () => void {
   let last: boolean | undefined;

@@ -77,6 +77,15 @@ async function createWatcher(title, checkCode) {
   return parseTrailingJson(res.stdout)?.routineId;
 }
 
+/** A run's last state stops changing only at these states: `due`/`running` are still in flight. */
+const TERMINAL_RUN_STATES = new Set(["failed", "skipped", "completed", "uncertain", "unavailable"]);
+
+/** True once a run is over: attention only lists a failure that has finished. */
+export function runFinished(item) {
+  const state = item?.lastRun?.state;
+  return Boolean(state && TERMINAL_RUN_STATES.has(state));
+}
+
 async function routineAfterRun(routineId) {
   await runGraft(["automation", "run", String(routineId), "--json"], { timeoutMs: 25_000 });
   return waitFor(
@@ -86,9 +95,10 @@ async function routineAfterRun(routineId) {
         (await runGraft(["automation", "list", "--json"], { timeoutMs: 15_000 })).stdout,
       );
       const item = Array.isArray(list) ? list.find((r) => r.routineId === routineId) : undefined;
-      return item?.lastRun ? item : undefined;
+      // `lastRun` appears as soon as the run is queued; attention only lists a finished failure.
+      return runFinished(item) ? item : undefined;
     },
-    45_000,
+    60_000,
     2000,
   );
 }
@@ -138,6 +148,7 @@ async function verifyWatcherLifecycle() {
   try {
     const skipReason = skipReasonOf(evidence.skipped);
     const failError = lastRunOf(evidence.failed).error ?? null;
+    const failState = lastRunOf(evidence.failed).state ?? null;
     const checks = [
       Boolean(evidence.skipId),
       Boolean(evidence.failId),
@@ -149,6 +160,10 @@ async function verifyWatcherLifecycle() {
       ok: checks.every(Boolean),
       skipReason,
       errorSurfaced: Boolean(failError) && Boolean(evidence.surfaced),
+      // The exact last run and what attention listed, so a failure names its own cause.
+      failingRun: { state: failState, error: failError },
+      attentionMatched: Boolean(evidence.surfaced),
+      checks,
     };
   } finally {
     for (const id of [evidence.skipId, evidence.failId].filter(Boolean)) {

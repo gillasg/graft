@@ -107,7 +107,10 @@ class FakeTab {
     };
   }
 
-  async close() {}
+  async close() {
+    this.closed = true;
+    if (this.browser) this.browser.closed.push(this.target?.tabId ?? null);
+  }
 }
 
 export class FakeBrowser {
@@ -118,6 +121,8 @@ export class FakeBrowser {
     this.tabs = [];
     this.calls = [];
     this.codes = [];
+    /** Tab ids the recording closed: a stopped flow must close its own tab. */
+    this.closed = [];
     // The real transport refuses a cell result over ~3.5 MB; tests can lower that.
     this.maxResultChars = options.maxResultChars ?? Infinity;
   }

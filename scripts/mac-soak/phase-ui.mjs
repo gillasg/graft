@@ -6,13 +6,16 @@ import {
   captureProof,
   clickPage,
   focusPage,
+  focusOrbField,
   pressKey,
   pressSummonShortcut,
   probeMacAutomation,
   probeOrb,
   readOrbFrameText,
+  setOrbField,
   typeText,
   waitForOrb,
+  waitForOrbField,
   waitForOrbFrameText,
 } from "./orb-probe.mjs";
 
@@ -53,12 +56,26 @@ async function ensureBoxOpen(ctx, state) {
   return waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === true, 25_000);
 }
 
+/** The caret goes in the box's own composer; typing that lands in the page starts no chat. */
 async function submitInBox(ctx, text, ws) {
+  const probe = text.slice(0, 20);
   await focusPage(ctx.cdpPort, PAGE_URL_HOST, ws);
   await activateChrome(ctx.chromePath);
+  await focusOrbField(ctx.cdpPort);
+  await delay(150);
   await typeText(text);
-  await delay(300);
+  // Read the field back: a keystroke the box never received is the difference between a slow
+  // answer and no chat at all, and it must not be blamed on the model.
+  const typed = await waitForOrbField(ctx.cdpPort, (field) => field.value.includes(probe), 4000);
+  if (!typed) {
+    await focusOrbField(ctx.cdpPort);
+    await delay(200);
+    await typeText(text);
+  }
+  const field = await waitForOrbField(ctx.cdpPort, (item) => item.value.includes(probe), 3000);
+  await delay(150);
   await pressKey(36);
+  return { typedInto: field?.value ?? "", typed: Boolean(field) };
 }
 
 async function waitForChat(ctx, predicate, timeoutMs = 180_000) {
@@ -92,9 +109,21 @@ async function readAnswer(chatId) {
 async function startBoxChat(ctx, text) {
   const before = chatSnapshot(await listChats());
   const opened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
-  await submitInBox(ctx, text, opened?.ws);
+  if (!opened?.open) return { opened: false, chat: undefined, reason: "box never opened" };
+  const sent = await submitInBox(ctx, text, opened?.ws);
   const chat = await waitForChat(ctx, (item) => !before.has(item.chatId), 90_000);
-  return { opened: Boolean(opened?.open), chat };
+  if (chat) return { opened: true, typed: sent.typed, chat };
+  // The box says why a send failed (a notice, an error line): carry it into the report instead
+  // of leaving "no chat" to be diagnosed from a screenshot.
+  const visible = (await readOrbFrameText(ctx.cdpPort).catch(() => "")).slice(-300);
+  return {
+    opened: true,
+    typed: sent.typed,
+    typedInto: sent.typedInto.slice(0, 120),
+    visible,
+    chat: undefined,
+    reason: sent.typed ? "chat never created" : "keystrokes never reached the box",
+  };
 }
 
 async function replyInChat(ctx, chatId, text) {
@@ -115,21 +144,8 @@ async function conversationTurns(ctx, chatId) {
   return { reply, wideTable };
 }
 
-async function draftRetention(ctx) {
-  const markerA = `DRAFT_A_${Date.now()}`;
-  const markerB = `DRAFT_B_${Date.now()}`;
-  const opened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
-  await focusPage(ctx.cdpPort, PAGE_URL_HOST, opened?.ws);
-  await activateChrome(ctx.chromePath);
-  await typeText(markerA);
-  await pressKey(53);
-  await delay(700);
-  const tucked = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === false, 8000);
-  const tuckedShot = await captureProof(ctx, "cursor-box-tucked", PAGE_URL_HOST);
-  const reopened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
-  await focusPage(ctx.cdpPort, PAGE_URL_HOST, reopened?.ws);
-  await activateChrome(ctx.chromePath);
-  await typeText(markerB);
+/** The old clipboard route, kept as a fallback when the box's frame is not a CDP target. */
+async function clipboardOfField() {
   const copied = await runAppleScriptSafe([
     'tell application "System Events"',
     '  keystroke "a" using command down',
@@ -137,30 +153,58 @@ async function draftRetention(ctx) {
     "end tell",
   ]);
   const clip = await execAsync("pbpaste", [], { timeoutMs: 10_000 });
-  const kept = copied.code === 0 && clip.stdout.includes(markerA) && clip.stdout.includes(markerB);
-  await clearFocusedField();
+  return copied.code === 0 ? clip.stdout : "";
+}
+
+async function draftRetention(ctx) {
+  const markerA = `DRAFT_A_${Date.now()}`;
+  const markerB = `DRAFT_B_${Date.now()}`;
+  const opened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
+  await focusPage(ctx.cdpPort, PAGE_URL_HOST, opened?.ws);
+  await activateChrome(ctx.chromePath);
+  await focusOrbField(ctx.cdpPort);
+  await delay(150);
+  await typeText(markerA);
+  const typedA = await waitForOrbField(ctx.cdpPort, (field) => field.value.includes(markerA), 5000);
+  await pressKey(53);
+  await delay(700);
+  const tucked = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === false, 8000);
+  const tuckedShot = await captureProof(ctx, "cursor-box-tucked", PAGE_URL_HOST);
+  const reopened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
+  await focusPage(ctx.cdpPort, PAGE_URL_HOST, reopened?.ws);
+  await activateChrome(ctx.chromePath);
+  // The caret goes back into the box before typing: after a tuck it can sit on the page, and the
+  // keystrokes then never reach the draft at all.
+  const focused = await focusOrbField(ctx.cdpPort);
+  await delay(150);
+  await typeText(markerB);
+  const field = await waitForOrbField(
+    ctx.cdpPort,
+    (item) => item.value.includes(markerB) || item.value.includes(markerA),
+    5000,
+  );
+  // Read the field frame first: the clipboard needed the right app and the right caret, and a
+  // kept draft was reported lost whenever either slipped.
+  const clip = field === undefined ? await clipboardOfField() : "";
+  const value = field?.value ?? clip;
+  const kept = value.includes(markerA) && value.includes(markerB);
+  await setOrbField(ctx.cdpPort, "");
   await pressKey(53);
   return {
     ok: Boolean(tucked) && Boolean(reopened?.open) && kept,
     tucked: Boolean(tucked),
     reopened: Boolean(reopened?.open),
     draftKept: kept,
+    typedFirst: Boolean(typedA),
+    fieldFocused: Boolean(focused),
+    draftSource: field === undefined ? "clipboard" : "frame",
+    draftValue: value.slice(0, 200),
     shots: [tuckedShot.name],
   };
 }
 
 function runAppleScriptSafe(lines) {
   return execAsync("osascript", ["-e", lines.join("\n")], { timeoutMs: 15_000 });
-}
-
-async function clearFocusedField() {
-  await runAppleScriptSafe([
-    'tell application "System Events"',
-    '  keystroke "a" using command down',
-    "  key code 51",
-    "end tell",
-  ]);
-  await execAsync("pbcopy", [], { input: " ", timeoutMs: 5000 }).catch(() => undefined);
 }
 
 async function clickOutsideTucks(ctx) {
@@ -174,7 +218,16 @@ async function clickOutsideTucks(ctx) {
 
 async function pillReopenWhileRunning(ctx) {
   const started = await startBoxChat(ctx, HALT_TASK);
-  if (!started.chat) return { ok: false, error: "Long task never created a chat" };
+  if (!started.chat)
+    return {
+      ok: false,
+      error: "Long task never created a chat",
+      reason: started.reason,
+      boxOpened: started.opened,
+      typed: started.typed,
+      typedInto: started.typedInto,
+      visible: started.visible,
+    };
   const running = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.run === true, 30_000);
   await clickPage(ctx.cdpPort, PAGE_URL_HOST, 6, 6, running?.ws);
   await delay(600);
@@ -273,8 +326,16 @@ async function handoffWaitingOnYou(ctx) {
     ].join("\n"),
     timeoutMs: 35_000,
   });
-  const card = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.handoff === true, 20_000);
+  // The box asks in its own frame while the overlay is mounted, so the page's card (data-handoff)
+  // is only one of the two ways a hand-off shows; `data-ask` covers both.
+  const card = await waitForOrb(
+    ctx.cdpPort,
+    PAGE_URL_HOST,
+    (orb) => orb.ask === true || orb.handoff === true,
+    20_000,
+  );
   const shot = await captureProof(ctx, "handoff-waiting-on-you", PAGE_URL_HOST, card?.ws);
+  const frameText = (await readOrbFrameText(ctx.cdpPort).catch(() => "")).slice(-300);
   await runGraft(["repl", "-", "--session", "mac-soak-ui", "--timeout", "20"], {
     input: 'await globalThis.__soakHandoff?.cancel?.(); return "cancelled";',
     timeoutMs: 25_000,
@@ -282,7 +343,11 @@ async function handoffWaitingOnYou(ctx) {
   return {
     ok: start.code === 0 && Boolean(card),
     handoffCard: Boolean(card),
+    askInBox: Boolean(card?.ask) && !card?.handoff,
+    pageCard: Boolean(card?.handoff),
     shot: shot.name,
+    startExit: start.code,
+    frameText: frameText || undefined,
   };
 }
 

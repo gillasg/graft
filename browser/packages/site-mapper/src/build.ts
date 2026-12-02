@@ -7,6 +7,7 @@
 
 import { saveAbility, testAbility, type Ability } from "./abilities.js";
 import type { AbilityTestReport } from "./ability-contract.js";
+import { buildDeadlineMs } from "./deadline.js";
 import { modelSummary, performFlow, requireModel, type ModelLike } from "./agent.js";
 import { failureKind } from "./explore.js";
 import { siteName, siteStartUrl } from "./registry.js";
@@ -27,6 +28,8 @@ export interface BuildOptions {
   example?: Record<string, unknown>;
   maxSteps?: number;
   foreground?: boolean;
+  /** The caller gave up (chat Stop, chat budget spent): the flow stops and its tab closes. */
+  signal?: AbortSignal;
 }
 
 export interface BuildResult {
@@ -36,6 +39,8 @@ export interface BuildResult {
   warnings?: string[];
   tests?: AbilityTestReport;
   blocked?: { reason: BlockedReason; why: string };
+  /** The build ran out of time or was stopped before saving anything. */
+  stopped?: { why: string };
   summary?: string;
 }
 
@@ -126,17 +131,14 @@ async function writeAbility(
   site: string,
   context: string,
   options: BuildOptions,
+  clock: BuildClock,
 ): Promise<BuildResult> {
   const messages: Record<string, unknown>[] = [];
   messages.push({ role: "user", content: context, timestamp: Date.now() });
   let last = "";
   for (let round = 0; round < ATTEMPTS; round++) {
-    const reply = await model.complete({
-      systemPrompt: WRITER_PROMPT,
-      messages: messages as never,
-      tools: [],
-    });
-    messages.push(reply as Record<string, unknown>);
+    const reply = await completeBeforeStop(model, messages, clock);
+    if (!reply) return stoppedResult(site, clock);
     let outcome: { done: BuildResult } | { retry: string };
     try {
       outcome = await attempt(parseJson(replyText(reply)), site, options);
@@ -157,6 +159,22 @@ async function writeAbility(
   };
 }
 
+/** One writer turn, or undefined the moment the build is stopped: a model call cannot be cancelled. */
+async function completeBeforeStop(
+  model: ModelLike,
+  messages: Record<string, unknown>[],
+  clock: BuildClock,
+): Promise<({ content: unknown[] } & Record<string, unknown>) | undefined> {
+  if (clock.signal.aborted) return undefined;
+  const stopped = new Promise<undefined>((resolve) => {
+    clock.signal.addEventListener("abort", () => resolve(undefined), { once: true });
+  });
+  return Promise.race([
+    model.complete({ systemPrompt: WRITER_PROMPT, messages: messages as never, tools: [] }),
+    stopped,
+  ]);
+}
+
 function blockedKind(message: string): BlockedReason {
   const kind = failureKind(message);
   if (kind === "challenged") return "bot_wall";
@@ -164,7 +182,53 @@ function blockedKind(message: string): BlockedReason {
   return "site_broken";
 }
 
-async function flowOptions(site: string, name: string, model: ModelLike, options: BuildOptions) {
+/** One build's end-to-end budget plus the caller's own abort (a chat Stop, a chat budget). */
+interface BuildClock {
+  signal: AbortSignal;
+  /** The budget expired rather than the caller stopping it. */
+  timedOut: () => boolean;
+  done: () => void;
+}
+
+function buildClock(signal: AbortSignal | undefined, deadlineMs: number): BuildClock {
+  const controller = new AbortController();
+  let expired = false;
+  const seconds = Math.round(deadlineMs / 1000);
+  const timer = setTimeout(() => {
+    expired = true;
+    controller.abort(new Error(`the build took longer than ${seconds}s`));
+  }, deadlineMs);
+  const onParent = () => controller.abort(signal?.reason);
+  signal?.addEventListener("abort", onParent, { once: true });
+  if (signal?.aborted) controller.abort(signal.reason);
+  return {
+    signal: controller.signal,
+    timedOut: () => expired,
+    done: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onParent);
+    },
+  };
+}
+
+/**
+ * A build that ran out of time (or was stopped) saves nothing and says so, so the agent can finish
+ * the task in the page or call build again instead of waiting on a turn that never ends.
+ */
+function stoppedResult(site: string, clock: BuildClock): BuildResult {
+  const why = clock.timedOut()
+    ? "the build ran past its time budget, so it stopped and closed its tab; do the task in the page with browser_code, or call build again with a narrower goal"
+    : "the build was stopped before it saved anything; its tab was closed";
+  return { site, stopped: { why } };
+}
+
+async function flowOptions(
+  site: string,
+  name: string,
+  model: ModelLike,
+  options: BuildOptions,
+  signal: AbortSignal,
+) {
   const startUrl = await siteStartUrl(site);
   return {
     model,
@@ -173,6 +237,7 @@ async function flowOptions(site: string, name: string, model: ModelLike, options
     foreground: options.foreground === true,
     quiet: true,
     startUrl,
+    signal,
     ...(options.kind === "write" ? { dryRun: true } : {}),
     ...(options.bridge ? { bridge: options.bridge } : {}),
   };
@@ -187,18 +252,40 @@ export async function buildAbility(
   const name = siteName(site);
   const model = requireModel(options.model);
   const kind = options.kind ?? "read";
+  const clock = buildClock(options.signal, buildDeadlineMs());
+  try {
+    return await runBuild(site, name, task, kind, model, options, clock);
+  } finally {
+    clock.done();
+  }
+}
+
+async function runBuild(
+  site: string,
+  name: string,
+  task: string,
+  kind: "read" | "write",
+  model: ModelLike,
+  options: BuildOptions,
+  clock: BuildClock,
+): Promise<BuildResult> {
+  // A chat stopped before it asked must not open a tab at all.
+  if (clock.signal.aborted) return stoppedResult(name, clock);
   let flow;
   try {
     flow = await performFlow(
       name,
       taskBrief(task, kind),
-      await flowOptions(site, name, model, options),
+      await flowOptions(site, name, model, options, clock.signal),
     );
   } catch (error) {
+    if (clock.signal.aborted) return stoppedResult(name, clock);
     const message = error instanceof Error ? error.message : String(error);
     return { site: name, blocked: { reason: blockedKind(message), why: message } };
   }
+  if (clock.signal.aborted) return stoppedResult(name, clock);
   const built = await rebuild(name);
+  if (clock.signal.aborted) return stoppedResult(name, clock);
   const context = [
     `Site: ${name}`,
     `Task: ${task}`,
@@ -210,5 +297,6 @@ export async function buildAbility(
   ]
     .filter(Boolean)
     .join("\n\n");
-  return { ...(await writeAbility(model, name, context, options)), summary: flow.summary };
+  const written = await writeAbility(model, name, context, options, clock);
+  return "stopped" in written ? written : { ...written, summary: flow.summary };
 }

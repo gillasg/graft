@@ -54,6 +54,17 @@ function costOf(message: unknown): number {
   return typeof total === "number" && Number.isFinite(total) ? total : 0;
 }
 
+/**
+ * The host's cleanup for a run the budget killed: a turned-off run never reaches the tidy a Stop
+ * does, so its tabs stayed open (a 6-minute timeout left two tabs behind on macOS). The daemon
+ * registers it; the browser package knows nothing about tabs.
+ */
+let budgetAborted: ((chatId: string) => void) | undefined;
+
+export function useBudgetAborts(handler: ((chatId: string) => void) | undefined): void {
+  budgetAborted = handler;
+}
+
 function reachedLimit(
   budget: PiRunBudget,
   state: { steps: number; cost: number; started: number },
@@ -151,6 +162,7 @@ export function watchBudget(
   const state = { steps: 0, cost: 0, started: now() };
   let warnedAt: number | undefined;
   let delivering = false;
+  let killed = false;
   if (chatId && budget.maxMinutes && budget.maxMinutes > 0) {
     clocks.set(chatId, {
       started: state.started,
@@ -165,6 +177,9 @@ export function watchBudget(
       if (state.steps > warnedAt + GRACE_STEPS) {
         markRunAborted(session);
         void session.abort();
+        // Once: the same branch runs again on every later tick.
+        if (!killed && chatId) budgetAborted?.(chatId);
+        killed = true;
       }
       return;
     }

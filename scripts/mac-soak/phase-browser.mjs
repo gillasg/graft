@@ -5,11 +5,25 @@ import { parseCellJson, runGraft, runGraftCell } from "./cli-exec.mjs";
 // capture and the blocked-site rules.
 
 const SESSION = "mac-soak-browser";
+/** How much of a failed cell's own output the report keeps: the reason is in there. */
+const FAIL_CHARS = 800;
+
+/** A cell's result with the reason it failed: exit 1 alone hid what the CLI said on stderr. */
+export function cellReport(res, detail, ok) {
+  if (res.code === 0) return { ok: Boolean(ok), exitCode: 0, detail };
+  return {
+    ok: false,
+    exitCode: res.code,
+    timedOut: res.timedOut === true,
+    stdout: res.stdout.trim().slice(-FAIL_CHARS),
+    stderr: res.stderr.trim().slice(-FAIL_CHARS),
+  };
+}
 
 async function controlCell() {
   // Deterministic fixture: the iframe and form fill stay local so their assertions are exact.
   const code = [
-    'const page = await browser.openTab("https://example.com");',
+    'const page = await browser.openTab("https://example.com", { foreground: true });',
     "await page.waitForLoad();",
     "await page.evaluate(() => {",
     '  const form = document.createElement("form");',
@@ -31,29 +45,32 @@ async function controlCell() {
     "let frameId;",
     "const walk = (node) => { if (!node) return; if (String(node.frame?.url ?? '').startsWith('about:srcdoc')) frameId = node.frame.id; for (const child of node.childFrames ?? []) walk(child); };",
     "walk(root?.frameTree);",
-    "const world = await page.cdp('Page.createIsolatedWorld', { frameId, worldName: 'soak' });",
-    "const worldBody = world?.result ?? world;",
-    "const clicked = await page.cdp('Runtime.evaluate', { expression: \"document.getElementById('soak-frame-btn').click(); document.title\", contextId: worldBody.executionContextId });",
-    "const clickedValue = clicked?.result?.value ?? clicked?.value ?? null;",
+    // No srcdoc frame is a result to report, never a thrown cell: the report says which part broke.
+    "let clickedValue = null;",
+    "if (frameId) {",
+    "  const world = await page.cdp('Page.createIsolatedWorld', { frameId, worldName: 'soak' });",
+    "  const worldBody = world?.result ?? world;",
+    "  const clicked = await page.cdp('Runtime.evaluate', { expression: \"document.getElementById('soak-frame-btn').click(); document.title\", contextId: worldBody.executionContextId });",
+    "  clickedValue = clicked?.result?.value ?? clicked?.value ?? null;",
+    "}",
     "await page.close();",
     "return JSON.stringify({ controls: stateLines, filled: JSON.stringify(filled).slice(0, 120), values, frameIdFound: Boolean(frameId), frameTitle: clickedValue });",
   ].join("\n");
   const res = await runGraftCell(code, { session: SESSION, timeoutSec: 90, timeoutMs: 95_000 });
   const detail = parseCellJson(res);
-  return {
-    ok:
-      res.code === 0 &&
+  return cellReport(
+    res,
+    detail,
+    res.code === 0 &&
       detail?.values?.email === "soak@example.test" &&
       detail?.values?.agree === true &&
       detail?.frameTitle === "FRAME_CLICKED",
-    exitCode: res.code,
-    detail,
-  };
+  );
 }
 
 async function actCell() {
   const code = [
-    'const page = await browser.openTab("https://en.wikipedia.org/wiki/Apollo_11");',
+    'const page = await browser.openTab("https://en.wikipedia.org/wiki/Apollo_11", { foreground: true });',
     "await page.waitForLoad();",
     "const first = await page.act('click the Contents link');",
     "const second = await page.act('click the Contents link');",
@@ -65,15 +82,14 @@ async function actCell() {
   ].join("\n");
   const res = await runGraftCell(code, { session: SESSION, timeoutSec: 180, timeoutMs: 190_000 });
   const detail = parseCellJson(res);
-  return {
-    ok:
-      res.code === 0 &&
+  return cellReport(
+    res,
+    detail,
+    res.code === 0 &&
       detail?.first?.ok === true &&
       detail?.second?.cached === true &&
       /Apollo 11/i.test(String(detail?.heading ?? "")),
-    exitCode: res.code,
-    detail,
-  };
+  );
 }
 
 // `graft search` searches chats and saved answers, not the web; the web search is
@@ -86,44 +102,52 @@ export const READ_WEB_ARGS = {
 async function crawlAndSearch() {
   const crawl = await runGraft(READ_WEB_ARGS.crawl, { timeoutMs: 90_000 });
   const search = await runGraft(READ_WEB_ARGS.search, { timeoutMs: 90_000 });
+  const ok = crawl.code === 0 && /Apollo 11/i.test(crawl.stdout) && search.code === 0;
   return {
-    ok:
-      crawl.code === 0 &&
-      /Apollo 11/i.test(crawl.stdout) &&
-      search.code === 0 &&
-      search.stdout.trim().length > 40,
-    crawl: { exitCode: crawl.code, hasHeading: /Apollo 11/i.test(crawl.stdout) },
-    search: { exitCode: search.code, bytes: search.stdout.trim().length },
+    ok: ok && search.stdout.trim().length > 40,
+    crawl: {
+      exitCode: crawl.code,
+      hasHeading: /Apollo 11/i.test(crawl.stdout),
+      stderr: crawl.code === 0 ? undefined : crawl.stderr.trim().slice(-FAIL_CHARS),
+    },
+    search: {
+      exitCode: search.code,
+      bytes: search.stdout.trim().length,
+      stderr: search.code === 0 ? undefined : search.stderr.trim().slice(-FAIL_CHARS),
+    },
   };
 }
 
 async function memoryAndNetworkCell() {
   const code = [
-    'const page = await browser.openTab("https://news.ycombinator.com");',
+    'const page = await browser.openTab("https://news.ycombinator.com", { foreground: true });',
     "await page.waitForLoad();",
     "await page.waitForTimeout(500);",
     "await page.network.start({ types: 'all' });",
     "await page.reload();",
     "await page.waitForLoad();",
     "const requests = await page.network.list({ match: 'ycombinator' });",
-    'const history = await browser.history.search("ycombinator", { max: 5 });',
-    'const bookmarks = await browser.bookmarks.search("wikipedia", { max: 5 });',
+    // History is an optional permission: a clean Chrome profile never granted it, and that is a
+    // machine fact to report, not a broken capability to fail the whole phase on.
+    "let history = null, historyError = null;",
+    "try { history = await browser.history.search('ycombinator', { max: 5 }); } catch (error) { historyError = String(error?.message ?? error).slice(0, 200); }",
+    "let bookmarks = null, bookmarksError = null;",
+    "try { bookmarks = await browser.bookmarks.search('wikipedia', { max: 5 }); } catch (error) { bookmarksError = String(error?.message ?? error).slice(0, 200); }",
     "const tabs = await browser.tabs();",
     "await page.close();",
-    "return JSON.stringify({ requests: Array.isArray(requests) ? requests.length : null, history: Array.isArray(history) ? history.length : null, bookmarks: Array.isArray(bookmarks) ? bookmarks.length : null, tabs: Array.isArray(tabs) ? tabs.length : null });",
+    "return JSON.stringify({ requests: Array.isArray(requests) ? requests.length : null, history: Array.isArray(history) ? history.length : historyError, bookmarks: Array.isArray(bookmarks) ? bookmarks.length : bookmarksError, tabs: Array.isArray(tabs) ? tabs.length : null });",
   ].join("\n");
   const res = await runGraftCell(code, { session: SESSION, timeoutSec: 90, timeoutMs: 95_000 });
   const detail = parseCellJson(res);
-  return {
-    ok:
-      res.code === 0 &&
-      typeof detail?.requests === "number" &&
-      detail.requests > 0 &&
-      typeof detail?.history === "number" &&
-      typeof detail?.tabs === "number",
-    exitCode: res.code,
-    detail,
-  };
+  const historyOk =
+    typeof detail?.history === "number" || /PERMISSION_NEEDED/.test(String(detail?.history));
+  const ok =
+    res.code === 0 &&
+    typeof detail?.requests === "number" &&
+    detail.requests > 0 &&
+    historyOk &&
+    typeof detail?.tabs === "number";
+  return cellReport(res, detail, ok);
 }
 
 async function blockedRules() {

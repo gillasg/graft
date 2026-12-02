@@ -110,19 +110,25 @@ export function extractCritique(answer) {
   return undefined;
 }
 
-/** Run `opencode run` with the brief; the raw stream and the answer stay in the artifacts folder. */
+/**
+ * Run `opencode run` with the brief. The raw stream is a shell log (tool output, env, tokens) and
+ * stays in a private directory outside `outDir`, which the workflow wipes on every run; only the
+ * answer, redacted, goes into the artifacts folder. A run killed at its time box still yields the
+ * critique it had already printed.
+ */
 export async function runOpencodeQa(options) {
   const { model, prompt, files = [], timeoutMs = 1_800_000, bin = "opencode", outDir } = options;
   const args = buildQaArgs({ model, files, prompt });
+  const privateDir = options.privateDir ?? privateQaDir();
+  const streamPath = join(privateDir, "qa-opencode.jsonl");
   const res = await execAsync(bin, args, { timeoutMs });
   const parsed = parseOpencodeJsonl(res.stdout);
   const critique = extractCritique(parsed.answer);
+  // The raw stream is a shell log: it stays in the private dir (diagnostics only), never in the
+  // uploaded artifacts folder.
+  await mkdir(privateDir, { recursive: true }).catch(() => undefined);
+  await writeFile(streamPath, res.stdout, "utf8").catch(() => undefined);
   if (outDir) {
-    const privateDir = privateQaDir();
-    await mkdir(privateDir, { recursive: true }).catch(() => undefined);
-    await writeFile(join(privateDir, "qa-opencode.jsonl"), res.stdout, "utf8").catch(
-      () => undefined,
-    );
     await writeFile(join(privateDir, "qa-opencode-answer.md"), `${parsed.answer}\n`, "utf8").catch(
       () => undefined,
     );
@@ -132,10 +138,12 @@ export async function runOpencodeQa(options) {
     );
   }
   return {
-    ok: res.code === 0 && Boolean(parsed.answer),
+    // A critique the agent printed before its time ran out is still an answer.
+    ok: Boolean(critique) || (res.code === 0 && Boolean(parsed.answer)),
     exitCode: res.code,
     timedOut: res.timedOut,
-    stderr: res.stderr.trim().slice(-600),
+    streamPath,
+    stderr: redactText(res.stderr.trim().slice(-600)),
     answer: parsed.answer,
     critique,
     sessionID: parsed.sessionID,

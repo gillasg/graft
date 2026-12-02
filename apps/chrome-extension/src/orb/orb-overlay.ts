@@ -25,7 +25,7 @@ import type { OrbLayout } from "./orb-messages.js";
 import { OVERLAY_STYLE } from "./orb-overlay-style.js";
 import { escapeAction, tuckOnPageChange, type EscapeAction } from "./orb-box-rules.js";
 import { AWAY_EVENTS, FOCUS_TOUCH_MS, anchoredPlace } from "./orb-overlay-parts.js";
-import { handoffHidesRun, watchHandoffAsk } from "./orb-handoff-watch.js";
+import { handoffHidesRun, handoffShowing, watchHandoffAsk } from "./orb-handoff-watch.js";
 import { handoffRequest, islandPlace } from "./orb-handoff-island.js";
 import {
   loadOrbPosition,
@@ -297,7 +297,13 @@ export class OrbOverlay {
     this.host.toggleAttribute("data-run", this.state === "thinking" || this.state === "working");
     this.host.toggleAttribute("data-open", this.open);
     this.host.toggleAttribute("data-folded", this.folded);
+    // The page's own card (the box steps aside) or this box asking in place: either way the user
+    // is being asked. `data-ask` names both, so a probe (and any later surface) sees one state.
     this.host.toggleAttribute("data-handoff", aside);
+    this.host.toggleAttribute(
+      "data-ask",
+      handoffShowing({ boxHandoff: Boolean(this.handoff), askOnPage: aside }),
+    );
   }
 
   /** Tells this tab's orb.html whether it is folded and what the hand-off asks. */

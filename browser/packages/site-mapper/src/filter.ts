@@ -156,6 +156,20 @@ const ACK_KEYS = new Set([
 const EVENT_BODY =
   /"(events?|event_type|eventName|event_name|ts|timestamp|sid|session_id|batch|anonymousId|distinct_id|client_id)"/;
 
+/**
+ * An error-reporting or analytics SDK posting to the site's own origin: Sentry's
+ * `/api/<project>/envelope/` with `sentry_version`, `sentry_key` and `sentry_client`, an event
+ * batch to `/g/collect` or `/v1/track`, a session replay. These answer `{"id": "..."}`, so the
+ * bare-acknowledgement rule never sees them, and their paths are generic, so the noise-path list
+ * never does either. The fields say what they are; a site's real write never sends them.
+ */
+const TELEMETRY_FIELDS =
+  /"(?:sentry_(?:version|key|client|transaction|sample_?rate)|writeKey|anonymousId|distinct_id)"\s*:/i;
+
+/** The paths these SDKs post to, on any host: a first-party collector is still a collector. */
+const TELEMETRY_PATHS =
+  /(?:^|\/)(?:envelope|collect|telemetry|rum|ingest|track|batch|capture|decide|beacon)(?:\/|$|\?)/i;
+
 const STATIC_FILE =
   /\.(js|mjs|css|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|eot|mp4|webm|mp3|wav|m4a|m4s|mpd|m3u8|ogg|pdf|zip|wasm)(\?|$)/i;
 
@@ -394,8 +408,9 @@ function answersNothing(exchange: Exchange): boolean {
 }
 
 /**
- * First-party metrics and beacons: sendBeacon calls, event batches with nothing to answer,
- * and the usual /collect, /telemetry, /track paths. A real endpoint that happens to live at
+ * First-party metrics and beacons: sendBeacon calls, event batches with nothing to answer, the
+ * usual /collect, /telemetry, /track paths, and an error-reporting or analytics SDK posting to the
+ * site's own origin (Sentry's /api/<project>/envelope/). A real endpoint that happens to live at
  * an /events path answers with data and is kept; a fire-and-forget write is not an operation
  * anyone can call for its result.
  */
@@ -403,8 +418,11 @@ export function isTelemetry(exchange: Exchange, url: URL): boolean {
   if (sentByBeacon(exchange) || collectorHost(url)) return true;
   const writes = exchange.method !== "GET" && exchange.method !== "HEAD";
   const onNoisePath = NOISE_PATHS.test(url.pathname);
+  const body = exchange.requestBody ?? "";
+  // An SDK's own fields never appear in a site's real write, whatever path it posts to.
+  if (writes && TELEMETRY_FIELDS.test(body)) return true;
   if (writes && answersNothing(exchange))
-    return onNoisePath || EVENT_BODY.test(exchange.requestBody ?? "");
+    return onNoisePath || EVENT_BODY.test(body) || TELEMETRY_PATHS.test(url.pathname);
   return onNoisePath && !isUsefulResponse(exchange);
 }
 
