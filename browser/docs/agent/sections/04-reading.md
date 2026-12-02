@@ -23,4 +23,8 @@ row of a list (it scrolls virtual lists; past its 20 s budget it returns `{parti
 `page.links(css)`, `page.markdown()` (it now includes repeated article/feed items), then locators.
 The site's own API next; your own DOM or network code last. Never parse `__NEXT_DATA__` or
 `innerText` by hand. Large scripts or responses: fetch once and keep the text in a top-level
-variable, which persists between cells; never refetch them each cell.
+variable, which persists between cells; never refetch them each cell. A big embedded blob
+(`script#__NEXT_DATA__`, `application/ld+json`, `__INITIAL_STATE__`): `page.selectJson(source,
+{name: {path: 'props.rows.*', limit: 50, fields: {id: 'id', title: 'title'}}})` slices it inside
+the tab by path, array limit and byte budget (`maxBytes`, default 200000), so only the selected
+values reach you; `page.readPageData` is the same call.

@@ -1,0 +1,1 @@
+{"query":"lamp","results":[{"id":"s1","title":"Desk lamp","price":79,"brand":"Lux"},{"id":"s2","title":"Floor lamp","price":119,"brand":"Lux"},{"id":"s3","title":"Reading lamp","price":49,"brand":"Nook"},{"id":"s4","title":"Clip lamp","price":25,"brand":"Nook"}],"facets":{"brand":[{"value":"Lux","count":2},{"value":"Nook","count":2}]},"total":4}

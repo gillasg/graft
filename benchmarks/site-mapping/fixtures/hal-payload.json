@@ -1,0 +1,1 @@
+{"_embedded":{"leases":[{"id":"l1","status":"active","tenant":{"name":"Asha"},"rent":1200},{"id":"l2","status":"ended","tenant":{"name":"Bilal"},"rent":900}]},"_links":{"next":{"href":"/leases?page=2"},"self":{"href":"/leases?page=1"}},"count":2}

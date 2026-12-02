@@ -1,0 +1,401 @@
+{
+  "version": 1,
+  "description": "30 offline site-mapping tasks over 25 app archetypes. Each task names a local fixture, the same path/limit/byte selection a mapper records, and the records it must return. No network, no browser, no model: the runner is hermetic and costs nothing.",
+  "tasks": [
+    {
+      "id": "rest-crud-list",
+      "archetype": "rest-crud",
+      "fixture": "rest-products.json",
+      "select": {
+        "rows": {
+          "path": "items.*",
+          "limit": 3,
+          "fields": { "id": "id", "title": "title", "price": "price.amount" }
+        }
+      },
+      "output": "rows",
+      "schema": ["id", "title", "price"],
+      "expect": [
+        { "id": 1, "title": "Aeron chair", "price": 899 },
+        { "id": 2, "title": "Standing desk", "price": 549 },
+        { "id": 3, "title": "Monitor arm", "price": 129 }
+      ]
+    },
+    {
+      "id": "offset-pagination-next",
+      "archetype": "offset-pagination",
+      "fixture": "offset-page.json",
+      "select": { "next": "next" },
+      "output": "next",
+      "schema": [],
+      "expect": ["/products?offset=8"]
+    },
+    {
+      "id": "cursor-pagination-after",
+      "archetype": "cursor-pagination",
+      "fixture": "cursor-feed.json",
+      "select": { "after": "data.cursors.after" },
+      "output": "after",
+      "schema": [],
+      "expect": ["c3"]
+    },
+    {
+      "id": "graphql-orders-page",
+      "archetype": "graphql",
+      "fixture": "graphql-orders.json",
+      "select": {
+        "rows": {
+          "path": "data.orders.edges.*",
+          "fields": { "id": "node.id", "total": "node.total", "customer": "node.customer.name" }
+        }
+      },
+      "output": "rows",
+      "schema": ["id", "total", "customer"],
+      "expect": [
+        { "id": "o1", "total": 120, "customer": "Asha" },
+        { "id": "o2", "total": 80, "customer": "Bilal" },
+        { "id": "o3", "total": 45, "customer": "Chen" }
+      ]
+    },
+    {
+      "id": "graphql-relay-pageinfo",
+      "archetype": "graphql-relay",
+      "fixture": "graphql-orders.json",
+      "select": { "end": "data.orders.pageInfo.endCursor" },
+      "output": "end",
+      "schema": [],
+      "expect": ["o3"]
+    },
+    {
+      "id": "next-data-product",
+      "archetype": "next-data",
+      "fixture": "next-data.json",
+      "select": { "name": "props.pageProps.product.name" },
+      "output": "name",
+      "schema": [],
+      "expect": ["Copper kettle"]
+    },
+    {
+      "id": "nested-json-reviews",
+      "archetype": "nested-json",
+      "fixture": "next-data.json",
+      "select": {
+        "rows": {
+          "path": "props.pageProps.product.reviews.*",
+          "fields": { "rating": "rating", "author": "author" }
+        }
+      },
+      "output": "rows",
+      "schema": ["rating", "author"],
+      "expect": [
+        { "rating": 5, "author": "Nia" },
+        { "rating": 4, "author": "Omar" },
+        { "rating": 5, "author": "Pia" }
+      ]
+    },
+    {
+      "id": "array-limit-recommendations",
+      "archetype": "array-limit",
+      "fixture": "next-data.json",
+      "select": {
+        "rows": {
+          "path": "props.pageProps.recommendations.*",
+          "limit": 2,
+          "fields": { "id": "id", "name": "name" }
+        }
+      },
+      "output": "rows",
+      "schema": ["id", "name"],
+      "expect": [
+        { "id": "r1", "name": "Tea pot" },
+        { "id": "r2", "name": "Mug" }
+      ],
+      "truncated": true
+    },
+    {
+      "id": "nuxt-state-categories",
+      "archetype": "nuxt",
+      "fixture": "nuxt-state.json",
+      "select": {
+        "rows": {
+          "path": "state.catalog.categories.*",
+          "fields": { "slug": "slug", "name": "name", "count": "count" }
+        }
+      },
+      "output": "rows",
+      "schema": ["slug", "name", "count"],
+      "expect": [
+        { "slug": "tea", "name": "Tea", "count": 12 },
+        { "slug": "coffee", "name": "Coffee", "count": 8 },
+        { "slug": "accessories", "name": "Accessories", "count": 21 }
+      ]
+    },
+    {
+      "id": "search-filter-results",
+      "archetype": "search-filter",
+      "fixture": "search-results.json",
+      "select": {
+        "rows": {
+          "path": "results.*",
+          "limit": 2,
+          "fields": { "id": "id", "title": "title", "price": "price" }
+        }
+      },
+      "output": "rows",
+      "schema": ["id", "title", "price"],
+      "expect": [
+        { "id": "s1", "title": "Desk lamp", "price": 79 },
+        { "id": "s2", "title": "Floor lamp", "price": 119 }
+      ],
+      "truncated": true
+    },
+    {
+      "id": "search-facets-brands",
+      "archetype": "search-facets",
+      "fixture": "search-results.json",
+      "select": {
+        "rows": { "path": "facets.brand.*", "fields": { "value": "value", "count": "count" } }
+      },
+      "output": "rows",
+      "schema": ["value", "count"],
+      "expect": [
+        { "value": "Lux", "count": 2 },
+        { "value": "Nook", "count": 2 }
+      ]
+    },
+    {
+      "id": "auth-cookie-session-email",
+      "archetype": "auth-cookie",
+      "fixture": "auth-session.json",
+      "select": { "email": "session.user.email" },
+      "output": "email",
+      "schema": [],
+      "expect": ["asha@example.test"]
+    },
+    {
+      "id": "auth-header-csrf",
+      "archetype": "auth-header",
+      "fixture": "auth-session.json",
+      "select": { "token": "csrfToken" },
+      "output": "token",
+      "schema": [],
+      "expect": ["tok_123456789"]
+    },
+    {
+      "id": "jsonld-article-graph",
+      "archetype": "jsonld",
+      "fixture": "jsonld-article.json",
+      "select": {
+        "rows": {
+          "path": "@graph.*",
+          "limit": 1,
+          "fields": { "type": "@type", "headline": "headline" }
+        }
+      },
+      "output": "rows",
+      "schema": ["type", "headline"],
+      "expect": [{ "type": "Article", "headline": "Harbour letters, 1871" }],
+      "truncated": true
+    },
+    {
+      "id": "jsonld-bracket-date",
+      "archetype": "jsonld",
+      "fixture": "jsonld-article.json",
+      "select": { "date": "@graph[0].datePublished" },
+      "output": "date",
+      "schema": [],
+      "expect": ["2026-11-30"]
+    },
+    {
+      "id": "json-script-cart-items",
+      "archetype": "json-script-state",
+      "fixture": "json-script-state.json",
+      "select": {
+        "rows": {
+          "path": "__INITIAL_STATE__.cart.items.*",
+          "fields": { "sku": "sku", "qty": "qty", "price": "price" }
+        }
+      },
+      "output": "rows",
+      "schema": ["sku", "qty", "price"],
+      "expect": [
+        { "sku": "s1", "qty": 2, "price": 10 },
+        { "sku": "s2", "qty": 1, "price": 15 }
+      ]
+    },
+    {
+      "id": "json-script-user-segment",
+      "archetype": "json-script-state",
+      "fixture": "json-script-state.json",
+      "select": { "segment": "__INITIAL_STATE__.user.segment" },
+      "output": "segment",
+      "schema": [],
+      "expect": ["returning"]
+    },
+    {
+      "id": "apollo-state-products",
+      "archetype": "apollo-cache",
+      "fixture": "apollo-state.json",
+      "select": {
+        "rows": {
+          "path": "__APOLLO_STATE__.*",
+          "limit": 2,
+          "fields": { "id": "id", "name": "name", "price": "price" }
+        }
+      },
+      "output": "rows",
+      "schema": ["id", "name", "price"],
+      "expect": [
+        { "id": "1", "name": "Mug", "price": 9 },
+        { "id": "2", "name": "Spoon", "price": 4 }
+      ],
+      "truncated": true
+    },
+    {
+      "id": "redux-profile-name",
+      "archetype": "redux-store",
+      "fixture": "redux-store.json",
+      "select": { "name": "user.profile.name" },
+      "output": "name",
+      "schema": [],
+      "expect": ["Ravi"]
+    },
+    {
+      "id": "redux-notifications-first",
+      "archetype": "redux-store",
+      "fixture": "redux-store.json",
+      "select": {
+        "rows": {
+          "path": "notifications.*",
+          "limit": 1,
+          "fields": { "id": "id", "text": "text" }
+        }
+      },
+      "output": "rows",
+      "schema": ["id", "text"],
+      "expect": [{ "id": 1, "text": "Your export is ready" }],
+      "truncated": true
+    },
+    {
+      "id": "hal-leases",
+      "archetype": "hal-links",
+      "fixture": "hal-payload.json",
+      "select": {
+        "rows": {
+          "path": "_embedded.leases.*",
+          "fields": { "id": "id", "status": "status", "tenant": "tenant.name", "rent": "rent" }
+        }
+      },
+      "output": "rows",
+      "schema": ["id", "status", "tenant", "rent"],
+      "expect": [
+        { "id": "l1", "status": "active", "tenant": "Asha", "rent": 1200 },
+        { "id": "l2", "status": "ended", "tenant": "Bilal", "rent": 900 }
+      ]
+    },
+    {
+      "id": "hal-next-link",
+      "archetype": "hal-links",
+      "fixture": "hal-payload.json",
+      "select": { "href": "_links.next.href" },
+      "output": "href",
+      "schema": [],
+      "expect": ["/leases?page=2"]
+    },
+    {
+      "id": "sse-events",
+      "archetype": "sse",
+      "fixture": "sse-events.json",
+      "select": {
+        "rows": {
+          "path": "events.*",
+          "fields": { "id": "id", "type": "type", "sku": "data.sku", "price": "data.price" }
+        }
+      },
+      "output": "rows",
+      "schema": ["id", "type", "sku", "price"],
+      "expect": [
+        { "id": "e1", "type": "price", "sku": "a", "price": 5 },
+        { "id": "e2", "type": "stock", "sku": "a", "price": null },
+        { "id": "e3", "type": "price", "sku": "b", "price": 8 }
+      ]
+    },
+    {
+      "id": "sse-events-limit",
+      "archetype": "sse",
+      "fixture": "sse-events.json",
+      "select": {
+        "rows": { "path": "events.*", "limit": 2, "fields": { "id": "id", "type": "type" } }
+      },
+      "output": "rows",
+      "schema": ["id", "type"],
+      "expect": [
+        { "id": "e1", "type": "price" },
+        { "id": "e2", "type": "stock" }
+      ],
+      "truncated": true
+    },
+    {
+      "id": "protobuf-json-values",
+      "archetype": "protobuf-json",
+      "fixture": "protobuf-json.json",
+      "select": {
+        "rows": {
+          "path": "result.entries.*",
+          "fields": { "key": "key", "value": "value.intValue" }
+        }
+      },
+      "output": "rows",
+      "schema": ["key", "value"],
+      "expect": [
+        { "key": "k1", "value": 3 },
+        { "key": "k2", "value": 7 },
+        { "key": "k3", "value": 11 }
+      ]
+    },
+    {
+      "id": "bytes-budget-first-row",
+      "archetype": "bytes-budget",
+      "fixture": "big-blob.json",
+      "maxBytes": 90,
+      "select": { "rows": { "path": "rows.*", "fields": { "title": "title" } } },
+      "output": "rows",
+      "schema": ["title"],
+      "expect": [{ "title": "Alpha document with a long title that keeps going" }],
+      "truncated": true
+    },
+    {
+      "id": "rate-limited-retry-after",
+      "archetype": "rate-limited",
+      "fixture": "rate-limited.json",
+      "select": { "seconds": "error.retry_after" },
+      "output": "seconds",
+      "schema": [],
+      "expect": [30]
+    },
+    {
+      "id": "form-write-done",
+      "archetype": "form-write",
+      "kind": "write",
+      "fixture": "write-ok.json",
+      "status": 201,
+      "expect": "done"
+    },
+    {
+      "id": "graphql-mutation-refused",
+      "archetype": "graphql-mutation",
+      "kind": "write",
+      "fixture": "write-error.json",
+      "status": 200,
+      "expect": "not_done"
+    },
+    {
+      "id": "silent-200-unknown",
+      "archetype": "silent-write",
+      "kind": "write",
+      "fixture": "write-silent.json",
+      "status": 200,
+      "expect": "unknown"
+    }
+  ]
+}
