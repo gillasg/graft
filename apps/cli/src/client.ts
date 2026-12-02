@@ -95,6 +95,7 @@ export class GraftClient {
         protocolVersion: SUPPORTED_PROTOCOL_VERSION,
         clientId: randomUUID(),
         surface: "cli",
+        clientPid: process.pid,
         token: state.token,
       }),
     );

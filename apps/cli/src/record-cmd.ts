@@ -38,8 +38,12 @@ import {
   writePointer,
 } from "./record-state.js";
 import { saveTabTakes, type SavedTake } from "./record-takes.js";
+import { sessionChatId } from "@graft/pi-adapter";
 import { attachTerminal, keptTerminal, readRecording, runTerminal } from "./record-terminal.js";
 import { dropFrames, stutterVerdict } from "./record-truth.js";
+
+/** The CLI session whose cells collect takes; its own tab is never a requested recording target. */
+export const RECORD_SESSION = "graft-record";
 
 export const log = (line: string): boolean => process.stdout.write(line + "\n");
 
@@ -143,25 +147,26 @@ async function armTabTakes(host: DaemonHost, state: RecordState): Promise<void> 
 
 /**
  * Tab ids the engine recorded during this recording. With --chat, the chat's takes; without one,
- * every take that started after the recording did (a --tabs run without --chat used to list none,
- * so stop never collected a take).
+ * every take that started after the recording did, except the recorder's own cell tab (the tab in
+ * front when stop runs its collection code, which was never a requested target).
  */
 export async function recordedTabIds(
   run: (code: string) => Promise<unknown>,
   chatId: string | undefined,
   startedAt: number,
+  ownChatId: string | undefined = sessionChatId("external", RECORD_SESSION),
 ): Promise<number[]> {
   try {
     const listed = (await run(
       `return await browser.takes(${chatId ? JSON.stringify(chatId) : ""})`,
-    )) as { tabId?: unknown; startedAt?: unknown }[] | undefined;
+    )) as { tabId?: unknown; startedAt?: unknown; chatId?: unknown }[] | undefined;
     if (!Array.isArray(listed)) return [];
-    return listed.flatMap((take) =>
-      typeof take?.tabId !== "number" ||
-      (!chatId && typeof take.startedAt === "number" && take.startedAt < startedAt)
-        ? []
-        : [take.tabId],
-    );
+    return listed.flatMap((take) => {
+      if (typeof take?.tabId !== "number") return [];
+      if (chatId) return [take.tabId];
+      if (take.chatId === ownChatId) return [];
+      return typeof take.startedAt === "number" && take.startedAt < startedAt ? [] : [take.tabId];
+    });
   } catch {
     return [];
   }
@@ -227,7 +232,7 @@ async function clipsForStop(
 ): Promise<ClipMeta[]> {
   if (state.source !== "tabs") return [];
   const recorded = await recordedTabIds(
-    (code) => host.runInBrowser(code, { session: "graft-record", timeoutMs: 8_000 }),
+    (code) => host.runInBrowser(code, { session: RECORD_SESSION, timeoutMs: 8_000 }),
     state.chatId,
     state.startedAt,
   );
@@ -238,7 +243,7 @@ async function clipsForStop(
     ]),
   ];
   const takes = await saveTabTakes(
-    (code) => host.runInBrowser(code, { session: "graft-record", timeoutMs: 60_000 }),
+    (code) => host.runInBrowser(code, { session: RECORD_SESSION, timeoutMs: 60_000 }),
     state.folder,
     tabIds,
   ).catch(() => new Map<number, SavedTake>());

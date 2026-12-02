@@ -25,6 +25,9 @@ import {
   saveNamedSession,
 } from "./named-sessions.js";
 import { isWorkspaceRequest, validateUploadFiles, workspaceCall } from "./workspace.js";
+import { watchClientPid, type LivenessOptions } from "./client-liveness.js";
+import { cellsOfClient } from "./client-gone.js";
+import { sessionCloseCode, sessionOpenCode } from "./session-code.js";
 
 // The bridge sits between the browser (extension executors) and agents (CLI and MCP clients).
 // Agents send code cells; the bridge forwards each to a connected browser, serves the cell's
@@ -44,6 +47,8 @@ interface Executor {
 interface Cell {
   executor: Executor;
   session: string;
+  /** The client that asked for this cell; a gone client's cell is stopped. */
+  client?: WebSocket | undefined;
   timeoutMs: number;
   startedAt: number;
   code: string;
@@ -56,6 +61,8 @@ interface Cell {
 
 const PROTOCOL = { major: 1, minor: 6 };
 const EXECUTOR_PATH = "/graft/v1";
+export const CLIENT_GONE =
+  "CLIENT_GONE: the calling client disconnected; that cell stopped and its realm was reset.";
 
 export class Bridge {
   private readonly executors = new Map<string, Executor>();
@@ -76,7 +83,10 @@ export class Bridge {
     { resolve: (value: Json) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
   >();
 
-  constructor(private readonly token: string) {}
+  constructor(
+    private readonly token: string,
+    private readonly liveness: LivenessOptions = {},
+  ) {}
 
   attach(socket: WebSocket, path: string): void {
     socket.once("message", (raw) => {
@@ -175,6 +185,18 @@ export class Bridge {
     return { ...(await this.sessionInfo(name)), ...(result.value as Json | undefined) };
   }
 
+  /** A client's running cells stop as soon as its socket closes or its process is gone. */
+  private clientGone(socket: WebSocket): void {
+    const gone = cellsOfClient(this.cells, socket);
+    for (const { cellId } of gone) {
+      const cell = this.cells.get(cellId);
+      if (cell) send(cell.executor.socket, { kind: "browser.code.cancel", cellId, reset: true });
+      this.end(cellId, { error: CLIENT_GONE });
+    }
+    for (const session of new Set(gone.map((cell) => cell.session)))
+      void this.sessionCleanup(session).catch(() => undefined);
+  }
+
   /** Closes everything a session opened; the name stays for a later reopen. */
   private async sessionCleanup(name: string): Promise<Json> {
     const result = await this.run(
@@ -186,13 +208,17 @@ export class Bridge {
   }
 
   /** Queues a cell behind this session's previous one, then runs it. */
-  async run(request: Json, onEvent: (event: Json) => void = () => undefined): Promise<Json> {
+  async run(
+    request: Json,
+    onEvent: (event: Json) => void = () => undefined,
+    owner?: WebSocket,
+  ): Promise<Json> {
     const session = sessionId(String(request.session ?? "default"));
     this.sessionQueued.set(session, (this.sessionQueued.get(session) ?? 0) + 1);
     const previous = this.sessionQueues.get(session) ?? Promise.resolve();
     const job = previous.then(
-      () => this.executeRun(request, onEvent),
-      () => this.executeRun(request, onEvent),
+      () => this.executeRun(request, onEvent, owner),
+      () => this.executeRun(request, onEvent, owner),
     );
     this.sessionQueues.set(
       session,
@@ -213,7 +239,10 @@ export class Bridge {
   private async executeRun(
     request: Json,
     onEvent: (event: Json) => void = () => undefined,
+    owner?: WebSocket,
   ): Promise<Json> {
+    // A queued cell whose caller is already gone never starts.
+    if (owner && owner.readyState !== WebSocket.OPEN) return { error: CLIENT_GONE };
     const executor = await this.pickExecutor();
     if (!executor)
       return {
@@ -233,6 +262,7 @@ export class Bridge {
       this.cells.set(cellId, {
         executor,
         session,
+        ...(owner ? { client: owner } : {}),
         timeoutMs,
         startedAt: Date.now(),
         code: String(request.code ?? "").slice(0, 2000),
@@ -401,6 +431,15 @@ export class Bridge {
       return;
     }
     send(socket, { kind: "ready" });
+    const stopWatch = watchClientPid(
+      Number(hello.clientPid),
+      () => socket.terminate(),
+      this.liveness,
+    );
+    socket.once("close", () => {
+      stopWatch();
+      this.clientGone(socket);
+    });
     socket.on("message", (raw) => {
       const request = parse(raw);
       if (!request) return;
@@ -412,7 +451,9 @@ export class Bridge {
         const limit = Number(request.limit ?? 50);
         void readJournalEntries(session, limit).then((entries) => respond({ entries }));
       } else if (request.kind === "run")
-        void this.run(request, (event) => send(socket, { id: request.id, ...event })).then(respond);
+        void this.run(request, (event) => send(socket, { id: request.id, ...event }), socket).then(
+          respond,
+        );
       else if (request.kind === "session.list") void this.sessionList().then(respond);
       else if (request.kind === "session.info")
         void this.sessionInfo(sessionId(String(request.session ?? "default"))).then(respond);
@@ -722,27 +763,6 @@ function parse(raw: RawData): Json | undefined {
 
 function send(socket: WebSocket, message: unknown): void {
   if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
-}
-
-/** The cell that opens a named session's tab (quiet background) or its own window, and keeps it. */
-export function sessionOpenCode(url: string, mode: "tab" | "window"): string {
-  const options = mode === "window" ? "{window:{width:1440,height:900}}" : "{quiet:true}";
-  return `(async () => {
-  const tab = await browser.openTab(${JSON.stringify(url)}, ${options});
-  return { tabId: tab.tabId ?? tab.id, url: tab.url, title: tab.title, target: tab.target };
-})()`;
-}
-
-/** The cell that closes every tab a session opened. */
-export function sessionCloseCode(): string {
-  return `(async () => {
-  const tabs = await browser.tabs();
-  let closed = 0;
-  for (const tab of tabs) {
-    try { await browser.closeTab(tab.tabId); closed += 1; } catch {}
-  }
-  return { closed };
-})()`;
 }
 
 /** Starts the bridge on a free local port and publishes its port and token. */

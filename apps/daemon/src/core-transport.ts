@@ -17,6 +17,7 @@ import type { BrowserControlService } from "./browser-control-service.js";
 import type { ThreadCoordinationService } from "./thread-coordination-service.js";
 import { attachDevChatCommands } from "./dev-chat-connection.js";
 import { watchSocketHealth } from "./socket-health.js";
+import { watchClientSocket } from "./client-liveness.js";
 import { relayAgentSettings } from "./agent-settings.js";
 import { handleCoreFilm } from "./film-relay.js";
 import { handleCoreLive, liveViewCall, liveViews } from "./live-view-route.js";
@@ -130,6 +131,8 @@ function authenticate(
         `UPDATE_REQUIRED:${SUPPORTED_PROTOCOL_VERSION.major}.${SUPPORTED_PROTOCOL_VERSION.minor}`,
       );
     watchSocketHealth(socket);
+    // A killed CLI can leave its socket half-open: its work stops when its pid is gone too.
+    watchClientSocket(socket, hello.data.clientPid);
     socket.send(
       JSON.stringify({ kind: "core.ready", protocolVersion: SUPPORTED_PROTOCOL_VERSION }),
     );

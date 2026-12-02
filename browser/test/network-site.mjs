@@ -33,6 +33,23 @@ const NEXT_PAGE = `<!doctype html><html><head><title>Next</title>
 
 const PLAIN = `<!doctype html><html><head><title>Plain</title></head><body><h1>Plain</h1></body></html>`;
 
+// Aborts its own request after 60 ms while the server holds the answer, so the capture sees a
+// real loadingFailed with canceled: true rather than a failure.
+const ABORT_PAGE = `<!doctype html><html><head><title>Abort</title></head><body><h1>Abort</h1>
+<script>
+  var controller = new AbortController();
+  fetch('/api/abort', {signal: controller.signal}).catch(function () {});
+  setTimeout(function () { controller.abort(); }, 60);
+</script></body></html>`;
+
+const FRAMED = `<!doctype html><html><head><title>Framed</title></head><body><h1>Framed</h1>
+<script>fetch('/api/frame-child');</script></body></html>`;
+
+/** A page whose iframe is on localhost: the same server, a different origin from 127.0.0.1. */
+const FRAME_HOST = (port) =>
+  `<!doctype html><html><head><title>Frames</title></head><body><h1>Frames</h1>
+<iframe src="http://localhost:${port}/framed" width="320" height="200"></iframe></body></html>`;
+
 /** The foreign Referer and Origin /api/referer accepts (Origin loses its slash in the browser). */
 export const REFERER = "https://referrer.test/page";
 export const ORIGIN = "https://app.test";
@@ -42,6 +59,34 @@ export function networkRoutes(request, response) {
   if (url.pathname === "/slow") return html(response, SLOW_PAGE);
   if (url.pathname === "/next") return html(response, NEXT_PAGE);
   if (url.pathname === "/plain") return html(response, PLAIN);
+  if (url.pathname === "/redirect") {
+    response.statusCode = 302;
+    response.setHeader("location", "/redirect-two");
+    response.end();
+    return true;
+  }
+  if (url.pathname === "/redirect-two") {
+    response.statusCode = 302;
+    response.setHeader("location", "/plain");
+    response.end();
+    return true;
+  }
+  if (url.pathname === "/abort") return html(response, ABORT_PAGE);
+  if (url.pathname === "/api/abort") {
+    // Holds the answer past the page's abort so the request is cancelled, not failed.
+    setTimeout(() => {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ late: true }));
+    }, 500);
+    return true;
+  }
+  if (url.pathname === "/frame-host") return html(response, FRAME_HOST(request.socket.localPort));
+  if (url.pathname === "/framed") return html(response, FRAMED);
+  if (url.pathname === "/api/frame-child") {
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ from: "frame" }));
+    return true;
+  }
   if (url.pathname === "/api/load") {
     response.setHeader("content-type", "application/json");
     response.end(JSON.stringify({ loaded: true }));
