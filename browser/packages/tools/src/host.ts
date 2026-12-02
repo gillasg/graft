@@ -44,6 +44,8 @@ import {
   type Ability,
   type AbilityDemonstration,
   type AbilityVia,
+  appendRestrictionNotices,
+  withRestrictionNotices,
 } from "@browserkit/site-mapper";
 
 // One answer for what a browser cell asks the machine: a login from Agent Accounts, the
@@ -302,14 +304,25 @@ function answerAbilityRun(request: AbilityRunRequest): Promise<unknown> {
       (run.inputs ?? {}) as Record<string, unknown>,
       run.via ? (run.via as AbilityVia) : undefined,
     );
-  return runAbility(site, name, (run.inputs ?? {}) as Record<string, unknown>, {
-    host: abilityHostFor(site, typeof run.tab === "number" ? { callerTab: run.tab } : {}),
-    ...(run.via ? { via: run.via as AbilityVia } : {}),
-    ...(typeof run.key === "string" ? { key: run.key } : {}),
-    ...(typeof run.limit === "number" ? { limit: run.limit } : {}),
-    ...(typeof run.cursor === "string" ? { cursor: run.cursor } : {}),
-    ...(run.complete ? { complete: true } : {}),
-  });
+  return withRestrictions(site, () =>
+    runAbility(site, name, (run.inputs ?? {}) as Record<string, unknown>, {
+      host: abilityHostFor(site, typeof run.tab === "number" ? { callerTab: run.tab } : {}),
+      ...(run.via ? { via: run.via as AbilityVia } : {}),
+      ...(typeof run.key === "string" ? { key: run.key } : {}),
+      ...(typeof run.limit === "number" ? { limit: run.limit } : {}),
+      ...(typeof run.cursor === "string" ? { cursor: run.cursor } : {}),
+      ...(run.complete ? { complete: true } : {}),
+    }),
+  );
+}
+
+/** A site-bound answer carries the restriction notices it caused, and a failure carries them too. */
+async function withRestrictions(site: string, work: () => Promise<unknown>): Promise<unknown> {
+  try {
+    return withRestrictionNotices(site, await work());
+  } catch (error) {
+    throw appendRestrictionNotices(site, error);
+  }
 }
 
 function isAbilityRunRequest(value: unknown): value is AbilityRunRequest {

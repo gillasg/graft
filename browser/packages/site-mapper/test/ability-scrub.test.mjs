@@ -236,3 +236,26 @@ test("an archived version is scrubbed too, so history keeps no secret", async ()
     assert.match(archived, /<email>/);
   });
 });
+
+test("a secret kept out of a saved tool says so in plain English (#9)", async () => {
+  await withHome(async () => {
+    const saved = await saveAbility(
+      base({
+        kind: "write",
+        ways: [
+          {
+            kind: "steps",
+            steps: [
+              { kind: "fill", target: { role: "textbox", name: "Password" }, args: ["hunter2000"] },
+              { kind: "click", target: { role: "button", name: "Continue" } },
+            ],
+          },
+        ],
+      }),
+    );
+    const warnings = saved.warnings.join(" ");
+    assert.match(warnings, /secret was kept out of the saved tool/);
+    assert.match(warnings, /asked for at run time/);
+    assert.doesNotMatch(warnings, /hunter2000/);
+  });
+});

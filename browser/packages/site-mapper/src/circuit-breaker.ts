@@ -1,6 +1,7 @@
 // Invariant I-8: the first bot challenge on a (site, account) pauses Rung-0 (direct/API replay)
 // there for 24 hours. Runs go through the live page with human-paced input until it expires.
 import type { Challenge } from "./challenge.js";
+import { noteRestriction } from "./restriction-notice.js";
 
 export const BREAKER_MS = 24 * 60 * 60 * 1000;
 
@@ -58,6 +59,14 @@ export function recordChallenge(
   const state = { site, account, vendor: wall.vendor, trippedAt: now, until: now + BREAKER_MS };
   states.set(keyOf(site, account), state);
   save();
+  noteRestriction(site, {
+    code: "API_PAUSED",
+    restriction: "api-pause",
+    reason: `${wall.vendor} challenge on ${site}`,
+    overridable: true,
+    howToOverride: `site_mapper({action:"restrictions",site:${JSON.stringify(site)},restrictions:{unpauseApi:true}}) or browserkit restrictions ${site} --unpause-api`,
+    plainEnglish: `${site} showed a ${wall.vendor} bot check, so I'm pausing direct API calls there for 24 hours and using the live page instead. Tell me to unpause the API and I'll do it.`,
+  });
   return { ...state };
 }
 

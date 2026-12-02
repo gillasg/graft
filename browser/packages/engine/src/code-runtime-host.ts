@@ -703,7 +703,7 @@ function setWaiting(cell: Cell, waiting: boolean): void {
 async function prepare(cell: Cell, value: Record<string, unknown>): Promise<BrowserStep> {
   if (++cell.count > MAX_STEPS)
     throw new Error(
-      `INVALID_INPUT: one cell may run ${MAX_STEPS} browser steps; split the work across cells`,
+      `INVALID_INPUT: one cell may run ${MAX_STEPS} browser steps; split the work across cells. That is a per-run step cap, not a site problem: tell the user the job is long and carry on in a new step.`,
     );
   if (value.op === "openTab" && !value.clientInstanceId)
     value.clientInstanceId = cell.identity.clientInstanceId;

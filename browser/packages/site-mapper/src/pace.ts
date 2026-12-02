@@ -1,6 +1,8 @@
 // Per-site token bucket for API calls and navigations. Burst, then about one call a second.
 // A 429 or a challenge page halves the rate for ten minutes. Site notes of kind "pace" override it.
 
+import { noteRestriction } from "./restriction-notice.js";
+
 export interface PaceNote {
   kind: string;
   key: string;
@@ -58,6 +60,45 @@ export function setBatchRate(site: string, perSecond?: number): void {
   else delete bucket.batchPerSecond;
 }
 
+/** Sets a site's own pace (a user override), keeping its tokens within the new burst. */
+export function setPace(
+  site: string,
+  policy: { perSecond?: number; burst?: number },
+): { perSecond: number; burst: number } {
+  configurePace(site, policy);
+  const bucket = ensure(site);
+  return { perSecond: bucket.perSecond, burst: bucket.burst };
+}
+
+/** Forgets a site's pace and any 429 penalty, so its defaults apply again. */
+export function resetSitePace(site: string): void {
+  buckets.delete(site);
+}
+
+/** Ends a 429 penalty now; true when one was in force. */
+export function clearPacePenalty(site: string): boolean {
+  const bucket = ensure(site);
+  if (clock.now() >= bucket.penaltyUntil) return false;
+  bucket.penaltyUntil = 0;
+  return true;
+}
+
+/** What pace is in force for a site, and whether a 429 penalty is still slowing it. */
+export function paceStatus(site: string): {
+  perSecond: number;
+  burst: number;
+  limited: boolean;
+  penaltyUntil: number;
+} {
+  const bucket = ensure(site);
+  return {
+    perSecond: effectiveRate(bucket, clock.now()),
+    burst: bucket.burst,
+    limited: paceLimited(site),
+    penaltyUntil: bucket.penaltyUntil,
+  };
+}
+
 /** Structured site notes (`kind: "pace"`). "1 per second", "1/s", "burst 2". */
 export function applyPaceNotes(site: string, notes: readonly PaceNote[]): void {
   for (const note of notes) {
@@ -87,13 +128,31 @@ export async function takePace(site: string): Promise<void> {
   bucket.tokens -= 1;
   if (deficit <= 0) return;
   const gap = Math.round((deficit / rate) * 1000 * jitter());
+  noteRestriction(site, {
+    code: "API_PACING",
+    restriction: "api-pacing",
+    reason: `waiting ${gap}ms at ${rate}/s`,
+    overridable: true,
+    howToOverride: `site_mapper({action:"restrictions",site:${JSON.stringify(site)},restrictions:{pace:{perSecond:5}}}) or browserkit restrictions ${site} --per-second 5`,
+    plainEnglish: `I'm slowing API calls to ${site} to about ${rate} a second so the site does not see a burst. Tell me if you want a faster pace and I'll set it.`,
+  });
   await clock.wait(gap);
 }
 
 export function notePaceLimit(site: string): void {
   const bucket = ensure(site);
+  const wasLimited = clock.now() < bucket.penaltyUntil;
   bucket.penaltyUntil = clock.now() + PENALTY_MS;
   bucket.tokens = Math.min(bucket.tokens, 1);
+  if (wasLimited) return;
+  noteRestriction(site, {
+    code: "RATE_LIMIT_SLOWDOWN",
+    restriction: "rate-limit-slowdown",
+    reason: "a 429 or challenge page halved the pace for ten minutes",
+    overridable: true,
+    howToOverride: `site_mapper({action:"restrictions",site:${JSON.stringify(site)},restrictions:{clear429:true}}) or browserkit restrictions ${site} --clear-429`,
+    plainEnglish: `The site asked me to slow down, so I'm halving API calls to ${site} for ten minutes. Tell me to clear the slowdown and I'll run at the normal pace.`,
+  });
 }
 
 export function paceLimited(site: string): boolean {

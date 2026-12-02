@@ -1,7 +1,5 @@
 ## Mapped sites
 
-Users call them abilities too (`abilities`; `actions` is an old alias).
-
 ```sh
 browserkit sites                          # which sites are mapped
 browserkit ops shop.example               # what it can do, with inputs and capabilities
@@ -19,6 +17,13 @@ browserkit abilities test shop.example search  # its stored cases; fails on cons
   cookies and sign-in headers filled in by the engine; `--transport direct` is only for when no
   browser is connected. A sealed value never goes into `page.evaluate`: use `page.request(...)`
   or `browser.fetch(...)`, which send it to its own site.
+- **Restrictions are visible, never silent.** A result may carry `restrictionNotices` (API pause,
+  volume cap, pace or 429 slowdown), each with `plainEnglish`, `overridable` and
+  `howToOverride`. Say what is happening, why, and that it can be lifted. Lift on request at once:
+  `site_mapper({action:"restrictions", site, restrictions:{unpauseApi:true, volumeCap:"off",
+pace:{perSecond:5}, clear429:true}})`, or `browserkit restrictions <site> ...`.
+  Writes run in the visible page, not a hidden API: say why, without a second confirmation. A
+  refusal's `Plain:` line is written for the user; relay it. The MCP irreversible gate is unchanged.
 - **A mapped site says what it can do.** The first turn's `[saved]` line names its saved
   abilities and `[api]` its mapped reads; a `[site]` line repeats them when you open the site.
   Run the one that fits instead of clicking through the pages, and when it covers the request
@@ -52,12 +57,11 @@ limit, cursor})` or `site.<name>(inputs)`. An ability is not a mapped operation:
   read may say `partial` when a way saw only part; `{complete: true}` skips those ways. Saving
   runs the new way's tests first: a failure names the reason and leaves the old ways in place.
   Details: `help('abilities')`.
-- **Test values only when asked:** if a build is asked to use test/synthetic/sample values, fill
-  each open field with a plausible value in the site's required format as this run's input, never as
-  a literal in the ability; never a credential, one-time code, payment detail or signature, and a
-  bare mention of test data authorizes nothing.
-- **Visited pages stay reads:** opening a page a site then marks visited or in progress, with no
-  answer or form submitted, is still a read unless the request asks to change that progress.
+- **Test values only when asked:** use a plausible value in the site's required format as this
+  run's input, never a literal in the ability and never a credential, one-time code, payment
+  detail or signature. A bare mention of test data authorizes nothing.
+- **Visited pages stay reads:** opening a page a site marks visited, with no answer or form
+  submitted, is still a read unless the request asks to change that progress.
 - **Site APIs** (or `siteMapper` in browser code) only work on sites that are mapped: a mapped
   site shows `[api]` on the first turn, and a `[site]` line when you open it. `browserkit sites`
   lists them when nothing on the turn matches. To map a site: `map`, `describe`, `learn`, or use

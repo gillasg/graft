@@ -13,6 +13,14 @@ import { provenWrites, writeLive } from "./live.js";
 import { listAbilities, runAbility, type Ability } from "./abilities.js";
 import { contentDigest } from "./ability-digest.js";
 import { abilityEffect, effectAnnotations, inferEffect, operationEffect } from "./effect.js";
+import {
+  applyRestrictionOverrides,
+  parseRestrictionOverrides,
+  RESTRICTION_PARAMETER_SCHEMA,
+  restrictionStatus,
+  saveRestrictionOverrides,
+} from "./restrictions.js";
+import { appendRestrictionNotices, withRestrictionNotices } from "./restriction-notice.js";
 import type { JsonSchema, Operation, PageEndpoint, Param, SiteModel } from "./types.js";
 
 // A stdio MCP server. With a site: one tool per operation and page endpoint, with typed inputs.
@@ -217,8 +225,46 @@ const GENERAL_TOOLS: Json[] = [
         operation: { type: "string" },
         params: { type: "object" },
         maxItems: { type: "integer" },
+        restrictions: RESTRICTION_PARAMETER_SCHEMA,
       },
       required: ["site", "operation"],
+    },
+  },
+  {
+    name: "site_restrictions",
+    description:
+      "What is slowing a site now, and lift it when the user asks: the 24-hour API pause after a bot check, the human volume cap, API pacing or the 10-minute 429 slowdown. Every answer says what happened in plain English.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        site: { type: "string" },
+        unpauseApi: { type: "boolean" },
+        volumeCap: {
+          oneOf: [
+            { type: "string", enum: ["off", "reset"] },
+            {
+              type: "object",
+              properties: {
+                readsPerMinute: { type: "integer" },
+                writesPerSecond: { type: "number" },
+                lanes: { type: "integer" },
+              },
+            },
+          ],
+        },
+        pace: {
+          oneOf: [
+            { type: "string", enum: ["reset"] },
+            {
+              type: "object",
+              properties: { perSecond: { type: "number" }, burst: { type: "integer" } },
+            },
+          ],
+        },
+        clear429: { type: "boolean" },
+        persist: { type: "boolean" },
+      },
+      required: ["site"],
     },
   },
   {
@@ -310,6 +356,21 @@ function watchTool(args: Json): Promise<unknown> {
   });
 }
 
+async function siteRestrictions(args: Json): Promise<unknown> {
+  const site = siteName(String(args.site));
+  const overrides = parseRestrictionOverrides({
+    unpauseApi: args.unpauseApi,
+    volumeCap: args.volumeCap,
+    pace: args.pace,
+    clear429: args.clear429,
+  });
+  if (overrides) {
+    applyRestrictionOverrides(site, overrides);
+    if (args.persist !== false) await saveRestrictionOverrides(site, overrides);
+  }
+  return restrictionStatus(site);
+}
+
 function generalDispatch(
   api: (name: string) => Promise<SiteMapper>,
 ): Record<string, (args: Json) => Promise<unknown>> {
@@ -333,6 +394,7 @@ function generalDispatch(
       (await api(String(args.site))).channel(String(args.channel), channelOptions(args)),
     watch_operation: watchTool,
     site_docs: (args) => readDocs(String(args.site)),
+    site_restrictions: siteRestrictions,
     explore_sites: (args) =>
       explore(args.sites as string[], {
         ...(typeof args.goal === "string" ? { goal: args.goal } : {}),
@@ -364,6 +426,18 @@ function initializeResult(params: Json, model: SiteModel | undefined): Json {
     capabilities: { tools: {} },
     serverInfo: { name: model ? `site-to-api ${model.site}` : "site-to-api", version: "0.1.0" },
   };
+}
+
+function callSite(args: Json, model: SiteModel | undefined): string | undefined {
+  return model?.site ?? (typeof args.site === "string" ? siteName(args.site) : undefined);
+}
+
+/** Per-call `restrictions`: applied once, then removed so it never reaches an operation's params. */
+function applyCallOverrides(args: Json, site: string | undefined): void {
+  if (args.restrictions === undefined || !site) return;
+  const overrides = parseRestrictionOverrides(args.restrictions);
+  if (overrides) applyRestrictionOverrides(site, overrides);
+  delete args.restrictions;
 }
 
 export async function runMcpServer(site?: string, options: SiteMapperOptions = {}): Promise<void> {
@@ -403,12 +477,15 @@ export async function runMcpServer(site?: string, options: SiteMapperOptions = {
     if (message.method !== "tools/call")
       throw new Error(`Unsupported method: ${String(message.method)}`);
     const args = (params.arguments ?? {}) as Json;
+    const site = callSite(args, model);
+    applyCallOverrides(args, site);
     try {
-      return textResult(
-        model ? await siteTool(model, params.name, args) : await generalTool(params.name, args),
-      );
+      const result = model
+        ? await siteTool(model, params.name, args)
+        : await generalTool(params.name, args);
+      return textResult(withRestrictionNotices(site, result));
     } catch (error) {
-      return textResult(error instanceof Error ? error.message : String(error), true);
+      return textResult(appendRestrictionNotices(site, error).message, true);
     }
   };
   for await (const line of createInterface({ input: process.stdin })) {

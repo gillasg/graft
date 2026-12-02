@@ -18,6 +18,12 @@ import { exportSession } from "./runtime/session-export.js";
 import { siteMapper } from "./runtime/site-mapper.js";
 import type { ModelLike } from "./agent.js";
 import { loadFlows, rebuild } from "./workflow.js";
+import {
+  applyRestrictionOverrides,
+  parseRestrictionOverrides,
+  restrictionStatus,
+  saveRestrictionOverrides,
+} from "./restrictions.js";
 
 // The site_mapper actions beyond sites/operations/call/watch/learn/explore, shared by every host
 // (this package's MCP server, browserkit's MCP tools, Graft's site_mapper tool).
@@ -34,6 +40,7 @@ export const SITE_TOOL_ACTIONS = [
   "name",
   "describe",
   "signing",
+  "restrictions",
 ] as const;
 export type SiteToolAction = (typeof SITE_TOOL_ACTIONS)[number];
 
@@ -67,6 +74,10 @@ export interface SiteToolInput {
   folder?: string;
   /** heal: re-record the flows behind failing operations. */
   repair?: boolean;
+  /** restrictions: lift the API pause, volume cap, pace or 429 slowdown. */
+  restrictions?: unknown;
+  /** restrictions: apply only for this run instead of saving beside the site (default saves). */
+  persist?: boolean;
   /** The model AI actions (edit, name, describe) use; the host supplies its own. */
   model?: ModelLike | (() => Promise<ModelLike>);
 }
@@ -80,6 +91,7 @@ export const SITE_TOOL_HELP = [
   "channel: the site's live WebSocket/event streams (operations lists them); with name, listens on one from the site's page (params: send [messages], seconds, match) and returns what arrived.",
   "session: export the user's session so calls run without the browser (renewed from the browser when it expires). export: OpenAPI, AsyncAPI, a typed client and reports into folder.",
   "heal: probe every read operation and report broken or drifted ones (repair: true re-records them). coverage: what to capture next to widen the API. edit: change the API in plain English (change). name: AI names and descriptions. describe: an agent performs a flow in plain English (flow, url) while it is recorded, then rebuilds. signing: how a signed operation is signed.",
+  "restrictions: what is slowing a site and how to lift it, as restrictions:{unpauseApi, volumeCap ('off', 'reset' or {readsPerMinute, writesPerSecond, lanes}), pace ('reset' or {perSecond, burst}), clear429}. Lift any restriction as soon as the user asks.",
   "Mapping actions (like, send, post, buy) without doing them: explore with actions: true, or in browser code page.network.start({ types: 'all', dryRun: true }): requests that would change something are recorded and blocked, never sent.",
 ];
 
@@ -267,6 +279,12 @@ const HANDLERS: Record<SiteToolAction, (input: SiteToolInput) => Promise<unknown
     );
     const built = await rebuild(input.site);
     return { ...flow, version: built.version, operations: built.model.operations.length };
+  },
+  restrictions: async (input) => {
+    const overrides = parseRestrictionOverrides(input.restrictions);
+    if (overrides) applyRestrictionOverrides(input.site, overrides);
+    if (overrides && input.persist !== false) await saveRestrictionOverrides(input.site, overrides);
+    return restrictionStatus(input.site);
   },
   signing: (input) =>
     signingInfo(

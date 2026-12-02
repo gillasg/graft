@@ -480,9 +480,11 @@ async function prepareSave(ability: Ability, options: SaveAbilityOptions): Promi
 
 function scrubWarnings(marks: ScrubMark[]): string[] {
   return marks.map((mark) => {
-    if (mark.dropped) return `${mark.what} was dropped: it carried a secret`;
-    if (mark.reason === "secret") return `${mark.what}: a secret was not stored`;
-    return `${mark.what}: personal data was redacted`;
+    if (mark.dropped)
+      return `${mark.what} was dropped: it carried a secret, so nothing private is stored`;
+    if (mark.reason === "secret")
+      return `${mark.what}: the secret was kept out of the saved tool and will be asked for at run time`;
+    return `${mark.what}: personal data was redacted from the saved tool`;
   });
 }
 

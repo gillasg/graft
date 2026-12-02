@@ -504,7 +504,8 @@ function refusal(ability: Ability, marks: ScrubMark[]): string {
   const what = marks.find((mark) => mark.dropped)?.what ?? "its only way";
   return (
     `ABILITY_ONLY_SECRET: ${ability.site} ${ability.name}: ${what} carried a secret, and no ` +
-    "replayable way is left. Save it without the secret, or sign in and record it again."
+    "replayable way is left. Nothing private was saved: tell the user in plain words that the tool " +
+    "needs a sign-in or a secret at run time, then save it without the secret or record it again."
   );
 }
 

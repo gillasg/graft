@@ -16,6 +16,16 @@ Each tool has an effect, `read`, `write` or `irreversible`:
 
 Annotations follow the effect. `readOnlyHint` is true for a read. `destructiveHint` is true only for an irreversible call.
 
+## Restrictions
+
+The API pause after a bot check, the human volume cap, API pacing and the 10-minute `429` slowdown are protections, not permissions. A call answer may carry `restrictionNotices`: `{code, restriction, reason, overridable, howToOverride, plainEnglish}`. Relay the plain sentence, then lift the restriction when the user asks.
+
+- `site_restrictions` shows what is in force and lifts it: `{site, unpauseApi?, volumeCap?, pace?, clear429?, persist?}`. `volumeCap` is `off`, `reset` or `{readsPerMinute, writesPerSecond, lanes}`; `pace` is `reset` or `{perSecond, burst}`.
+- The same object can ride on one call as `restrictions` (for example `call_operation`), applied to that call only.
+- In Graft's tool and `browserkit`: `site_mapper action=restrictions` and `browserkit restrictions <site>` with the same fields.
+
+A write runs in the site's visible page tab, not a hidden API: the tool says why in plain English and does not wait for a second confirmation. The `irreversible` confirmation above is unchanged.
+
 `catalog_search` takes `{query}` and returns the matching tools. When the catalog changes, the server sends `notifications/tools/list_changed`.
 
 `graft mcp <site>` is that one site, with short tool names.
@@ -35,8 +45,8 @@ The webhook fires when the check passes. A routine with no check runs the agent 
 
 `graft mcp` advertises the `io.modelcontextprotocol/events` extension. Every routine whose check passes is written to a durable event log (`mcp-events.jsonl` in the data directory) and served as events.
 
-| Stream                | Fires when                                            |
-| --------------------- | ----------------------------------------------------- |
+| Stream                 | Fires when                                            |
+| ---------------------- | ----------------------------------------------------- |
 | `graft/routine.fired`  | any of the below                                      |
 | `graft/watcher.fired`  | a scheduled watcher's check passed                    |
 | `graft/listener.fired` | a response-listener routine heard a match             |

@@ -11,8 +11,10 @@ test("three identical calls steer once and the next one stops", () => {
   const steered = noteLoop(state, call);
   assert.match(steered.steer, /The last three calls repeated/);
   assert.match(steered.steer, /click\(\)/);
+  assert.match(steered.steer ?? "", /Plain: .*repeating the same call/);
   const stopped = noteLoop(state, call);
   assert.match(stopped.stop, /Stopped: the same call repeated after a steer/);
+  assert.match(stopped.stop ?? "", /Plain: .*looping forever/);
 });
 
 test("a changing poll result does not trip the same-call streak", () => {

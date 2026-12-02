@@ -14,6 +14,8 @@ import { siteMapper } from "./runtime/site-mapper.js";
 import { watch } from "./watch.js";
 import { learnBlocked, learnLive, undoLive, writeLive } from "./live.js";
 import { rewindForOperation } from "./rewind.js";
+import { applyRestrictionOverrides, parseRestrictionOverrides } from "./restrictions.js";
+import { appendRestrictionNotices, withRestrictionNotices } from "./restriction-notice.js";
 
 // Requests from browser code (the `siteMapper` global in browserkit's runtime): a
 // browser cell, or a watcher's check, can list mapped sites, call or watch their operations, run
@@ -48,6 +50,8 @@ export interface SiteMapperRequest {
   har?: unknown;
   /** learn-live: the page asked the user to approve what this capture did. */
   approved?: boolean;
+  /** A one-call override the user asked for: unpause, volume cap, pace, 429 slowdown. */
+  restrictions?: unknown;
 }
 
 export function isSiteMapperRequest(value: unknown): value is SiteMapperRequest {
@@ -175,5 +179,12 @@ export async function handleSiteMapperRequest(request: SiteMapperRequest): Promi
     return code(required(request.url, "url"), request.options as Parameters<typeof code>[1]);
   const handler = HANDLERS[request.siteMapper] as Handler | undefined;
   if (!handler) throw new Error(`siteMapper: unknown request ${String(request.siteMapper)}`);
-  return handler(siteName(required(request.site, "site")), request);
+  const site = siteName(required(request.site, "site"));
+  const overrides = parseRestrictionOverrides(request.restrictions);
+  if (overrides) applyRestrictionOverrides(site, overrides);
+  try {
+    return withRestrictionNotices(site, await handler(site, request));
+  } catch (error) {
+    throw appendRestrictionNotices(site, error);
+  }
 }

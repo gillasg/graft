@@ -9,6 +9,22 @@ export {
   type Stage,
 } from "./pipeline.js";
 export { isStaleModel, loadCurrentModel } from "./model-refresh.js";
+export * from "./restriction-notice.js";
+export {
+  RESTRICTION_PARAMETER_SCHEMA,
+  applyRestrictionOverrides,
+  applySavedRestrictionOverrides,
+  parseRestrictionOverrides,
+  readSavedRestrictions,
+  restrictionStatus,
+  saveRestrictionOverrides,
+  type PaceOverride,
+  type PaceValues,
+  type RestrictionOverrides,
+  type VolumeCapOverride,
+  type VolumeCapValues,
+} from "./restrictions.js";
+export { noteVisibleAbilityWrite, noteVisiblePageWrite } from "./visible-write.js";
 export {
   loadCapture,
   parseCapture,

@@ -1,6 +1,9 @@
 // Invariant I-4: a human volume budget per (site, account). At most 2 lanes at once on a vendor
 // site, 1 write a second and 60 reads a minute. Work over the budget waits its turn in FIFO order;
-// it never fails for hitting the budget. Observed human rates can raise a cap, at most 3x.
+// it never fails for hitting the budget. Observed human rates can raise a cap, at most 3x. A user
+// may raise or remove the cap; every wait says so in plain English on the next tool answer.
+
+import { noteRestriction } from "./restriction-notice.js";
 
 export type BudgetKind = "read" | "write" | "lane";
 
@@ -53,9 +56,16 @@ class Lane {
   caps: BudgetCaps = { ...DEFAULT_CAPS };
   readonly stamps: Record<"read" | "write", number[]> = { read: [], write: [] };
   active = 0;
+  /** The user removed the cap: no kind waits. */
+  bypass = false;
   /** One FIFO queue per kind, so a write waiting its second never holds up a read. */
   readonly queues: Record<BudgetKind, Waiter[]> = { read: [], write: [], lane: [] };
   readonly pumping = new Set<BudgetKind>();
+
+  constructor(
+    readonly site: string,
+    readonly account: string,
+  ) {}
 }
 
 export class HumanBudget {
@@ -65,7 +75,7 @@ export class HumanBudget {
   private lane(site: string, account: string): Lane {
     const key = `${site}\u0000${account}`;
     let lane = this.lanes.get(key);
-    if (!lane) this.lanes.set(key, (lane = new Lane()));
+    if (!lane) this.lanes.set(key, (lane = new Lane(site, account)));
     return lane;
   }
 
@@ -84,6 +94,39 @@ export class HumanBudget {
       caps[name] = Math.min(base * MAX_BOOST, Math.max(caps[name], value));
     }
     return { ...caps };
+  }
+
+  /** A user's cap, taken as given (no 3x ceiling); the cap is back in force. */
+  setCaps(site: string, caps: Partial<BudgetCaps>, account = "default"): BudgetCaps {
+    const lane = this.lane(site, account);
+    for (const name of Object.keys(DEFAULT_CAPS) as (keyof BudgetCaps)[]) {
+      const value = caps[name];
+      if (value === undefined) continue;
+      if (!Number.isFinite(value) || value < 1 || (name === "lanes" && !Number.isInteger(value)))
+        throw new Error(`INVALID_INPUT: volumeCap.${name} must be a positive number`);
+      lane.caps[name] = value;
+    }
+    lane.bypass = false;
+    return { ...lane.caps };
+  }
+
+  /** Restores the defaults and puts the cap back in force. */
+  resetCaps(site: string, account = "default"): BudgetCaps {
+    const lane = this.lane(site, account);
+    lane.caps = { ...DEFAULT_CAPS };
+    lane.bypass = false;
+    return { ...lane.caps };
+  }
+
+  /** Removes ("off") or restores the whole cap for a site. */
+  setBypass(site: string, bypass: boolean, account = "default"): void {
+    this.lane(site, account).bypass = bypass;
+  }
+
+  /** The caps in force and whether the user removed them. */
+  status(site: string, account = "default"): { caps: BudgetCaps; bypassed: boolean } {
+    const lane = this.lane(site, account);
+    return { caps: { ...lane.caps }, bypassed: lane.bypass };
   }
 
   /** Waits for room, then returns the release function. Only a lane holds room until released. */
@@ -128,6 +171,7 @@ export class HumanBudget {
 
   /** Milliseconds until the head waiter fits, 0 when it fits now, -1 for a full lane set. */
   private delay(lane: Lane, kind: BudgetKind): number {
+    if (lane.bypass) return 0;
     if (kind === "lane") return lane.active < lane.caps.lanes ? 0 : -1;
     const now = this.clock.now();
     const windowMs = kind === "write" ? 1000 : 60_000;
@@ -164,13 +208,39 @@ export class HumanBudget {
       for (let head = queue[0]; head; head = queue[0]) {
         const wait = this.delay(lane, kind);
         if (wait === 0) this.grant(lane, head);
-        else if (wait < 0) return;
-        else await this.clock.wait(wait);
+        else if (wait < 0) {
+          noteBudgetWait(lane, kind, wait);
+          return;
+        } else {
+          noteBudgetWait(lane, kind, wait);
+          await this.clock.wait(wait);
+        }
       }
     } finally {
       lane.pumping.delete(kind);
     }
   }
+}
+
+/** Tells the agent, in plain English, why a call is being held and how the user lifts it. */
+function noteBudgetWait(lane: Lane, kind: BudgetKind, wait: number): void {
+  const override =
+    `site_mapper({action:"restrictions",site:${JSON.stringify(lane.site)},restrictions:{volumeCap:"off"}})` +
+    ` or browserkit restrictions ${lane.site} --volume off`;
+  const what =
+    kind === "lane"
+      ? `I'm waiting for a free lane: this site allows ${lane.caps.lanes} at once.`
+      : kind === "write"
+        ? `I'm holding this change for ${Math.max(1, Math.round(wait / 1000))}s to stay at ${lane.caps.writesPerSecond} writes a second for a person.`
+        : `I'm holding this read for ${Math.max(1, Math.round(wait / 1000))}s to stay at ${lane.caps.readsPerMinute} reads a minute for a person.`;
+  noteRestriction(lane.site, {
+    code: kind === "lane" ? "VOLUME_CAP_LANES" : "VOLUME_CAP_WAIT",
+    restriction: "volume-cap",
+    reason: `${kind} cap: ${wait < 0 ? "every lane busy" : `${wait}ms wait`}`,
+    overridable: true,
+    howToOverride: override,
+    plainEnglish: `${what} Tell me to raise or remove the cap and I'll do it.`,
+  });
 }
 
 /** The process-wide budget the site runtime uses. */
