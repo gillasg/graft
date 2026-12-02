@@ -27,6 +27,7 @@ import {
   waitForOrbFrameText,
 } from "./orb-probe.mjs";
 import { runSidePanelAudit } from "./side-panel-audit.mjs";
+import { closeTabsAdded, listTabCount } from "./graft-tabs.mjs";
 
 // The macOS UX and resilience phase. It uses the cursor box like a person would: a real reading
 // task with a refinement, a tab switch and Stop in the middle of a run, then the side panel, a
@@ -79,7 +80,7 @@ async function openUxPage() {
     "await page.waitForLoad({ timeout: 20000 }).catch(() => undefined);",
     'await page.cdp("Page.bringToFront").catch(() => undefined);',
     "await page.waitForTimeout(1000);",
-    "return JSON.stringify({ tabId: page.tabId, title: await page.title().catch(() => '') });",
+    "return JSON.stringify({ tabId: page.id, title: await page.title().catch(() => '') });",
   ].join("\n");
   const res = await runGraftCell(code, {
     session: UX_SESSION,
@@ -175,7 +176,7 @@ async function openUxPageTab(url) {
     `const page = await browser.openTab(${JSON.stringify(url)}, { foreground: true });`,
     "await page.waitForLoad({ timeout: 20000 }).catch(() => undefined);",
     'await page.cdp("Page.bringToFront").catch(() => undefined);',
-    "return JSON.stringify({ tabId: page.tabId });",
+    "return JSON.stringify({ tabId: page.id });",
   ].join("\n");
   const res = await runGraftCell(code, {
     session: UX_SESSION,
@@ -268,6 +269,7 @@ export async function runMacosUxPhase(ctx = {}) {
       shots: [],
     };
   }
+  const baseline = await listTabCount();
   try {
     const multiStep = await runMultiStepWorkflow(ctx);
     const midStream = await runMidStream(ctx);
@@ -293,6 +295,7 @@ export async function runMacosUxPhase(ctx = {}) {
       chatResults: [],
     };
   } finally {
+    await closeTabsAdded(baseline, UX_SESSION).catch(() => ({ closed: 0 }));
     await resetUxTabs().catch(() => false);
   }
 }

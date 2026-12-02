@@ -234,7 +234,7 @@ function handleChatStop(
   if (!request.success) return false;
   const { requestId, chatId } = request.data;
   void service.stop(chatId as Parameters<ChatService["stop"]>[0]).then(
-    () => {
+    (wasRunning) => {
       browser.tidyChat(chatId);
       socket.send(
         JSON.stringify(
@@ -243,6 +243,7 @@ function handleChatStop(
             requestId,
             chatId,
             stopped: true,
+            wasRunning,
           }),
         ),
       );

@@ -392,3 +392,10 @@ test("repl prints what the cell logged, then its value", async () => {
   // bu.state() logs its text and returns it: printed once.
   assert.equal(replText({ output: "[1] link Home", value: "[1] link Home" }), "[1] link Home");
 });
+
+// `graft stop` used to say "Stopped." even for a chat that had already finished.
+test("stop tells an already finished chat apart from one it cancelled", async () => {
+  const { stopMessage } = await import("../dist/commands.js");
+  assert.equal(stopMessage(true), "Stopped.");
+  assert.equal(stopMessage(false), "Already finished (not running).");
+});

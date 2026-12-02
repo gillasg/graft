@@ -18,6 +18,8 @@ import {
   waitForOrbField,
   waitForOrbFrameText,
 } from "./orb-probe.mjs";
+import { chatStates, startedSince } from "./chat-probe.mjs";
+import { closeTabsAdded, listTabCount } from "./graft-tabs.mjs";
 
 const PAGE_URL = "https://news.ycombinator.com";
 const PAGE_URL_HOST = "news.ycombinator.com";
@@ -89,10 +91,6 @@ async function waitForChat(ctx, predicate, timeoutMs = 180_000) {
   return undefined;
 }
 
-function chatSnapshot(chats) {
-  return new Set(chats.map((chat) => chat.chatId));
-}
-
 async function waitChatSettled(ctx, chatId, timeoutMs = 240_000) {
   return waitForChat(
     ctx,
@@ -107,12 +105,12 @@ async function readAnswer(chatId) {
 }
 
 async function startBoxChat(ctx, text) {
-  const before = chatSnapshot(await listChats());
+  const before = chatStates(await listChats());
   const opened = await ensureBoxOpen(ctx, await probeOrb(ctx.cdpPort, PAGE_URL_HOST));
   if (!opened?.open) return { opened: false, chat: undefined, reason: "box never opened" };
   const sent = await submitInBox(ctx, text, opened?.ws);
-  const chat = await waitForChat(ctx, (item) => !before.has(item.chatId), 90_000);
-  if (chat) return { opened: true, typed: sent.typed, chat };
+  const chat = await waitForChat(ctx, (item) => Boolean(startedSince([item], before)), 90_000);
+  if (chat) return { opened: true, typed: sent.typed, chat, continued: before.has(chat.chatId) };
   // The box says why a send failed (a notice, an error line): carry it into the report instead
   // of leaving "no chat" to be diagnosed from a screenshot.
   const visible = (await readOrbFrameText(ctx.cdpPort).catch(() => "")).slice(-300);
@@ -419,6 +417,7 @@ export async function runUiPhase(ctx) {
       reason: `macOS automation is unavailable, so the cursor box cannot be driven: ${automation.error}`,
     };
   }
+  const baseline = await listTabCount();
   try {
     const box = await exerciseBox(ctx);
     const draft = await draftRetention(ctx);
@@ -453,6 +452,9 @@ export async function runUiPhase(ctx) {
       handoff,
     };
   } finally {
+    // A long chat task opens its own tab; `browser.reset()` only owns this session's tabs, so
+    // close anything the phase added on top of its baseline too.
+    await closeTabsAdded(baseline, "mac-soak-ui").catch(() => ({ closed: 0 }));
     await resetUiTabs().catch(() => false);
   }
 }

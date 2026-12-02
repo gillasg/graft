@@ -435,6 +435,11 @@ offline, with no daemon. --json prints those fields plus a stable hash.`,
   };
 }
 
+/** What `graft stop` says: honest about a chat that had already finished. */
+export function stopMessage(wasRunning: boolean): string {
+  return wasRunning ? "Stopped." : "Already finished (not running).";
+}
+
 function stopCommand(host: DaemonHost): Command {
   return {
     name: "stop",
@@ -442,12 +447,13 @@ function stopCommand(host: DaemonHost): Command {
     summary: "stop a running chat",
     help: `Usage: graft stop <chatId>
 
-Stops the chat's current run and closes the agent tabs it no longer needs.`,
+Stops the chat's current run and closes the agent tabs it no longer needs. A chat that already
+finished prints "Already finished (not running)." and exits 0.`,
     run: async (args) => {
       const chatId = args.positional[0];
       if (!chatId) throw new Error("Usage: graft stop <chatId>");
-      await (await host.connect()).stop(chatId);
-      process.stdout.write("Stopped.\n");
+      const result = await (await host.connect()).stop(chatId);
+      process.stdout.write(`${stopMessage(result.wasRunning)}\n`);
       return 0;
     },
   };

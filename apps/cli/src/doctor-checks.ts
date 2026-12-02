@@ -1,6 +1,7 @@
 import {
   SUPPORTED_PROTOCOL_VERSION,
   chromeFlagPurpose,
+  chromeFlagsFor,
   chromeRelaunchCommand,
   missingChromeFlags,
   type ProtocolVersion,
@@ -185,7 +186,7 @@ function extensionCheck(report: HealthView | undefined): Check {
 
 function flagsCheck(lines: string[], platform: NodeJS.Platform): Check {
   const fix = flagsFix(platform);
-  const missing = missingChromeFlags(lines);
+  const missing = missingChromeFlags(lines, chromeFlagsFor(platform));
   if (!missing.length) return line("flags", "ok", "Chrome has all of Graft's flags.", fix);
   // Not a gate: Graft works without them; Chrome just shows its debugger bar and slows background tabs.
   const listed = missing.map((flag) => `${flag} (${chromeFlagPurpose(flag)})`).join("; ");

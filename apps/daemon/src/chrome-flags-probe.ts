@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { missingChromeFlags } from "@graft/protocol";
+import { missingChromeFlags, chromeFlagsFor } from "@graft/protocol";
 
 const REFRESH_MS = 30_000;
 const EXEC_TIMEOUT_MS = 2_000;
@@ -20,7 +20,7 @@ export interface ChromeFlagsProbe {
  */
 export function missingFromChromeCommandLines(lines: readonly string[]): string[] {
   if (!lines.length) return [];
-  return missingChromeFlags(lines);
+  return missingChromeFlags(lines, chromeFlagsFor(process.platform));
 }
 
 export function createChromeFlagsProbe(

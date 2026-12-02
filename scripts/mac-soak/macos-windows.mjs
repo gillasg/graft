@@ -170,7 +170,10 @@ async function openSecondWindow(url) {
     "await page.waitForLoad({ timeout: 20000 }).catch(() => undefined);",
     "await page.waitForTimeout(900);",
     "const tabs = await browser.tabs();",
-    "return JSON.stringify({ tabId: page.tabId, windowId: page.windowId, tabs: tabs.map((tab) => ({ id: tab.id, windowId: tab.windowId, url: tab.url })) });",
+    // A page exposes its tab id as page.id; page.tabId and page.windowId are not part of it.
+    "const id = page.id;",
+    "const current = tabs.find((tab) => tab.id === id);",
+    "return JSON.stringify({ tabId: id, windowId: current?.windowId ?? null, tabs: tabs.map((tab) => ({ id: tab.id, windowId: tab.windowId, url: tab.url })) });",
   ].join("\n");
   const res = await runGraftCell(code, {
     session: UX_SESSION,
@@ -195,35 +198,26 @@ async function tabCount() {
   return Array.isArray(tabs) ? tabs.length : -1;
 }
 
-function pressCommand(key) {
-  return execAsync(
-    "osascript",
-    [
-      "-e",
-      [
-        'tell application "System Events"',
-        `  keystroke "${key}" using command down`,
-        "end tell",
-      ].join("\n"),
-    ],
-    { timeoutMs: 15_000 },
-  );
-}
-
-async function nativeShortcuts(ctx, host) {
-  await focusPage(ctx.cdpPort, host).catch(() => false);
+async function windowTabChecks(ctx, windowId) {
   const before = await tabCount();
-  await pressCommand("t");
-  await delay(1200);
+  if (!Number.isSafeInteger(windowId))
+    return { before, afterTab: before, opened: false, closed: false, method: "graft-tabs" };
+  const res = await runGraftCell(
+    [
+      `const page = await browser.openTab("https://example.com/", { newTab: true, foreground: true, windowOf: ${windowId} });`,
+      "return JSON.stringify({ tabId: page.id });",
+    ].join("\n"),
+    { session: UX_SESSION, timeoutSec: 40, timeoutMs: 45_000 },
+  );
+  const openedTab = parseTrailingJson(res.stdout) ?? {};
   const afterTab = await tabCount();
-  const opened = before >= 0 && afterTab === before + 1;
+  const opened = res.code === 0 && Number.isSafeInteger(openedTab.tabId) && afterTab === before + 1;
   let closed = false;
   if (opened) {
-    await pressCommand("w");
-    await delay(1200);
-    closed = (await tabCount()) === before;
+    closed = await closeWindowTab(openedTab.tabId);
+    closed = closed && (await tabCount()) === before;
   }
-  return { before, afterTab, opened, closed };
+  return { before, afterTab, opened, closed, method: "graft-tabs", tabId: openedTab.tabId ?? null };
 }
 
 async function pinnedWindow(ctx, host, window2Host) {
@@ -261,6 +255,18 @@ async function closeSecondWindow(ctx, second, window2Host) {
   return { closed, remaining };
 }
 
+function secondWindowFacts(second) {
+  const tabs = second?.tabs ?? [];
+  const windowId = second?.windowId ?? -1;
+  return {
+    tabs,
+    windowId,
+    tabId: second?.tabId ?? null,
+    distinct: distinctSecondWindow(windowId, tabs),
+    windowCount: windowIdsOf(tabs).length,
+  };
+}
+
 export async function runMultiWindowAudit(ctx, host) {
   await focusPage(ctx.cdpPort, host);
   await activateChrome(ctx.chromePath);
@@ -268,31 +274,31 @@ export async function runMultiWindowAudit(ctx, host) {
   if (!box?.open) return { ok: false, error: "cursor box is not open on window 1", shots: [] };
   const before = await tabCount();
   const second = await openSecondWindow(SECOND_WINDOW_SITE);
-  const tabs = second?.tabs ?? [];
+  const facts = secondWindowFacts(second);
   const window2Host = new URL(SECOND_WINDOW_SITE).host;
-  const distinct = distinctSecondWindow(second?.windowId ?? -1, tabs);
   await focusPage(ctx.cdpPort, window2Host);
   await delay(900);
   const pin = await pinnedWindow(ctx, host, window2Host);
   await focusPage(ctx.cdpPort, host);
   await activateChrome(ctx.chromePath);
-  const shortcuts = await nativeShortcuts(ctx, host);
+  // System Events' Cmd+T/Cmd+W needed Accessibility and could pop an OS dialog over Chrome in a
+  // headless CI session. Graft's own tab commands prove the same window behavior without it.
+  const shortcuts = await windowTabChecks(ctx, facts.windowId);
   const shot = await captureProof(ctx, MULTI_WINDOW_SHOT, host);
   const closing = await closeSecondWindow(ctx, second, window2Host);
-  const tabId = second?.tabId ?? null;
   return {
     ok: multiWindowVerdict({
-      tabId,
-      distinct,
+      tabId: facts.tabId,
+      distinct: facts.distinct,
       pinned: pin.pinned,
       window2Clean: pin.window2Clean,
       shortcuts,
       closed: closing.closed,
       remaining: closing.remaining,
     }),
-    secondWindow: { tabId, windowId: second?.windowId ?? null },
-    windowCount: windowIdsOf(tabs).length,
-    distinct,
+    secondWindow: { tabId: facts.tabId, windowId: facts.windowId },
+    windowCount: facts.windowCount,
+    distinct: facts.distinct,
     pinned: pin.pinned,
     window2Clean: pin.window2Clean,
     shortcuts,

@@ -425,8 +425,8 @@ export class GraftClient {
     });
   }
 
-  /** Stops a running chat; the daemon tidies its tabs. */
-  stop(chatId: string): Promise<boolean> {
+  /** Stops a running chat; the daemon tidies its tabs. Tells whether a run was actually in flight. */
+  stop(chatId: string): Promise<{ stopped: true; wasRunning: boolean }> {
     const requestId = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -439,7 +439,8 @@ export class GraftClient {
         this.waiting.delete(requestId);
         if (message.stopped !== true)
           reject(new Error(String(message.error ?? "Graft could not stop that chat.")));
-        else resolve(true);
+        // An older daemon sends no wasRunning field: assume it was running, as before.
+        else resolve({ stopped: true, wasRunning: message.wasRunning !== false });
       });
       this.socket.send(JSON.stringify({ kind: "core.chat.stop", requestId, chatId }));
     });

@@ -4,34 +4,66 @@
 
 export const CHROME_FEATURE_FLAG = "CalculateNativeWinOcclusion";
 
-export const CHROME_LAUNCH_FLAGS = [
+export type ChromePlatform = "darwin" | "win32" | "linux";
+
+export interface ChromeLaunchFlag {
+  flag: string;
+  purpose: string;
+  /** Plain words for the side panel: "working on chrome:// pages", not "lets Graft work on…". */
+  summary: string;
+  /** Only this platform needs the flag: the Windows occlusion flag means nothing on macOS or Linux. */
+  windowsOnly?: boolean;
+}
+
+export const CHROME_LAUNCH_FLAGS: readonly ChromeLaunchFlag[] = [
   {
     flag: "--extensions-on-chrome-urls",
     purpose: "lets Graft work on chrome:// pages",
+    summary: "working on chrome:// pages",
   },
   {
     flag: "--silent-debugger-extension-api",
     purpose: "hides Chrome's debugger bar while Graft drives a page",
+    summary: "the debugger bar out of the way",
   },
   {
     flag: "--disable-renderer-backgrounding",
     purpose: "keeps background tabs at full speed",
+    summary: "background tabs at full speed",
   },
   {
     flag: "--disable-background-timer-throttling",
     purpose: "keeps timers in background tabs on time",
+    summary: "background timers on time",
   },
   {
     flag: "--disable-backgrounding-occluded-windows",
     purpose: "keeps covered windows running",
+    summary: "covered windows still running",
   },
   {
     flag: `--disable-features=${CHROME_FEATURE_FLAG}`,
     purpose: "stops Windows from pausing windows it thinks are hidden",
+    summary: "Windows pausing windows it thinks are hidden",
+    windowsOnly: true,
   },
-] as const;
+];
 
 export const CHROME_FLAGS: readonly string[] = CHROME_LAUNCH_FLAGS.map((item) => item.flag);
+
+export function chromePlatform(platform: string): ChromePlatform {
+  if (/^darwin$|mac/i.test(platform)) return "darwin";
+  if (/^win32$|win/i.test(platform)) return "win32";
+  return "linux";
+}
+
+/** The flags that mean something on this OS: the Windows occlusion flag never shows on macOS or Linux. */
+export function chromeFlagsFor(platform: string): readonly string[] {
+  const os = chromePlatform(platform);
+  return CHROME_LAUNCH_FLAGS.filter((item) => !item.windowsOnly || os === "win32").map(
+    (item) => item.flag,
+  );
+}
 
 const FEATURES = "--disable-features=";
 
@@ -78,18 +110,10 @@ export function missingChromeFlags(
   return flags.filter((flag) => !commandLines.some((command) => hasFlag(command, flag)));
 }
 
-export type ChromePlatform = "darwin" | "win32" | "linux";
-
-export function chromePlatform(platform: string): ChromePlatform {
-  if (/^darwin$|mac/i.test(platform)) return "darwin";
-  if (/^win32$|win/i.test(platform)) return "win32";
-  return "linux";
-}
-
-/** The copy-pasteable command that relaunches Chrome with the flags. Quit Chrome first. */
+/** The copy-pasteable command that relaunches Chrome with this platform's flags. Quit Chrome first. */
 export function chromeRelaunchCommand(
   platform: string,
-  flags: readonly string[] = CHROME_FLAGS,
+  flags: readonly string[] = chromeFlagsFor(platform),
 ): string {
   const os = chromePlatform(platform);
   if (os === "darwin") return `open -na "Google Chrome" --args ${flags.join(" ")}`;
@@ -100,4 +124,9 @@ export function chromeRelaunchCommand(
 
 export function chromeFlagPurpose(flag: string): string {
   return CHROME_LAUNCH_FLAGS.find((item) => item.flag === flag)?.purpose ?? flag;
+}
+
+/** Plain words for one flag, for the side panel's one-line notice. */
+export function chromeFlagSummary(flag: string): string {
+  return CHROME_LAUNCH_FLAGS.find((item) => item.flag === flag)?.summary ?? flag;
 }

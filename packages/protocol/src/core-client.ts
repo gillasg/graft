@@ -118,6 +118,8 @@ export const CoreChatStopReplySchema = z
     requestId: z.string().uuid(),
     chatId: z.string().uuid(),
     stopped: z.boolean(),
+    /** Whether a run was actually in flight; false means the chat had already finished. */
+    wasRunning: z.boolean().optional(),
     error: z.string().max(2000).optional(),
   })
   .strict();

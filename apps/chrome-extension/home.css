@@ -1303,8 +1303,15 @@ body[data-embedded="true"] .chat-navigation {
   font-size: var(--fs-md);
   text-align: left;
 }
+/* The side panel is often wider than the composer; the idle line and starter rows sit on the
+   composer's own 760px column, so the empty state reads as one centred block, not a left rail. */
+body[data-host="panel"] .home-idle-line {
+  width: min(100%, 760px);
+  margin-inline: auto;
+}
 body[data-host="panel"] .new-user-welcome {
-  margin: 0 0 var(--graft-s-4);
+  width: min(100%, 760px);
+  margin: 0 auto var(--graft-s-4);
   text-align: left;
 }
 body[data-host="panel"] .new-user-examples {
@@ -1366,8 +1373,17 @@ body[data-host="panel"] .new-user-examples button:hover {
 .readiness-strip p {
   margin: 0;
 }
+.readiness-details summary {
+  width: fit-content;
+  color: var(--graft-accent);
+  cursor: pointer;
+  font-size: 12px;
+}
 .readiness-command {
-  overflow-wrap: anywhere;
+  display: block;
+  overflow-x: auto;
+  margin: var(--graft-s-2) 0 0;
+  white-space: pre;
   user-select: all;
 }
 .readiness-actions {

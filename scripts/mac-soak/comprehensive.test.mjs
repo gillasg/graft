@@ -30,9 +30,16 @@ import {
 } from "./macos-windows.mjs";
 import { privateQaDir } from "./opencode-run.mjs";
 import { runMacosUxPhase, UX_SHOTS, uxChecks, uxPlan } from "./phase-macos-ux.mjs";
-import { buildMappingPrompt, extractRefs, mappingTargets } from "./phase-mcp.mjs";
-import { actionTargets } from "./phase-real-sites.mjs";
+import {
+  buildMappingPrompt,
+  defaultParamsFromFind,
+  extractRefs,
+  mappingTargets,
+  pickReadOperation,
+} from "./phase-mcp.mjs";
+import { actionTargets, visitCellCode } from "./phase-real-sites.mjs";
 import { buildQaBrief } from "./qa-brief.mjs";
+import { chatStates, startedSince } from "./chat-probe.mjs";
 import { detectSiteBlock, findRealSite, REAL_SITES, selectRoster } from "./real-sites.mjs";
 import { dryPhaseNames, parseSoakArgs, runMacSoak, suiteProfile } from "./run.mjs";
 import { clickByTextExpression, panelViewport, parsePanelStats } from "./side-panel-audit.mjs";
@@ -534,8 +541,16 @@ test("dual-site MCP targets and mapping prompts cover both real sites", () => {
   );
   assert.ok(buildMappingPrompt("https://hn.algolia.com", "hn.algolia.com").includes("query=dune"));
   assert.ok(
-    buildMappingPrompt("https://example.org", "example.org").includes("/search.json?q=dune"),
+    buildMappingPrompt("https://en.wikipedia.org", "en.wikipedia.org").includes(
+      "w/rest.php/v1/search/title",
+    ),
   );
+  assert.ok(
+    buildMappingPrompt("https://huggingface.co", "huggingface.co").includes("api/quicksearch"),
+  );
+  const generic = buildMappingPrompt("https://example.org", "example.org");
+  assert.match(generic, /site's own search box/);
+  assert.doesNotMatch(generic, /search\.json\?q=dune/);
 
   const refs = extractRefs({
     content: [
@@ -641,4 +656,97 @@ test("comprehensive workflow and source guards keep uploads clean", async () => 
   assert.equal(opencode.includes('join(outDir, "qa-opencode.jsonl")'), false);
   const qa = await readFile(join(REPO_ROOT, "scripts", "mac-soak", "phase-qa.mjs"), "utf8");
   assert.ok(qa.includes("redactForArtifacts"));
+});
+
+test("rung-0 prefers a real search read and its declared defaults", () => {
+  const chosen = pickReadOperation({
+    operations: [
+      {
+        id: "cirrusConfigDump",
+        method: "GET",
+        path: "/w/api.php",
+        inputs: ["format", "formatversion", "prop"],
+        role: "read",
+        capabilities: [],
+      },
+      {
+        id: "searchTitle",
+        method: "GET",
+        path: "/w/rest.php/v1/search/title",
+        inputs: ["q", "limit"],
+        defaults: { q: "dune", limit: "10" },
+        examples: { q: "dune" },
+        role: "read",
+        capabilities: ["search"],
+      },
+      {
+        id: "deleteItem",
+        method: "DELETE",
+        path: "/api/items/{id}",
+        inputs: ["id"],
+        role: "action",
+        capabilities: ["write"],
+      },
+    ],
+  });
+  assert.equal(chosen?.id, "searchTitle");
+  assert.deepEqual(chosen?.params, { q: "dune", limit: "10" });
+  assert.equal(pickReadOperation({ operations: [] }), undefined);
+});
+
+test("rung-0 fills a declared search word, and a find's defaults, without guessing", () => {
+  const fallback = pickReadOperation({
+    operations: [
+      {
+        id: "quicksearch",
+        method: "GET",
+        path: "/api/quicksearch",
+        inputs: ["type", "q"],
+        role: "read",
+        capabilities: [],
+      },
+    ],
+  });
+  assert.equal(fallback?.id, "quicksearch");
+  assert.deepEqual(fallback?.params, { q: "dune" });
+  assert.deepEqual(
+    defaultParamsFromFind({
+      content: [
+        {
+          type: "text",
+          text: "Pass the listed inputs by name.\n- q: required, e.g. dune\n- limit: optional, defaults to 10",
+        },
+      ],
+    }),
+    { q: "dune", limit: "10" },
+  );
+  assert.deepEqual(defaultParamsFromFind({ content: [{ text: "no inputs here" }] }), {});
+});
+
+test("a continued cursor-box chat counts as the started turn", () => {
+  const before = chatStates([
+    { chatId: "a", updatedAt: "2026-12-02T10:00:00.000Z", status: "ready" },
+  ]);
+  assert.equal(
+    startedSince([{ chatId: "a", updatedAt: "2026-12-02T10:01:00.000Z", status: "ready" }], before)
+      ?.chatId,
+    "a",
+  );
+  assert.equal(
+    startedSince([{ chatId: "b", updatedAt: "2026-12-02T10:01:00.000Z", status: "ready" }], before)
+      ?.chatId,
+    "b",
+  );
+  assert.equal(
+    startedSince([{ chatId: "a", updatedAt: "2026-12-02T10:00:00.000Z", status: "ready" }], before),
+    undefined,
+  );
+});
+
+test("the real-site visit reads page.url() synchronously and always closes its tab", () => {
+  const cell = visitCellCode("https://example.com", "site-example.png");
+  assert.match(cell, /String\(page\.url\(\) \?\? ""\)/);
+  assert.doesNotMatch(cell, /page\.url\(\)\.catch/);
+  assert.match(cell, /finally \{/);
+  assert.match(cell, /await page\.close\(\)/);
 });

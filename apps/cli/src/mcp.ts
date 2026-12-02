@@ -607,7 +607,10 @@ async function callTool(
   signal?: AbortSignal,
 ): Promise<unknown> {
   const client = await graft();
-  if (name === "graft_stop") return { stopped: await client.stop(String(args.chatId)) };
+  if (name === "graft_stop") {
+    const stop = await client.stop(String(args.chatId));
+    return { stopped: stop.stopped, wasRunning: stop.wasRunning };
+  }
   if (name === "graft_run" || name === "graft_run_status") return runTool(client, name, args, runs);
   if (["graft_send", "graft_answer", "graft_wait"].includes(name))
     return converseTool(client, name, args);

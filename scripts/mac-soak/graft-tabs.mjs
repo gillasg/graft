@@ -1,4 +1,4 @@
-import { parseTrailingJson, runGraft } from "./cli-exec.mjs";
+import { parseTrailingJson, runGraft, runGraftCell } from "./cli-exec.mjs";
 
 /** Every open tab, and how many of those are Graft's own extension pages. */
 export async function listTabCount() {
@@ -30,4 +30,34 @@ export function tabDelta(before, after) {
     addedNonUi: after.nonUi - before.nonUi,
     closedTotal: Math.max(0, before.total - after.total),
   };
+}
+
+/**
+ * Closes the non-UI tabs a phase opened after its baseline. A chat can open a tab of its own
+ * (a long task that follows a link); that tab is not the browser session's and `browser.reset()`
+ * does not own it, so the phase would otherwise leak it into end-of-soak hygiene.
+ */
+export async function closeTabsAdded(before, session) {
+  if (!before?.ok) return { closed: 0, ids: [] };
+  const after = await listTabCount();
+  if (!after.ok) return { closed: 0, ids: [] };
+  const keep = new Set(
+    before.tabs.map((tab) => tab.target?.tabId).filter((id) => Number.isSafeInteger(id)),
+  );
+  const ids = after.tabs
+    .filter((tab) => !tab.graftUi && !keep.has(tab.target?.tabId))
+    .map((tab) => tab.target?.tabId)
+    .filter((id) => Number.isSafeInteger(id));
+  if (!ids.length) return { closed: 0, ids: [] };
+  const res = await runGraftCell(
+    [
+      `const ids = ${JSON.stringify(ids)};`,
+      "for (const id of ids) {",
+      "  try { await browser.closeTab(id); } catch { /* already gone */ }",
+      "}",
+      'return "closed";',
+    ].join("\n"),
+    { session, timeoutSec: 30, timeoutMs: 35_000 },
+  );
+  return { closed: res.code === 0 ? ids.length : 0, ids };
 }

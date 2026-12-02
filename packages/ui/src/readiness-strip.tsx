@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { chromeFlagPurpose, chromeRelaunchCommand } from "@graft/protocol";
+import { chromeFlagSummary, chromeFlagsFor, chromeRelaunchCommand } from "@graft/protocol";
 
 // One quiet line under the cursor box when something needs the user: the daemon link stays
 // offline, or Chrome runs without Graft's optional flags. Nothing shows when all is ready; no tour.
@@ -17,7 +17,9 @@ export function ReadinessStrip(props: {
   offlineDelayMs?: number;
 }): ReactElement | null {
   const offline = useLateOffline(props.connected, props.offlineDelayMs ?? OFFLINE_HINT_DELAY_MS);
-  const missing = props.missingChromeFlags ?? [];
+  // A flag that means nothing on this OS is never shown: a macOS notice must not name the
+  // Windows occlusion flag, and its relaunch command must not carry it either.
+  const missing = platformMissingFlags(props.missingChromeFlags ?? [], props.platform);
   const key = missing.join(" ");
   const [dismissed, setDismissed] = useState(() => readDismissed() === key);
   if (offline)
@@ -31,15 +33,14 @@ export function ReadinessStrip(props: {
   const command = chromeRelaunchCommand(props.platform, missing);
   return (
     <div className="readiness-strip" role="note">
-      <p>
-        Optional: Chrome runs without{" "}
-        {missing.map((flag) => chromeFlagPurpose(flag).replace(/^\w+ /, "")).join(", ")}. Quit
-        Chrome and relaunch it with:
-      </p>
-      <code className="readiness-command">{command}</code>
+      <p>{flagNoticeText(missing)}</p>
+      <details className="readiness-details">
+        <summary>Show relaunch command</summary>
+        <code className="readiness-command">{command}</code>
+      </details>
       <span className="readiness-actions">
         <button type="button" onClick={() => void navigator.clipboard?.writeText(command)}>
-          Copy
+          Copy command
         </button>
         <button
           type="button"
@@ -53,6 +54,26 @@ export function ReadinessStrip(props: {
       </span>
     </div>
   );
+}
+
+/** "a", "a and b", "a, b and c": one plain-English list, never a run-on. */
+export function joinPlain(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/** The flags this OS actually has, in the order the daemon reported them. */
+export function platformMissingFlags(
+  missing: readonly string[],
+  platform: string,
+): readonly string[] {
+  const applicable = new Set(chromeFlagsFor(platform));
+  return missing.filter((flag) => applicable.has(flag));
+}
+
+/** The one-line notice: plain words, no raw CLI in the empty state. */
+export function flagNoticeText(missing: readonly string[]): string {
+  return `Optional: Chrome can also keep ${joinPlain(missing.map(chromeFlagSummary))}. Quit Chrome, then relaunch it with the command below.`;
 }
 
 function useLateOffline(connected: boolean | undefined, delay: number): boolean {

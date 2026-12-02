@@ -25,6 +25,10 @@ const SEARCH_HINTS = {
   "hn.algolia.com": "https://hn.algolia.com/api/v1/search?query=dune (read parameter: query)",
   "pokeapi.co": "https://pokeapi.co/api/v2/pokemon/ditto (no parameter needed)",
   "openlibrary.org": "https://openlibrary.org/search.json?q=dune (read parameter: q)",
+  "en.wikipedia.org":
+    "https://en.wikipedia.org/w/rest.php/v1/search/title?q=dune&limit=10 (read parameter: q)",
+  "huggingface.co":
+    "https://huggingface.co/api/quicksearch?type=model&q=dune (read parameters: type and q)",
 };
 
 /** The sites this phase proves: the primary fresh site plus an optional second real site. */
@@ -40,11 +44,15 @@ export function mappingTargets(ctx) {
 
 export function buildMappingPrompt(siteUrl, host) {
   const hint = SEARCH_HINTS[host];
-  const endpoint = hint ? ` (${hint})` : " (for example /search.json?q=dune)";
+  // A real site has its own search; never invent a toy /search.json path for it.
+  const endpoint = hint
+    ? ` (${hint})`
+    : " (use the site's own search box or a read request it already makes)";
   return [
     `Visit ${siteUrl} in Chrome and map its live read API into saved site abilities.`,
     `Trigger the site's live search or read endpoint${endpoint}, record what actually happened with site_mapper, and save at least one working read ability for ${host}.`,
-    "Verify the saved operation/ability answers with real data and summarize the operation id.",
+    "Keep the query values that endpoint actually sent as the operation's defaults, and verify the saved operation/ability answers with real data.",
+    "Summarize the operation id.",
   ].join(" ");
 }
 
@@ -114,11 +122,21 @@ export function extractRefs(findResult) {
   );
 }
 
+/** Read a param name/value pair from an operation description ("q: required, e.g. dune"). */
 export function defaultParamsFromFind(detailResult) {
   const text = detailResult?.content?.[0]?.text ?? "";
-  if (text.includes('"q"') || text.includes("q:") || text.includes("q?:")) return { q: "dune" };
-  if (text.includes('"query"') || text.includes("query:")) return { query: "dune" };
-  return {};
+  const params = {};
+  const declared =
+    /([A-Za-z_][A-Za-z0-9_.-]*)\s*(?:\([^)]*\))?\s*:[^\n;]{0,120}?(?:defaults to|e\.g\.)\s*([^\s,;)]+)/g;
+  for (const match of text.matchAll(declared)) {
+    const value = match[2].replace(/^["']|["']$/g, "");
+    if (match[1] && value) params[match[1]] = value;
+  }
+  // Only add the familiar search names when the declaration names them; never invent params.
+  if (!Object.keys(params).length) {
+    if (/\b(q|query|search|term)\b\s*[:?]/.test(text) || text.includes('"q"')) params.q = "dune";
+  }
+  return params;
 }
 
 function callPreview(result) {
@@ -316,20 +334,54 @@ async function ledgerLines() {
   return raw.split(/\r?\n/).filter((line) => line.trim().length > 0).length;
 }
 
-export function pickReadOperation(ops) {
-  const operations = Array.isArray(ops?.operations) ? ops.operations : [];
-  // Never replay a write: rung-0 proves a read costs no model turn, not that it can post.
-  const read = operations.find(
+const READ_WORDS = /(search|query|find|suggest|autocomplete|lookup|opensearch|list|browse)/i;
+const DUMP_WORDS = /(config|dump|debug|diagnostic|health|ping|meta|stats|status|report|log)/i;
+
+/** Prefer the read an agent would actually use: a search, never a config dump seen once. */
+function readOperationScore(op) {
+  const text = `${op.id} ${op.path}`;
+  let score = 0;
+  if (READ_WORDS.test(text)) score += 4;
+  if ((op.inputs ?? []).some((name) => /^(q|query|search|term|keywords?)$/i.test(name))) score += 3;
+  if (op.capabilities?.includes("search")) score += 2;
+  if (DUMP_WORDS.test(text)) score -= 4;
+  return score;
+}
+
+const SEARCH_PARAM = /^(q|query|search|term|keywords?)$/i;
+
+/** The GET reads that are safe to replay: never a write, never a form post. */
+function readCandidates(operations) {
+  return operations.filter(
     (op) =>
       op.method === "GET" &&
       !op.capabilities?.includes("irreversible") &&
       !op.capabilities?.includes("write"),
   );
-  if (!read) return undefined;
+}
+
+/** Caller inputs the map already fills, plus the familiar search word when one is declared. */
+function readParams(read) {
   const params = {};
-  if (read.inputs?.includes("q")) params.q = "dune";
-  else if (read.inputs?.includes("query")) params.query = "dune";
-  return { id: read.id, params, method: read.method };
+  for (const name of read.inputs ?? []) {
+    const value = read.defaults?.[name] ?? read.examples?.[name];
+    if (value !== undefined && value !== "") params[name] = value;
+  }
+  if (!Object.keys(params).some((name) => SEARCH_PARAM.test(name))) {
+    const search = (read.inputs ?? []).find((name) => SEARCH_PARAM.test(name));
+    if (search) params[search] = "dune";
+  }
+  return params;
+}
+
+export function pickReadOperation(ops) {
+  const operations = Array.isArray(ops?.operations) ? ops.operations : [];
+  // Never replay a write: rung-0 proves a read costs no model turn, not that it can post.
+  const read = [...readCandidates(operations)].sort(
+    (left, right) => readOperationScore(right) - readOperationScore(left),
+  )[0];
+  if (!read) return undefined;
+  return { id: read.id, params: readParams(read), method: read.method };
 }
 
 /** Rung-0: the saved site API answers with no model turn and leaves no tab behind. */

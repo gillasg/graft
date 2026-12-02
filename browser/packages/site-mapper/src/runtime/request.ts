@@ -310,6 +310,8 @@ function fallbackValue(param: Param, operation?: Operation): Resolved {
   if (param.constant !== undefined) return { value: param.constant };
   // An optional input the caller left out is sent as the site sent it.
   if (param.default !== undefined) return { value: param.default };
+  const example = readExampleValue(param, operation);
+  if (example !== undefined) return { value: example };
   const first = firstPage(param, operation);
   if (first) return first;
   // A page number is semantic, not recorded: the first page is safe.
@@ -318,6 +320,22 @@ function fallbackValue(param: Param, operation?: Operation): Resolved {
   // No recorded values: a missing required parameter must be supplied by the caller.
   return { missing: Boolean(param.required) };
 }
+
+/**
+ * A read learned before defaults were kept still has the captured example. Replay it when the
+ * caller passes nothing, so a required search word does not make every read fail; never a
+ * secret-shaped value, never for a write, and never a recorded page or cursor.
+ */
+function readExampleValue(param: Param, operation?: Operation): string | undefined {
+  if (operation?.role !== "read" || param.in !== "query" || !param.examples?.length)
+    return undefined;
+  if (SEMANTIC_PAGING_PARAM.test(param.name)) return undefined;
+  const example = String(param.examples[0]);
+  return isSealedValue(example) ? undefined : example;
+}
+
+const SEMANTIC_PAGING_PARAM =
+  /^(page|page_?num(ber)?|offset|skip|cursor|after|before|start|start_?index|first|last)$/i;
 
 /**
  * A header is never the caller's to supply: the recorded value is replayed, and the page or

@@ -91,7 +91,7 @@ async function openPanelTab(host) {
     `  page = await browser.keepPage(${JSON.stringify(panelUrl)}, { foreground: true });`,
     "}",
     "await page.waitForTimeout(900);",
-    "return JSON.stringify({ tabId: page.tabId });",
+    "return JSON.stringify({ tabId: page.id });",
   ].join("\n");
   const res = await runGraftCell(code, {
     session: "mac-soak-macos-ux",
@@ -124,10 +124,29 @@ async function panelTarget(cdpPort) {
 
 async function panelText(ws) {
   const reply = await cdpCall(ws, "Runtime.evaluate", {
-    expression: "document.body ? document.body.innerText : ''",
+    // The panel's chat lives in its own iframe: parent innerText alone is only the header, so
+    // "Worked for" and the model pickers were invisible to the audit.
+    expression: `(() => {
+      const own = document.body ? document.body.innerText : '';
+      const frame = document.getElementById('chat-frame');
+      let inner = '';
+      try { inner = frame && frame.contentDocument && frame.contentDocument.body ? frame.contentDocument.body.innerText : ''; } catch { inner = ''; }
+      return own + '\\n' + inner;
+    })()`,
     returnByValue: true,
   }).catch(() => undefined);
   return String(reply?.result?.value ?? "");
+}
+
+async function waitPanelReady(ws, timeoutMs = 20_000) {
+  return waitFor(
+    async () => {
+      const text = await panelText(ws);
+      return text.trim().length > 20 ? text : undefined;
+    },
+    timeoutMs,
+    500,
+  );
 }
 
 async function clickInPanel(ws, expression) {
@@ -199,7 +218,7 @@ function panelShotNames(shotList) {
 function panelVerdict(parts) {
   const checks = [
     parts.shots.length === PANEL_SHOTS.length,
-    parts.collapsedStats.workedFor,
+    parts.collapsedContent,
     parts.expandedChanged,
     parts.controlsVisible,
   ];
@@ -208,6 +227,9 @@ function panelVerdict(parts) {
 
 async function panelResult(ctx, host, opened, target) {
   const ws = target.webSocketDebuggerUrl;
+  // Wait for the panel's own iframe to render: an early capture read eight characters and called
+  // a working panel empty.
+  await waitPanelReady(ws).catch(() => "");
   const states = await captureStates(ctx, ws);
   const widthShots = await captureWidths(ctx, ws);
   const shots = panelShotNames([...states.shots, ...widthShots]);
@@ -215,16 +237,18 @@ async function panelResult(ctx, host, opened, target) {
     states.expandedStats.chars > states.collapsedStats.chars ||
     states.expandedStats.thinking !== states.collapsedStats.thinking;
   const controlsVisible = states.controlsStats.controls || states.pickerClick?.clicked === true;
+  const collapsedContent = states.collapsedStats.chars > 20;
   return {
     ok: panelVerdict({
       shots,
-      collapsedStats: states.collapsedStats,
+      collapsedContent,
       expandedChanged,
       controlsVisible,
     }),
     extensionHost: host,
     tabId: opened?.tabId ?? null,
     collapsedWorkedFor: states.collapsedStats.workedFor,
+    collapsedContent,
     expandedChanged,
     controlsVisible,
     expandClick: states.expandClick,

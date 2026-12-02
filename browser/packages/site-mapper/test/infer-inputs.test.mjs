@@ -127,3 +127,49 @@ test("auth provenance tags become scheme sources; no value is stored", async () 
   const csrf = model.security.find((s) => s.type === "csrf");
   assert.deepEqual(csrf.source, { kind: "meta", name: "csrf" });
 });
+
+test("one captured read sample keeps its required query values for rung-0 replay", async () => {
+  const single = exchange(
+    `${O}/w/api.php?action=cirrus-config-dump&format=json&formatversion=2&prop=usertesting`,
+    { json: { CirrusSearchActiveUserTest: "" } },
+  );
+  const { model } = await buildSiteModel([single], { site: "wiki.example" });
+  const config = op(model, "/w/api.php");
+  const params = Object.fromEntries(config.params.map((p) => [p.name, p]));
+  assert.equal(params.format.constant, "json");
+  assert.equal(params.formatversion.constant, "2");
+  assert.equal(params.prop.default, "usertesting");
+  assert.equal(params.prop.required, false);
+  const { request } = buildRequest(config, {});
+  const url = new URL(request.url);
+  assert.equal(url.searchParams.get("prop"), "usertesting");
+  assert.equal(url.searchParams.get("format"), "json");
+  assert.equal(
+    buildRequest(config, { prop: "usertestingonly" }).request.url.includes("prop=usertestingonly"),
+    true,
+  );
+});
+
+test("a read's varying search word is replayable, a write keeps its required input", async () => {
+  const reads = ["dune", "apollo"].map((q) =>
+    exchange(`${O}/w/rest.php/v1/search/title?q=${q}&limit=10`, {
+      json: { pages: [{ title: q }] },
+    }),
+  );
+  const { model } = await buildSiteModel(reads, { site: "wiki.example" });
+  const search = op(model, "/w/rest.php/v1/search/title");
+  const q = search.params.find((p) => p.name === "q");
+  assert.equal(q.required, false);
+  assert.equal(q.default, "dune");
+  assert.equal(new URL(buildRequest(search, {}).request.url).searchParams.get("q"), "dune");
+  assert.equal(
+    new URL(buildRequest(search, { q: "mars" }).request.url).searchParams.get("q"),
+    "mars",
+  );
+
+  const write = exchange(`${O}/api/delete?item=7`, { method: "POST", json: { ok: true } });
+  const written = (await buildSiteModel([write], { site: "wiki.example" })).model;
+  const remove = written.operations[0];
+  assert.equal(remove.role, "action");
+  assert.equal(remove.params.find((p) => p.name === "item")?.default, undefined);
+});
