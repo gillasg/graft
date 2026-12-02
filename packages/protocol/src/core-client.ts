@@ -16,6 +16,8 @@ export const CoreHelloSchema = z
     clientId: z.string().uuid(),
     surface: z.enum(["orb", "desktop", "development", "cli"]),
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    /** The caller's own process id, so its work stops even if the socket lingers after a crash. */
+    clientPid: z.number().int().positive().optional(),
   })
   .strict();
 export const CoreAttentionRequestSchema = z.discriminatedUnion("kind", [

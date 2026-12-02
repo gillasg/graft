@@ -113,7 +113,9 @@ export class BridgeClient {
     const socket = new WebSocket(`ws://127.0.0.1:${state.port}/client`);
     await new Promise<void>((resolve, reject) => {
       socket.once("error", reject);
-      socket.once("open", () => socket.send(JSON.stringify({ kind: "hello", token: state.token })));
+      socket.once("open", () =>
+        socket.send(JSON.stringify({ kind: "hello", token: state.token, clientPid: process.pid })),
+      );
       socket.once("message", () => resolve());
     });
     return new BridgeClient(socket);

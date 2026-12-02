@@ -88,6 +88,49 @@ test(
         );
       });
 
+      await t.test(
+        "redirect chains, cancelled requests and cross-origin frames are captured",
+        async () => {
+          const out = await repl(
+            `page = await browser.openTab(${JSON.stringify(base + "redirect")});
+          var hops = (await page.network.list({match: '/redirect'})).map((r) => ({url: r.url, status: r.status}));
+          var aborted = await browser.openTab(${JSON.stringify(base + "abort")}, {newTab: true});
+          await new Promise((done) => setTimeout(done, 1200));
+          var abortRows = await aborted.network.list({match: '/api/abort'});
+          var detail = abortRows[0] ? await aborted.network.get(abortRows[0].id) : null;
+          var framed = await browser.openTab(${JSON.stringify(base + "frame-host")}, {newTab: true});
+          await new Promise((done) => setTimeout(done, 1000));
+          var rows = await framed.network.list({match: '/api/frame-child', frames: 'all'});
+          var child = rows[0] ? await framed.network.get(rows[0].id) : null;
+          console.log('RESULT ' + JSON.stringify({hops, aborted: detail && {done: detail.done, aborted: detail.aborted === true, failed: detail.failed || null}, child: child && {url: child.url, frameUrl: child.frameUrl, frameId: child.frameId, status: child.status}}));`,
+          );
+          const caught = json(out);
+          assert.ok(
+            caught.hops.some((hop) => /\/redirect$/.test(hop.url) && hop.status === 302),
+            out,
+          );
+          assert.ok(
+            caught.hops.some((hop) => /\/redirect-two$/.test(hop.url) && hop.status === 302),
+            out,
+          );
+          assert.equal(
+            caught.aborted.done,
+            true,
+            "a cancelled request is finished, not left pending",
+          );
+          assert.equal(caught.aborted.aborted, true, "a cancelled request is aborted, not failed");
+          assert.equal(caught.aborted.failed, null, out);
+          assert.match(String(caught.child.url), /localhost:\d+\/api\/frame-child/, out);
+          assert.equal(caught.child.status, 200, out);
+          assert.ok(
+            caught.child.frameUrl || caught.child.frameId,
+            "the iframe's call is attributed to a frame, not the top page",
+          );
+          if (caught.child.frameUrl)
+            assert.match(String(caught.child.frameUrl), /localhost:\d+\/framed/, out);
+        },
+      );
+
       await t.test("an empty list says why instead of returning a bare []", async () => {
         const out = await repl(
           `var other = await browser.openTab(${JSON.stringify(base + "plain")}, {newTab: true});

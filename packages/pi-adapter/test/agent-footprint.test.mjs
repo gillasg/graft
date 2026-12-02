@@ -11,8 +11,13 @@ const KB = 1024;
 const MACHINE = ["bash", "read", "write", "edit"];
 const CORE = [...MACHINE, "browser_code", "browser_context", "tool_search", "ask_user"];
 const CEILING = { core: 10 * KB, systemPrompt: 19.5 * KB, tools: 33.5 * KB, total: 52.5 * KB };
-const bytes = (value) =>
-  Buffer.byteLength(typeof value === "string" ? value : JSON.stringify(value));
+// The checkout's own path is in the text (the install and docs locations), so measuring it as-is
+// makes the ceiling depend on where the repo sits. Measure the content instead of the location.
+const ROOT = process.cwd();
+const bytes = (value) => {
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  return Buffer.byteLength(text.split(ROOT).join("<graft>"));
+};
 
 test("the always-on footprint stays under its ceilings", { timeout: 120_000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "graft-footprint-"));
