@@ -10,6 +10,7 @@ import {
   errorNextCall,
   leadingCode,
   nameModelCodeError,
+  plainEnglishOf,
 } from "@browserkit/protocol";
 import { realmRuntimeSource } from "./code-realm-source.js";
 import { clearRealmTimers, createRealmContext, type RealmTimers } from "./code-realm-globals.js";
@@ -353,6 +354,14 @@ function withHint(
   if (repair) hint = ABILITY_REPAIR_HINT;
   else hint ||= message.includes("\nHint: ") ? "" : errorHint(leadingCode(message) ?? "");
   const next = /\nNext: /.test(message) ? "" : repair || errorNextCall(leadingCode(message) ?? "");
-  const lines = [message, ...(hint ? [`Hint: ${hint}`] : []), ...(next ? [`Next: ${next}`] : [])];
+  const plain = message.includes("\nPlain: ")
+    ? ""
+    : plainEnglishOf(leadingCode(message) ?? code, raw);
+  const lines = [
+    message,
+    ...(hint ? [`Hint: ${hint}`] : []),
+    ...(plain ? [`Plain: ${plain}`] : []),
+    ...(next ? [`Next: ${next}`] : []),
+  ];
   return lines.join("\n");
 }

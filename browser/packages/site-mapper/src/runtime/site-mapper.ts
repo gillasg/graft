@@ -36,6 +36,12 @@ import { applyPaceNotes, exportPaced, takePace } from "../pace.js";
 import { readSiteFacts } from "../site-notes.js";
 import { isRung0Paused } from "../circuit-breaker.js";
 import { type BudgetKind, humanBudget } from "../human-budget.js";
+import {
+  applyRestrictionOverrides,
+  applySavedRestrictionOverrides,
+  type RestrictionOverrides,
+} from "../restrictions.js";
+import { noteVisiblePageWrite } from "../visible-write.js";
 export {
   BadRequest,
   Challenged,
@@ -70,6 +76,8 @@ export interface SiteMapperOptions {
   actions?: Record<string, SiteAction>;
   /** The signed-in account, for the per-(site, account) breaker and budget. Default "default". */
   account?: string;
+  /** A one-call override the user asked for: unpause, volume cap, pace, 429 slowdown. */
+  restrictions?: RestrictionOverrides;
 }
 
 const SESSION_FRESH_MS = 12 * 3600_000;
@@ -129,6 +137,7 @@ export class SiteClient {
       direct: this.direct,
       pageHeaders: Boolean(request.pageHeaders?.length),
       paused: isRung0Paused(this.site, this.options.account),
+      site: this.site,
       needsBrowser: () => this.needsBrowser(operation),
       preferred: () => this.preferredTransport(operation.id),
     });
@@ -468,6 +477,7 @@ export class SiteClient {
     const operation = this.operation(id);
     if (operation.role === "auth") throw new WriteThroughApi(id);
     await takePace(this.site);
+    noteVisiblePageWrite(this.site, operation);
     const response = await this.exchange(operation, params, 0, false);
     paceOnChallenge(this.site, response, this.options.account);
     return response;
@@ -728,11 +738,18 @@ type Outcome = {
   authRetried: boolean;
 };
 
+/** Applies saved overrides, then any one-call override the user asked for. */
+async function applyOptionsRestrictions(site: string, options: SiteMapperOptions): Promise<void> {
+  await applySavedRestrictionOverrides(site, options.account).catch(() => undefined);
+  if (options.restrictions) applyRestrictionOverrides(site, options.restrictions, options.account);
+}
+
 /** Opens a mapped site from the registry (or a given model) as a callable API. */
 export async function siteMapper(
   site: string,
   options: SiteMapperOptions = {},
 ): Promise<SiteMapper> {
+  await applyOptionsRestrictions(site, options);
   const model = options.model ?? (await loadCurrentModel(site));
   if (!model)
     throw new Error(

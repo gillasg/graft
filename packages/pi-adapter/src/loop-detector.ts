@@ -39,9 +39,13 @@ export function noteLoop(state: LoopState, call: LoopNote): { steer?: string; st
     .join("\n");
   if (!state.steered) {
     state.steered = true;
-    return { steer: `The last three calls repeated:\n${shown}` };
+    return {
+      steer: `The last three calls repeated:\n${shown}\nPlain: I'm repeating the same call without progress. Tell the user what is stuck and change approach.`,
+    };
   }
-  return { stop: `Stopped: the same call repeated after a steer.\n${shown}` };
+  return {
+    stop: `Stopped: the same call repeated after a steer.\n${shown}\nPlain: I stopped instead of looping forever; the same call kept repeating without progress. Tell the user in plain words what is stuck and ask what to change.`,
+  };
 }
 
 function repeating(recent: LoopCall[], key: string): boolean {

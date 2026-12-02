@@ -47,7 +47,7 @@ export class Challenged extends HttpError {
     const named = `SITE_BLOCKED: A ${wall.vendor} bot wall answered ${operationId} (${wall.evidence})`;
     this.message = wall.repeat
       ? `${named}. A check already cleared in this tab; fresh browser needed.`
-      : `${named}. There is nothing to repair: open the site in a tab, clear the check like a person would, then call again. Re-recording only teaches the wall.`;
+      : `${named}. There is nothing to repair: open the site in a tab, clear the check like a person would, then call again. Re-recording only teaches the wall. Tell the user in plain words that the site wants a human check, and wait for them to clear it.`;
   }
 }
 

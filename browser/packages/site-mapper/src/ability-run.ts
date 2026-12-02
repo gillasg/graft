@@ -39,6 +39,7 @@ import type {
   AbilityVia,
   AbilityWay,
 } from "./abilities.js";
+import { noteVisibleAbilityWrite } from "./visible-write.js";
 import { RecipeError } from "./runtime/recipe.js";
 
 export type RunRecorder = (ok: boolean, notes: WayNote[], differ?: DifferResult) => Promise<void>;
@@ -533,6 +534,7 @@ async function attemptWrite(
   // when their commit step runs, so a miss before that step can still try another way.
   const progress = { reachedCommit: way.kind === "page" };
   const started = Date.now();
+  if (way.kind !== "api") noteVisibleAbilityWrite(ability.site, ability.name);
   try {
     const result = await attemptWay(ability, way, inputs, host, progress);
     notes.push({ way, ok: true, ms: Date.now() - started });

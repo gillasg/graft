@@ -199,6 +199,28 @@ export function errorHint(code: string): string {
 }
 
 /**
+ * The same failure in one plain sentence, written for the person the agent is helping: no codes,
+ * no internal names. Used by the guarded stops the user cannot remove (a bot check, a blocked or
+ * private address, a time or step cap) and by every #1/#2/#3 restriction notice.
+ */
+export function plainEnglishOf(code: string, detail = ""): string {
+  if (code === "BOT_WALL")
+    return "The site wants a human check (a CAPTCHA or bot wall). Nothing is broken: please finish the check in Chrome and I can continue.";
+  if (code === "SITE_BLOCKED") {
+    if (/PRIVATE_NETWORK|private(-| )network|local network/i.test(detail))
+      return "That address is on a private or local network, so I must not call it from a public page. Nothing was sent.";
+    if (/bot wall|captcha|challenge|cloudflare|datadome|perimeterx|akamai/i.test(detail))
+      return "The site wants a human check (a CAPTCHA or bot wall). Nothing is broken: please finish the check in Chrome and I can continue.";
+    return "This site is off limits for the agent (the user blocked it, or it is a private address), so I stopped instead of trying another way around it.";
+  }
+  if (code === "TIMEOUT")
+    return "I stopped because a step hit its time limit or a per-run cap, not because the site failed. I can carry on from here in a fresh step.";
+  if (code === "RATE_LIMITED")
+    return "The site asked me to slow down, so I paused instead of sending more requests. I can retry after a short wait.";
+  return "";
+}
+
+/**
  * The call a failure runs with no context, for the codes where one exists. Context (the name that
  * missed, the candidates) is applied by errorNextCall. A code with no safe call is absent.
  */
@@ -265,10 +287,12 @@ export function describeError(code: string, detail = "", ctx?: ErrorContext): st
       ? `no learned API yet. Fastest learn: ${learn} (search, product, price, link; one site). Until then, read the page.`
       : protectedPageHint(code, detail) || networkHint(code, detail) || errorHint(code);
   const next = repair || learn || protectedPageNext(code, detail) || errorNextCall(code, ctx);
+  const plain = plainEnglishOf(code, detail);
   return [
     head,
     ...formatCandidateLines(ctx?.candidates),
     ...(hint ? [`Hint: ${hint}`] : []),
+    ...(plain ? [`Plain: ${plain}`] : []),
     ...(next ? [`Next: ${next}`] : []),
   ].join("\n");
 }

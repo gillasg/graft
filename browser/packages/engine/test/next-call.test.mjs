@@ -12,6 +12,7 @@ import {
   errorNextCall,
   isReadNext,
   leadingCode,
+  plainEnglishOf,
 } from "@browserkit/protocol";
 
 // A refusal or a no-op should name one safe call the agent can paste, so it does not repeat the
@@ -185,7 +186,13 @@ test("a described failure carries its hint and its next call", () => {
       errorHint("TARGET_NOT_FOUND") +
       "\nNext: await bu.state()",
   );
-  assert.equal(describeError("SITE_BLOCKED"), "SITE_BLOCKED\nHint: " + errorHint("SITE_BLOCKED"));
+  assert.equal(
+    describeError("SITE_BLOCKED"),
+    "SITE_BLOCKED\nHint: " +
+      errorHint("SITE_BLOCKED") +
+      "\nPlain: " +
+      plainEnglishOf("SITE_BLOCKED"),
+  );
   assert.equal(
     describeError("TARGET_LOST"),
     "TARGET_LOST\nHint: " + errorHint("TARGET_LOST") + "\nNext: await bu.state()",

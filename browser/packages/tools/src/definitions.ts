@@ -28,7 +28,12 @@ import {
   siteName,
   SITE_TOOL_ACTIONS,
   watch,
+  applyRestrictionOverrides,
+  parseRestrictionOverrides,
+  appendRestrictionNotices,
+  withRestrictionNotices,
 } from "@browserkit/site-mapper";
+import { siteRestrictionParameters } from "./restriction-parameters.js";
 
 // The crawl and site_mapper tools as data. Every host (browserkit's bridge/MCP/CLI and Graft)
 // builds its own exposure from this file: same actions, same parameters, same handlers. A host
@@ -325,6 +330,10 @@ export type SiteMapperToolInput = {
   url?: string;
   folder?: string;
   repair?: boolean;
+  /** restrictions: lift the API pause, volume cap, pace or 429 slowdown; also a per-call override. */
+  restrictions?: Record<string, unknown>;
+  /** restrictions: apply only for this run instead of saving beside the site (default saves). */
+  persist?: boolean;
   actions?: boolean;
   site?: string;
   sites?: string[];
@@ -382,6 +391,7 @@ const siteMapperParameters: JsonObjectSchema = {
       description: "For export: the folder to write into.",
     },
     repair: { type: "boolean", description: "For heal: re-record failing operations." },
+    ...siteRestrictionParameters,
     actions: { type: "boolean", description: "For explore: also map actions in dry run." },
     site: {
       type: "string",
@@ -461,13 +471,16 @@ const siteMapperParameters: JsonObjectSchema = {
 export const siteMapperTool: AgentToolDefinition<SiteMapperToolInput> = {
   name: "site_mapper",
   description:
-    "Work a site: call what is mapped, learn what is not. `[api]` lines on the first turn are mapped reads: call, with site, operation and params. `[saved]` lines are saved abilities: ability, with site, name and params — call cannot run an ability. When one covers the request and its inputs are given, make that call now; sites and operations are for when nothing on the turn fits. build makes one tested ability for a task (goal) by doing it once in a background tab, a write learned in dry run; ability lists or runs one; watch returns only what is new; channel listens on a live feed. docs, heal, coverage, edit, name, describe, signing, session, export, explore, import and code map, read and keep the rest. Calls use the user's logins.",
+    "Work a site: call what is mapped, learn what is not. `[api]` lines on the first turn are mapped reads: call, with site, operation and params. `[saved]` lines are saved abilities: ability, with site, name and params — call cannot run an ability. When one covers the request and its inputs are given, make that call now; sites and operations are for when nothing on the turn fits. build makes one tested ability for a task (goal) by doing it once in a background tab, a write learned in dry run; ability lists or runs one; watch returns only what is new; channel listens on a live feed. docs, heal, coverage, edit, name, describe, signing, session, export, explore, import and code map, read and keep the rest. restrictions lifts pauses, caps and slowdowns in plain English. Calls use the user's logins.",
   actions: [
     { name: "sites", params: [] },
     { name: "code", params: ["url", "grep", "maxFiles", "maxBytes"] },
     { name: "operations", params: ["site"] },
-    { name: "call", params: ["site", "operation", "params", "transport"] },
-    { name: "watch", params: ["site", "operation", "params", "transport", "key"] },
+    { name: "call", params: ["site", "operation", "params", "transport", "restrictions"] },
+    {
+      name: "watch",
+      params: ["site", "operation", "params", "transport", "key", "restrictions"],
+    },
     { name: "learn", params: ["site", "files"] },
     { name: "import", params: ["site", "files"] },
     { name: "explore", params: ["site", "sites", "goal", "actions"] },
@@ -475,7 +488,18 @@ export const siteMapperTool: AgentToolDefinition<SiteMapperToolInput> = {
     { name: "docs", params: ["site"] },
     {
       name: "ability",
-      params: ["site", "name", "params", "inputs", "via", "key", "limit", "cursor", "test"],
+      params: [
+        "site",
+        "name",
+        "params",
+        "inputs",
+        "via",
+        "key",
+        "limit",
+        "cursor",
+        "test",
+        "restrictions",
+      ],
     },
     { name: "channel", params: ["site", "name", "params"] },
     { name: "session", params: ["site"] },
@@ -486,9 +510,21 @@ export const siteMapperTool: AgentToolDefinition<SiteMapperToolInput> = {
     { name: "name", params: ["site"] },
     { name: "describe", params: ["site", "flow", "url", "change"] },
     { name: "signing", params: ["site", "operation", "name"] },
+    {
+      name: "restrictions",
+      params: ["site", "restrictions", "persist"],
+    },
   ],
   parameters: siteMapperParameters,
-  run: (input, context) => withNamedErrors(() => runSiteMapper(input, context)),
+  run: (input, context) =>
+    withNamedErrors(async () => {
+      const site = input.site ? siteName(input.site) : undefined;
+      try {
+        return withRestrictionNotices(site, await runSiteMapper(input, context));
+      } catch (error) {
+        throw appendRestrictionNotices(site, error);
+      }
+    }),
 };
 
 async function runSiteMapper(
@@ -499,6 +535,8 @@ async function runSiteMapper(
   // Every action that reaches a site checks it against the user's blocked sites first.
   for (const named of [input.site, input.url, ...(input.sites ?? [])])
     await assertSiteAllowed(named);
+  const requested = parseRestrictionOverrides(input.restrictions);
+  if (requested && input.site) applyRestrictionOverrides(siteName(input.site), requested);
   if (input.action === "code") {
     if (!input.url?.trim() && !input.site?.trim())
       throw new Error("INVALID_INPUT: code needs url or site: the page whose code to read");
