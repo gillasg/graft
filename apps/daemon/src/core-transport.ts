@@ -165,7 +165,7 @@ function routeAuthenticated(
     () => handleSettings(socket, candidate, browser),
     () => handleCoreFilm(socket, candidate, () => browser.executorSockets()),
     () => handleCoreLive(socket, candidate),
-    () => handleBrowserRun(socket, candidate, browser, directory),
+    () => handleBrowserRun(socket, candidate, browser, directory, service),
     () => handleCdpRequest(socket, candidate, browser, directory),
     () => handleModelComplete(socket, candidate, service),
     () => handleBlockedSites(socket, candidate, browser),

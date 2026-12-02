@@ -106,6 +106,33 @@ test("a draft is kept per tab when the box is toggled shut", () => {
   assert.notEqual(rules.draftKey(1), rules.draftKey(2));
 });
 
+test("a draft survives the composer remounting behind another face of the box", async () => {
+  const page = await read("../src/orb/orb-page.ts");
+  // The composer unmounts for the working bar, a hand-off and the transcript; a remount reads
+  // model.draft, so every keystroke must reach it as well as the tab's stored draft.
+  assert.match(
+    page,
+    /draft: \(text\) => \{\n\s*model\.draft = text;\n\s*saveDraft\(tabId, text\);/,
+  );
+  const view = await read("../src/orb/orb-view.tsx");
+  assert.match(view, /defaultValue=\{model\.draft \?\? ""\}/);
+});
+
+test("a hand-off shows whether the page's card or the box itself asks", async () => {
+  const watch = await load("../src/orb/orb-handoff-watch.ts");
+  assert.equal(watch.handoffShowing({ boxHandoff: true, askOnPage: false }), true);
+  assert.equal(watch.handoffShowing({ boxHandoff: false, askOnPage: true }), true);
+  assert.equal(watch.handoffShowing({ boxHandoff: false, askOnPage: false }), false);
+  // The overlay marks both cases on its host, and the CSS still hides the frame only for the
+  // page's own card (data-handoff), never for the box's own ask.
+  const overlay = await read("../src/orb/orb-overlay.ts");
+  assert.match(overlay, /toggleAttribute\(\s*"data-ask"/);
+  assert.match(overlay, /toggleAttribute\("data-handoff", aside\)/);
+  const style = await read("../src/orb/orb-overlay-style.ts");
+  assert.match(style, /:host\(\[data-handoff\]\) iframe/);
+  assert.doesNotMatch(style, /:host\(\[data-ask\]\)/);
+});
+
 test("the Reply field is held only while a message is handed over", () => {
   assert.ok(rules.SEND_HOLD_MS > 0 && rules.SEND_HOLD_MS <= 30_000);
 });

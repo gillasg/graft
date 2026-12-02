@@ -18,3 +18,16 @@ export function tabLeak(before, after) {
     leakedTabs: Math.max(0, after.nonUi - before.nonUi),
   };
 }
+
+/** One phase's own tab change, so a leak names the phase that made it instead of only the total. */
+export function tabDelta(before, after) {
+  if (!before || !after) return null;
+  return {
+    beforeTotal: before.total,
+    beforeNonUi: before.nonUi,
+    afterTotal: after.total,
+    afterNonUi: after.nonUi,
+    addedNonUi: after.nonUi - before.nonUi,
+    closedTotal: Math.max(0, before.total - after.total),
+  };
+}

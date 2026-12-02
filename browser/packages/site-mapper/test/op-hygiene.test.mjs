@@ -1,11 +1,44 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isAccountOperation, offeredOperations, withoutHandles } from "../dist/op-hygiene.js";
+import {
+  isAccountOperation,
+  isTelemetryOperation,
+  offeredOperations,
+  withoutHandles,
+} from "../dist/op-hygiene.js";
 import { operationEffect } from "../dist/effect.js";
 import { operationName } from "../dist/infer/operations.js";
 import { isTelemetry } from "../dist/filter.js";
 
 const op = (id, path, role = "read", method = "GET") => ({ id, path, role, method });
+
+test("telemetry endpoints already captured are not offered as callable operations", () => {
+  const sentry = {
+    id: "create82Envelope",
+    method: "POST",
+    path: "/api/82/envelope/",
+    role: "action",
+    params: [
+      { name: "sentry_version", in: "body" },
+      { name: "sentry_key", in: "body" },
+      { name: "sentry_client", in: "body" },
+    ],
+  };
+  assert.equal(isTelemetryOperation(sentry), true);
+  // A path that only carries an SDK's envelope is enough, even without its params.
+  assert.equal(isTelemetryOperation({ id: "postEnvelope", path: "/api/9/envelope/" }), true);
+  assert.equal(isTelemetryOperation({ id: "getRum", path: "/rum" }), true);
+  const offered = offeredOperations([
+    sentry,
+    { id: "getPartialsHomeGenreJson", method: "GET", path: "/partials/HomeGenre.json" },
+  ]);
+  assert.deepEqual(
+    offered.map((item) => item.id),
+    ["getPartialsHomeGenreJson"],
+  );
+  // A real envelope-shaped write with no SDK evidence stays: a mail app's own envelopes.
+  assert.equal(isTelemetryOperation({ id: "createEnvelope", path: "/api/envelopes" }), false);
+});
 
 test("token plumbing and account changes are not offered as reads", () => {
   assert.equal(isAccountOperation(op("realtimeToken", "/api/v1/realtime/token", "auth")), true);

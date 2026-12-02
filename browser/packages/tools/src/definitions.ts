@@ -68,6 +68,8 @@ export interface AgentToolContext {
   workspace?: string;
   /** find, explore, edit, name and describe need a model; the host supplies its own. */
   model?: () => Promise<unknown>;
+  /** The caller gave up (a chat Stop or its time budget): long work must stop and clean up. */
+  signal?: AbortSignal;
 }
 
 export interface AgentToolDefinition<Input extends Record<string, unknown>> {
@@ -513,6 +515,7 @@ async function runSiteMapper(
       ...(input.kind ? { kind: input.kind } : {}),
       ...(input.name ? { name: input.name } : {}),
       ...(input.params ? { example: input.params } : {}),
+      ...(context.signal ? { signal: context.signal } : {}),
       ...(context.model ? { model: (await context.model()) as never } : {}),
     });
   }

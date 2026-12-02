@@ -3,6 +3,7 @@ import { readOverrides, siteHome, siteName, writeOverrides } from "./registry.js
 import type { Bridge } from "./runtime/bridge.js";
 import type { Overrides, SiteModel } from "./types.js";
 import { loadFlows, rebuild, saveRecording } from "./workflow.js";
+import { withDeadline } from "./deadline.js";
 
 // The optional model-powered features: describe a flow in plain English and an agent performs it
 // in the browser while it is recorded; edit an API in plain English; better operation names.
@@ -87,6 +88,8 @@ export interface FlowOptions {
   ads?: boolean;
   /** Requests that would change something are blocked and only recorded (see RecordOptions). */
   dryRun?: boolean;
+  /** The caller gave up (chat stopped, chat budget spent) or the build ran out of time. */
+  signal?: AbortSignal;
 }
 
 const FLOW_TOOLS = [
@@ -129,18 +132,29 @@ class FlowAgent {
   }
 }
 
+/** Why a flow stopped early, in words a caller can show. */
+export function stoppedWhy(signal: AbortSignal): string {
+  const reason = signal.reason;
+  const text = reason instanceof Error ? reason.message : typeof reason === "string" ? reason : "";
+  return text ? `Stopped: ${text}` : "Stopped before it finished.";
+}
+
 async function drive(
   model: ModelLike,
   agent: FlowAgent,
   messages: Message[],
   maxSteps: number,
+  signal?: AbortSignal,
 ): Promise<void> {
   for (let turn = 0; turn < maxSteps && !agent.summary; turn++) {
+    // The chat that asked for this flow may already be gone: stop before another model call.
+    if (signal?.aborted) throw new Error(stoppedWhy(signal));
     const reply = await model.complete({
       systemPrompt: BROWSER_PROMPT,
       messages,
       tools: FLOW_TOOLS,
     });
+    if (signal?.aborted) throw new Error(stoppedWhy(signal));
     messages.push(reply as Message);
     const calls = reply.content.filter((part): part is ToolCall => part.type === "toolCall");
     if (!calls.length) {
@@ -159,6 +173,7 @@ export async function performFlow(
 ): Promise<FlowResult> {
   const name = siteName(site);
   const model = requireModel(options.model);
+  const signal = options.signal;
   const session = await startFlow(name, options);
   const agent = new FlowAgent(session, options.onStep);
   const messages: Message[] = [
@@ -170,13 +185,22 @@ export async function performFlow(
   ];
   let failure: unknown;
   try {
-    await drive(model, agent, messages, options.maxSteps ?? 30);
+    await drive(model, agent, messages, options.maxSteps ?? 30, signal);
   } catch (error) {
     failure = error;
   }
   const tabs = await session.tabIds();
-  const recording = await stopFlow(session, tabs);
+  // A stop must close the recording's own tab even when its cell or the browser hangs: the daemon's
+  // end-of-run tab cleanup is the backstop, never the only one.
+  const recording = await withDeadline(stopFlow(session, tabs), STOP_DEADLINE_MS, undefined).catch(
+    (error: unknown) => {
+      throw withTabs(error, tabs, true);
+    },
+  );
   if (failure) throw withTabs(failure, tabs);
+  if (!recording)
+    throw withTabs(new Error("Stopped: the recording tab did not close in time."), tabs);
+  if (signal?.aborted) throw withTabs(new Error(stoppedWhy(signal)), tabs);
   const flowPath = await saveRecording(name, recording, { description, steps: agent.steps });
   return {
     summary: agent.summary || "Stopped after the step limit.",
@@ -196,6 +220,9 @@ function startFlow(name: string, options: FlowOptions): Promise<RecordingSession
     ...(options.dryRun ? { dryRun: true } : {}),
   });
 }
+
+/** How long a stopped flow waits for its recording tab to close before it gives up on it. */
+const STOP_DEADLINE_MS = 15_000;
 
 async function stopFlow(
   session: RecordingSession,

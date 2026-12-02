@@ -2,33 +2,29 @@
 // tester is independent of the product it audits and every Retina PNG is inspected by a vision
 // model. OpenCode Go credits pay for this; Graft's Gemini spend stays metered on its own.
 
-import { REAL_SITES } from "./real-sites.mjs";
-
 export const QA_RESULT_MARKER = "QA_RESULT_JSON:";
 
 const GROUND_RULES = `Ground rules, all mandatory:
-- You are auditing a live install. The \`graft\` CLI is on PATH, the daemon is running, and the same Chrome profile holds the extension. \`graft --help\` lists every command; run it before guessing a flag.
-- Never sign up, sign in, pay, post, book, message anyone, or change an account. Never print a secret, token, cookie or password. Never read or write files outside the artifacts directory and the OS temp directory.
-- Only open tabs you need. Close every tab you open, delete every automation, boost and MCP token you create, and finish with no leftover tabs or bookmarks.
-- Do not touch GitHub, do not run \`gh\`, do not start tunnels (no bore, tmate, ngrok, sshd) and do not use background jobs or sleeps to wait.
-- Every finding needs evidence: the exact command or browser cell you ran and a one-line quote of its result. A finding without evidence is invalid.
-- If a step is impossible on this machine (for example a screen-capture device is missing), say so plainly under that check instead of marking it passed.`;
+- You are auditing a live install. The \`graft\` CLI is on PATH, the daemon is running, and the same Chrome profile holds the extension. \`graft --help\` lists every command; run it once, before guessing a flag.
+- Hard time box: you have about five minutes of work and one minute to answer. Work in this order: (1) look at the contact sheet and the key screenshots, (2) run the three break-checks below, (3) answer. Do not explore beyond that list; a wide tour is what timed out the last run.
+- Never sign up, sign in, pay, post, book, message anyone, or change an account. Never print, read or copy a secret, token, cookie, password or env var.
+- Do not open or read anything under ~/.pi, ~/.config/opencode, ~/.local/share/opencode, ~/.local/state/opencode or any credential, session or MCP token store, and do not run \`env\`, \`printenv\`, \`set\`, \`cat ~/.pi/agent/auth.json\` or \`graft mcp token create\`. You audit the product, not its secrets.
+- Never read or write files outside the artifacts directory and the OS temp directory. Never run \`gh\`, never start tunnels (bore, tmate, ngrok, sshd), never use background jobs or sleeps to wait.
+- Only open a tab you need, close every tab you open, and delete every automation or boost you create.
+- Every finding needs evidence: the exact command or browser cell you ran and a one-line quote of its result, never a secret. A finding without evidence is invalid.
+- If a step is impossible on this machine (a screen-capture device is missing, an optional permission is refused), say so plainly under that check instead of marking it passed.`;
 
-const ADVERSARIAL = `Adversarial torture pass. You are trying to break Graft, not to confirm it works. Pass 1: break it. Pass 2: break it again after it recovers. Every attempt gets a verdict.
-- Rapid Stop -> immediate follow-up: start a long task, press Stop within two seconds, then send "Reply with ONLY: RECOVERED" at once. The box must not wedge, lose the transcript, or refuse the next run.
-- Esc, outside click and pill reopen: tuck with Esc, reopen with the pill, tuck with a real click outside the box, reopen again, and repeat while an answer is streaming.
-- Tab switching mid-run: with a run going, switch between three real big-site tabs (Hacker News, Wikipedia, GitHub), then come back. The transcript, Stop button and working bar must stay correct.
-- Drafts across tuck and reopen: type a unique marker, tuck, reopen, prove the marker survived, add a second marker, tuck and reopen again. Try the same after a Stop.
-- Heavy SPA Boosts: save a boost that changes body styling on news.ycombinator.com, en.wikipedia.org/wiki/Apollo_11, github.com/trending and www.amazon.com; reload each and confirm it applies, then delete every boost.
-- Wide production tables: ask for a wide table as Markdown on Wikipedia, IMDb, OpenLibrary or PyPI; judge every column, wrapping and horizontal scroll.
-- $0 Rung-0 replays: replay the fresh site's mapped operation through \`graft call <site> <op> ... --transport page\`, confirm zero model calls and no leaked tab, twice in a row.
-- Real \`graft record\`: record a short take on a real page, stop it, and confirm a non-empty MP4 with its raw frames deleted.
-- Live MCP under real calls: exercise \`graft mcp\` over stdio and Streamable HTTP with initialize, tools/list and a tools/call against the mapped site; confirm the 401 before the token and after revoke.
-- Double submit, Stop then Esc in the same second, and reopening the side panel mid-run. Anything that stalls past a few seconds is a P0 or P1, not a flake.`;
+const TIME_BOX = `Time box and order of work, so the answer always arrives:
+1. About 90 seconds: look at the contact sheet, then the cursor-box states, the side panel and the hand-off frame.
+2. About 150 seconds: the three break-checks below, each with a bounded command or one browser cell.
+3. About 60 seconds: answer with ${QA_RESULT_MARKER} and the JSON object. Answer with what you have if the box runs out; a partial critique is worth more than a perfect one that never arrives.
+Do not read the whole artifacts folder, do not re-run the deterministic phases, and do not inspect the machine or its credentials.`;
 
-function realSiteLines() {
-  return REAL_SITES.map((site) => `- ${site.url}`).join("\n");
-}
+const BREAK_CHECKS = `Three break-checks, each with its own verdict (skip one only if its screenshot or command is missing, and say why):
+- Stop then recover: start a short run in the cursor box (\`graft run "Reply with ONLY: PONG" --timeout 2 --json\`), stop it with \`graft stop <chatId>\`, then run "Reply with ONLY: RECOVERED" at once. A stuck box, a lost transcript or a refused follow-up is P0.
+- Draft across tuck: type a marker in the box, tuck with Esc, reopen, confirm the marker is still there. A lost draft is P1.
+- Hand-off: \`graft repl\` one cell that calls \`await bu.handoff("soak hand-off", { start: true })\` on a real page, confirm the Waiting-on-you ask appears, then cancel it. A hand-off that never shows is P1.
+A finding that does not fit a break-check still goes in the JSON, cited to its screenshot.`;
 
 const VISION_RULES = `Visual inspection is your main job:
 - Start with the contact sheet screenshots/mac-soak-grid.png, then open every individual PNG at full resolution. Do not skip any and do not infer from filenames.
@@ -44,23 +40,25 @@ const SEVERITY = `Severity, decided by what a user feels:
 
 const OUTPUT = `Return exactly one final message: the marker ${QA_RESULT_MARKER} followed by one JSON object on a single line (no prose before it in that message, no trailing text). Shape:
 {"overallPass": boolean, "summary": string, "checks": [{"id": string, "capability": string, "status": "pass"|"fail"|"blocked", "evidence": string}], "findings": [{"level": "P0"|"P1"|"P2", "area": string, "finding": string, "evidence": string, "followUp": string}], "visionFindings": [{"screenshot": string, "finding": string, "level": "P0"|"P1"|"P2"}], "strengths": string[], "recommendedFollowUp": string|null}
-overallPass is true only when no P0 or P1 finding exists and every matrix check that could run passed.`;
+overallPass is true only when no P0 or P1 finding exists and every check that could run passed.
+The marker message is the LAST thing you write, and you write it before the time box ends, even when the checks are unfinished.`;
 
-const MATRIX = `Capability matrix to verify, in this order:
-1. Install, daemon and stutter: \`graft doctor --json\` (every required check ok), \`graft status --json\`, \`graft browsers --json\`, the launchd service (\`launchctl print gui/$(id -u)/com.graft.daemon\`), the native messaging manifest, and the daemon log's event-loop block count and worst block (\`~/Library/Application Support/Graft/daemon-launchd.log\`).
-2. Cursor box and side panel: summon with the Alt+Shift+Space shortcut on a real big site, submit a task, Reply in the same chat, keep a draft across tuck and reopen, tuck with Esc and with a click outside, click the tucked pill to reopen the live transcript, Stop mid-run and read the "Stopped" label, then send an immediate follow-up, render a wide production table, open the side panel and confirm it shows the same chat, and trigger a hand-off card that says it waits on you.
-3. Browser control and reading on real pages: multi-step \`browser_code\` interaction, an iframe (list frames, click inside one), one-call \`page.fillForm\`, \`page.act\` twice (the second must be cached with no model call) on Wikipedia or HN, \`page.observe\`, \`page.extract\`, \`page.read\` on a real page, \`graft crawl\` on a real site, web search, browsing memory (history, bookmarks, tabs), network capture (\`page.network.start\` then \`page.network.list\`), and the blocked-site rule (block a site, confirm the open is refused cleanly, unblock it).
-4. Site to API and abilities on the fresh sites: map a live search or read endpoint, save a named read ability, run \`graft abilities test --all\`, confirm no cookie, bearer or API key is stored in the saved site files, replay the saved operation through \`graft call <site> <op> ... --transport page\` with zero model calls and no leaked tab (this is the $0 rung-0 replay), and export OpenAPI with \`graft export <site> --out <dir>\` then check \`openapi.json\` lists paths. When two fresh sites are listed above, both must pass.
-5. Live MCP over stdio and Streamable HTTP: \`graft mcp\` over stdio (initialize, tools/list, a tools/call against every mapped site), then \`graft mcp token create\`, \`graft mcp --http --port <free>\` with a 401 before the token, an authenticated initialize/tools/list/tools/call, and \`graft mcp token revoke\` with a 401 afterwards. A write operation must never be the call target.
-6. Boosts, watchers, recording and Keychain: save a boost on a real big site, reload the page to prove it applies and persists, then delete it; create a watcher, run it, confirm a skip reason and that a failing watcher appears in \`graft attention\`, then delete it; check a short \`graft record\` take produced a non-empty MP4 and deleted its raw frames; round-trip the macOS Keychain with \`graft signin grant|remove\` and confirm no dialog deadlock.
-7. Hygiene: zero leaked tabs (\`graft tabs --json\`), zero duplicate bookmarks, no leftover automations, boosts or MCP tokens, and the daemon's event-loop blocks over the whole run.`;
+/**
+ * The second, answer-only pass: the first one ran out of time with no critique. No tools, no
+ * screenshots to fetch, just the phase facts and what the runner already captured.
+ */
+export function buildQaFallbackBrief({ site, model, thinking, phaseSummary, screenshots }) {
+  return `You are the autonomous QA pilot for Graft, a Chrome extension, daemon and CLI. The first inspection pass ran out of time before it answered.
 
-/** The big-site sweep, rendered from the same roster the deterministic gauntlet uses. */
-function sweepSection() {
-  return `Real big-site sweep, honesty first:
-${realSiteLines()}
-- On every site that loads, run real Graft actions: read the main structured list or table, use the site's own search or a real in-page click, scroll, check console errors and network capture. Aim for at least ten live big sites, including heavy SPAs (Amazon, YouTube, GitHub, Wikipedia, HN, OpenLibrary, Apple, Flipkart).
-- If a site shows a datacenter CAPTCHA, a Cloudflare challenge, a login wall, or HTTP 403/429/503, do not force it and do not call it a product failure: record \`blocked\` with the site, the evidence and its screenshot, then try another big site immediately. Never mark a blocked site as passed.`;
+The deterministic runner already ran every phase. Its own result:
+${JSON.stringify(phaseSummary).slice(0, 6000)}
+
+Screenshots already attached (do not open anything else): ${screenshots.length ? screenshots.map((path) => path.split("/").at(-1)).join(", ") : "none"}.
+Fresh site under test: ${site}. Product model: ${model} (thinking ${thinking}).
+
+Answer now, in one message, with the marker ${QA_RESULT_MARKER} and one JSON object on a single line:
+{"overallPass": boolean, "summary": string, "checks": [], "findings": [{"level": "P0"|"P1"|"P2", "area": string, "finding": string, "evidence": string, "followUp": string}], "visionFindings": [], "strengths": [], "recommendedFollowUp": string|null}
+Base every finding only on the phase result above; a passing phase is not a finding. Read each failed phase's error as the user would feel it. No tool calls, no file reads, no browser: this pass is only the verdict.`;
 }
 
 function runContext({
@@ -130,9 +128,8 @@ export function buildQaBrief({
       outDir,
     }),
     GROUND_RULES,
-    ADVERSARIAL,
-    sweepSection(),
-    MATRIX,
+    TIME_BOX,
+    BREAK_CHECKS,
     vision,
     SEVERITY,
     OUTPUT,

@@ -686,7 +686,12 @@ function view(): ReactNode {
     model: { ...model, rows: box.transcript.rows },
     actions: {
       submit: (text) => void submit(text),
-      draft: (text) => saveDraft(tabId, text),
+      // The box keeps the unsent text in its own model too: the composer unmounts whenever the
+      // box shows another face (a run, a hand-off), and a remount must put the draft back.
+      draft: (text) => {
+        model.draft = text;
+        saveDraft(tabId, text);
+      },
       minimize: () => toContent({ kind: "graft.orb.hide", keepRunning: true }),
       selectChat: (chatId) => void selectChat(chatId),
       newChat: () => void selectChat(undefined),

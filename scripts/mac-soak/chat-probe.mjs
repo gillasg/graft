@@ -1,12 +1,14 @@
 import { delay, parseTrailingJson, runGraft, runGraftCell } from "./cli-exec.mjs";
 import {
   activateChrome,
+  focusOrbField,
   focusPage,
   pressKey,
   pressSummonShortcut,
   probeOrb,
   typeText,
   waitForOrb,
+  waitForOrbField,
 } from "./orb-probe.mjs";
 
 // Chat-level probes for the macOS UX phase: the daemon is the source of truth for whether a run
@@ -85,20 +87,46 @@ export async function ensureBoxOpen(ctx, host) {
   return waitForOrb(ctx.cdpPort, host, (orb) => orb.open === true, 25_000);
 }
 
+/**
+ * Real keystrokes, but the caret goes into the box's own composer first and the field is read
+ * back: typing that lands on the page starts no chat and used to look like a product hang.
+ */
 export async function submitInBox(ctx, host, text, ws) {
+  const probe = text.slice(0, 20);
   await focusPage(ctx.cdpPort, host, ws);
   await activateChrome(ctx.chromePath);
+  await focusOrbField(ctx.cdpPort);
+  await delay(150);
   await typeText(text);
-  await delay(300);
+  const typed = await waitForOrbField(ctx.cdpPort, (field) => field.value.includes(probe), 4000);
+  if (!typed) {
+    await focusOrbField(ctx.cdpPort);
+    await delay(200);
+    await typeText(text);
+  }
+  const field = await waitForOrbField(ctx.cdpPort, (item) => item.value.includes(probe), 3000);
+  await delay(150);
   await pressKey(36);
+  return { typed: Boolean(field), typedInto: (field?.value ?? "").slice(0, 120) };
 }
 
 export async function startBoxChat(ctx, host, text) {
   const before = chatIdsOf(await listChats());
   const opened = await ensureBoxOpen(ctx, host);
-  await submitInBox(ctx, host, text, opened?.ws);
+  const sent = await submitInBox(ctx, host, text, opened?.ws);
   const chat = await waitForChat((item) => !before.has(item.chatId), 90_000);
-  return { opened: Boolean(opened?.open), chat, chatId: chat?.chatId };
+  return {
+    opened: Boolean(opened?.open),
+    typed: sent.typed,
+    typedInto: sent.typedInto,
+    chat,
+    chatId: chat?.chatId,
+    reason: chat
+      ? undefined
+      : sent.typed
+        ? "chat never created"
+        : "keystrokes never reached the box",
+  };
 }
 
 /** Types and sends without awaiting a new chat: the caller watches the same chat's next turn. */

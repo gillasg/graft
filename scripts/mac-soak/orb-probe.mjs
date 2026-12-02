@@ -5,7 +5,7 @@ import { cdpCall, cdpTargets, delay, execAsync, waitFor } from "./cli-exec.mjs";
 // macOS-side capture and the deterministic probes the cursor-box test needs: real keystrokes
 // through System Events, real pointer clicks through CDP, and the overlay's own state attributes.
 
-const ORB_ATTRS = ["data-open", "data-folded", "data-run", "data-handoff"];
+const ORB_ATTRS = ["data-open", "data-folded", "data-run", "data-handoff", "data-ask"];
 
 export async function captureMacScreen(outPath) {
   if (process.platform !== "darwin") return { captured: false, reason: "not-darwin" };
@@ -210,6 +210,71 @@ export async function readOrbFrameText(cdpPort) {
     returnByValue: true,
   });
   return String(reply?.result?.value ?? "");
+}
+
+/**
+ * The composer's own value and focus, read from the box's frame instead of the clipboard.
+ * Cmd+A / Cmd+C needed the frontmost app and a focused field; when either slipped, a kept draft
+ * looked lost. The field itself is the truth.
+ */
+export async function readOrbField(cdpPort) {
+  const targets = await cdpTargets(cdpPort).catch(() => []);
+  const frame = targets.find((item) => String(item.url ?? "").includes("/orb.html"));
+  if (!frame?.webSocketDebuggerUrl) return undefined;
+  const reply = await cdpCall(frame.webSocketDebuggerUrl, "Runtime.evaluate", {
+    expression: `(() => {
+      const box = document.getElementById("prompt");
+      return box ? { value: box.value, focused: document.activeElement === box } : null;
+    })()`,
+    returnByValue: true,
+  });
+  return reply?.result?.value ?? undefined;
+}
+
+/** Puts the caret in the box's own composer, so the next keystrokes land in it, not the page. */
+export async function focusOrbField(cdpPort) {
+  const targets = await cdpTargets(cdpPort).catch(() => []);
+  const frame = targets.find((item) => String(item.url ?? "").includes("/orb.html"));
+  if (!frame?.webSocketDebuggerUrl) return false;
+  const reply = await cdpCall(frame.webSocketDebuggerUrl, "Runtime.evaluate", {
+    expression: `(() => {
+      const box = document.getElementById("prompt");
+      if (!box) return false;
+      box.focus();
+      return document.activeElement === box;
+    })()`,
+    returnByValue: true,
+  });
+  return reply?.result?.value === true;
+}
+
+/** Sets the composer's value through the box's own input event: no clipboard, no stray keys. */
+export async function setOrbField(cdpPort, text) {
+  const targets = await cdpTargets(cdpPort).catch(() => []);
+  const frame = targets.find((item) => String(item.url ?? "").includes("/orb.html"));
+  if (!frame?.webSocketDebuggerUrl) return false;
+  const reply = await cdpCall(frame.webSocketDebuggerUrl, "Runtime.evaluate", {
+    expression: `(() => {
+      const box = document.getElementById("prompt");
+      if (!box) return false;
+      box.value = ${JSON.stringify(text)};
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`,
+    returnByValue: true,
+  });
+  return reply?.result?.value === true;
+}
+
+export async function waitForOrbField(cdpPort, predicate, timeoutMs = 8000) {
+  return waitFor(
+    async () => {
+      const field = await readOrbField(cdpPort).catch(() => undefined);
+      return field && predicate(field) ? field : undefined;
+    },
+    timeoutMs,
+    250,
+  );
 }
 
 export async function waitForOrbFrameText(cdpPort, pattern, timeoutMs = 20_000) {

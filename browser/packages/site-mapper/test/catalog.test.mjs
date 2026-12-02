@@ -41,6 +41,42 @@ test("catalog names keep the site and the operation id", () => {
   assert.equal(found[0].id, "searchProducts");
 });
 
+test("a search that does not ask for a write ranks reads first", () => {
+  // Built by hand: the catalog never lists a telemetry op like this one (op-hygiene.test.mjs
+  // covers that), but ranking must still put a read first whenever the query is not a write.
+  const tool = (id, effect) => ({
+    name: `site__openlibrary_org__${id}`,
+    site: "openlibrary.org",
+    kind: "operation",
+    id,
+    effect,
+    description: `${id} (${effect}).`,
+    inputSchema: { type: "object" },
+    annotations: { readOnlyHint: effect === "read", destructiveHint: effect !== "read" },
+  });
+  const tools = [tool("create82Envelope", "write"), tool("getPartialsHomeGenreJson", "read")];
+  // A site-wide search used to return the write first only because "c" sorts before "g".
+  const readsFirst = searchCatalog(tools, "openlibrary.org");
+  assert.deepEqual(
+    readsFirst.map((item) => item.id),
+    ["getPartialsHomeGenreJson", "create82Envelope"],
+  );
+  // A search that asks for a write keeps every match, and may put the write first.
+  const writes = searchCatalog(tools, "create envelope");
+  assert.equal(writes[0]?.id, "create82Envelope");
+  const withWrite = searchCatalog(tools, "openlibrary.org write");
+  assert.equal(withWrite.length, 1);
+  assert.equal(withWrite[0]?.id, "create82Envelope");
+  // An irreversible effect sorts after a reversible write.
+  assert.deepEqual(
+    searchCatalog(
+      [tool("deleteAll", "irreversible"), tool("updateNote", "write")],
+      "openlibrary.org",
+    ).map((item) => item.id),
+    ["updateNote", "deleteAll"],
+  );
+});
+
 test("effect inference treats irreversible words as stronger than GET", () => {
   assert.equal(inferEffect({ method: "GET", text: "checkout" }), "irreversible");
   assert.equal(inferEffect({ method: "POST", text: "create order" }), "write");

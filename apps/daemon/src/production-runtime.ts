@@ -17,6 +17,7 @@ import {
   sessionChatId,
   siteMapperRequest,
   siteToolModel,
+  useBudgetAborts,
 } from "@graft/pi-adapter";
 import { openChatStore } from "@graft/store";
 import { SiteScriptService } from "./site-script-service.js";
@@ -161,6 +162,9 @@ function bindChatService(
   dataRoot: string,
 ): void {
   service.setStoppedListener((chatId) => browserControl.tidyChat(chatId));
+  // A run the minute budget killed never passes through stop(): close every tab it opened, so a
+  // timed-out chat leaves nothing behind (two tabs stayed open on the macOS soak).
+  useBudgetAborts((chatId) => browserControl.closeChatTabs(chatId));
   bindChatLabels(browserControl, store);
   service.useWaiting(() => browserControl.waitingChats());
   service.setExternalContextReader(() =>
