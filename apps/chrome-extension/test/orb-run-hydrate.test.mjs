@@ -116,7 +116,13 @@ test("a wide answer table scrolls in its strip and the box never outgrows the vi
     css.indexOf("}", css.indexOf(".isl-table-wrap {")),
   );
   assert.match(wrap, /overflow-x: auto/);
+  // A visible thin scrollbar is the cue that columns continue past the popup's edge.
+  assert.match(wrap, /scrollbar-width: thin/);
+  assert.match(css, /\.isl-table-wrap::-webkit-scrollbar/);
   assert.match(css, /\.isl-table td \{[\s\S]*?overflow-wrap: anywhere/);
+  // The last column keeps a gap from the strip's edge, so its text never ends flush and clipped.
+  const lastCell = css.slice(css.indexOf(".isl-table th:last-child"));
+  assert.match(lastCell.slice(0, 120), /padding-right: 8px/);
   const overlay = await read("../src/orb/orb-overlay.ts");
   assert.match(overlay, /Math\.max\(WORKING_MIN, innerWidth - EDGE \* 2\)/);
   // 560px in a 500px viewport: the box sits 16px in from both edges.

@@ -1,3 +1,4 @@
+import { isPlaceholderName } from "../sealed.js";
 import type { Exchange, Frame, Initiator, SseMessage } from "../types.js";
 
 // HAR 1.2 from any tool (DevTools, proxies, browserkit), plus the private
@@ -24,6 +25,8 @@ interface HarEntry {
     method: string;
     url: string;
     headers?: HarHeader[];
+    /** HAR viewers list request cookies beside the headers; only the names are read here. */
+    cookies?: HarHeader[];
     postData?: { text?: string; params?: { name: string; value?: string }[]; mimeType?: string };
   };
   response: {
@@ -57,6 +60,15 @@ function requestBody(entry: HarEntry): string | undefined {
   if (post.params)
     return new URLSearchParams(post.params.map((p) => [p.name, p.value ?? ""])).toString();
   return undefined;
+}
+
+/** Cookie names from a HAR entry, never their values: a sealed or redacted name is dropped. */
+function cookieNames(entry: HarEntry): string[] | undefined {
+  const listed = (entry.request.cookies ?? [])
+    .map((cookie) => (typeof cookie?.name === "string" ? cookie.name.trim() : ""))
+    .filter((name) => name !== "" && !isPlaceholderName(name));
+  if (!listed.length) return undefined;
+  return [...new Set(listed)];
 }
 
 function frames(entry: HarEntry): Frame[] | undefined {
@@ -126,6 +138,8 @@ export function fromHar(har: unknown, source: string): Exchange[] {
     };
     const type = resourceType(entry);
     if (type) exchange.resourceType = type;
+    const cookieNamesForRequest = cookieNames(entry);
+    if (cookieNamesForRequest) exchange.requestCookies = cookieNamesForRequest;
     const body = requestBody(entry);
     if (body !== undefined) exchange.requestBody = body;
     if (content.mimeType) exchange.responseMime = content.mimeType;

@@ -12,6 +12,7 @@ import {
 } from "../dist/index.js";
 import { startFixtureSite } from "./fixture-site.mjs";
 import { browseShop } from "./helpers.mjs";
+import { har, harEntry } from "./har-entries.mjs";
 
 async function shopModel(t) {
   const site = await startFixtureSite();
@@ -45,6 +46,27 @@ test("a recorded session becomes named operations with templated paths", async (
     "POST /rpc inventoryCheck",
     "POST /rpc storeHours",
   ]);
+});
+
+test("a sealed cookie never becomes a cookie scheme key", async () => {
+  // A raw HAR save comes back to agent code with secret headers sealed; the cookie header is then
+  // one handle instead of name=value pairs. The capture's own cookie list still names them.
+  const sealed = "graft-sealed:4e62205d7138";
+  const url = "https://en.wikipedia.org/w/rest.php/v1/search/title?q=dune&limit=10";
+  const entry = (index) => {
+    const item = harEntry(url, { headers: { cookie: sealed }, json: { pages: [] } });
+    item.startedDateTime = new Date(Date.UTC(2026, 11, 2, 0, 0, index)).toISOString();
+    item.request.cookies = [
+      { name: "WMF-Last-Access", value: sealed },
+      { name: "WMF-Last-Access-Global", value: sealed },
+    ];
+    return item;
+  };
+  const exchanges = parseCapture(JSON.stringify(har([entry(0), entry(1)])), "wikipedia");
+  const { model } = await buildSiteModel(exchanges, { site: "en.wikipedia.org" });
+  assert.doesNotMatch(JSON.stringify(model), /graft-sealed:/);
+  const cookieAuth = model.security.find((scheme) => scheme.name === "cookieAuth");
+  if (cookieAuth) assert.equal(cookieAuth.key, "WMF-Last-Access");
 });
 
 test("noise is dropped with a reason, and streams are kept", async (t) => {

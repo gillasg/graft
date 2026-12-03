@@ -31,6 +31,10 @@
       "types": "./dist/session-headers.d.ts",
       "import": "./dist/session-headers.js"
     },
+    "./sealed": {
+      "types": "./dist/sealed.d.ts",
+      "import": "./dist/sealed.js"
+    },
     "./select-json": {
       "types": "./dist/select-json.d.ts",
       "import": "./dist/select-json.js"

@@ -44,10 +44,11 @@ test(
         return;
       }
       if (request.url === "/form") {
-        response.end(`<title>Apply</title><form onsubmit="event.preventDefault();document.body.innerHTML='Thanks, '+this.email.value+' from '+this.country.value+(this.agree.checked?' (agreed)':'')">
+        response.end(`<title>Apply</title><form onsubmit="event.preventDefault();document.body.innerHTML='Thanks, '+this.email.value+' from '+this.country.value+(this.agree.checked?' (agreed)':'')+(this.news.checked?' (news)':'')">
           <label>Email <input name="email"></label>
           <label>Country <select name="country"><option>Canada</option><option>India</option></select></label>
           <label><input type="checkbox" name="agree"> I agree</label>
+          <label><input type="checkbox" name="news" style="position:absolute;opacity:0;width:0;height:0"> Newsletter</label>
           <button>Continue</button></form><script src="/app.js"></script>`);
         return;
       }
@@ -135,11 +136,13 @@ test(
       assert.equal(out.choice, "reject", cleared.stdout);
       assert.equal(out.left, 0, cleared.stdout);
       const form = await cell(`await page.goto(${JSON.stringify(siteUrl + "form")});
-        const filled = await page.fillForm({Email: 'a@b.c', Country: 'India', 'I agree': true}, {submit: 'Continue', expect: 'Thanks'});
+        const filled = await page.fillForm({Email: 'a@b.c', Country: 'India', 'I agree': true, Newsletter: true}, {submit: 'Continue', expect: 'Thanks'});
         console.log("FORM " + JSON.stringify({ok: filled.ok, text: await page.evaluate(() => document.body.innerText)}));`);
       const sent = JSON.parse(/FORM (.*)/.exec(form.stdout)?.[1] ?? "null");
       assert.ok(sent?.ok, form.stdout + form.stderr);
-      assert.match(sent.text, /Thanks, a@b\.c from India \(agreed\)/, form.stdout);
+      // The Newsletter box is a zero-size input inside its label: the click goes through the
+      // label, and the checked state must be read from the control, never the label.
+      assert.match(sent.text, /Thanks, a@b\.c from India \(agreed\) \(news\)/, form.stdout);
       // DevTools: sources search finds where a site builds its signature; storage lists IndexedDB.
       const tools = await cell(`await page.waitForTimeout(300);
         console.log("TOOLS " + JSON.stringify({src: await page.sources({search: 'signRequest('}), store: await page.storage()}));`);

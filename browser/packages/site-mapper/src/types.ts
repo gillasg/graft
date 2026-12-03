@@ -37,6 +37,8 @@ export interface Exchange {
   resourceType?: string;
   /** Header names are lower-case. */
   requestHeaders: Record<string, string>;
+  /** Cookie names the request sent, when the capture listed them (values are never kept). */
+  requestCookies?: string[];
   requestBody?: string;
   status: number;
   responseHeaders: Record<string, string>;

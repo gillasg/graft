@@ -30,6 +30,7 @@ import {
 } from "./macos-windows.mjs";
 import { privateQaDir } from "./opencode-run.mjs";
 import { runMacosUxPhase, UX_SHOTS, uxChecks, uxPlan } from "./phase-macos-ux.mjs";
+import { hygieneVerdict } from "./phase-hygiene.mjs";
 import {
   buildMappingPrompt,
   defaultParamsFromFind,
@@ -485,6 +486,36 @@ test("macOS window, LaunchAgent and side panel helpers parse real command output
   assert.ok(
     clickByTextExpression("worked for|thinking").includes('new RegExp("worked for|thinking", "i")'),
   );
+});
+
+test("hygiene judges stutter, leaks and duplicates, never a missing optional log", () => {
+  const clean = {
+    tabs: { leakedTabs: 0 },
+    daemon: { exists: false, count: 0, soak: { newBlocks: 0 } },
+    bookmarks: { duplicates: null, checked: false },
+  };
+  assert.equal(hygieneVerdict(clean), true, "no daemon log yet and no bookmarks permission");
+  assert.equal(hygieneVerdict({ ...clean, tabs: { leakedTabs: 1 } }), false);
+  assert.equal(
+    hygieneVerdict({ ...clean, daemon: { exists: true, soak: { newBlocks: 2 } } }),
+    false,
+    "a stutter the soak added is a failure",
+  );
+  assert.equal(hygieneVerdict({ ...clean, bookmarks: { duplicates: 2, checked: true } }), false);
+  assert.equal(hygieneVerdict({ ...clean, bookmarks: { duplicates: 0, checked: true } }), true);
+});
+
+test("the macOS window shortcut check opens beside a tab, not a window id", async () => {
+  const source = await readFile(new URL("./macos-windows.mjs", import.meta.url), "utf8");
+  assert.match(source, /windowOf: \$\{anchorTabId\}/);
+  assert.match(source, /windowTabChecks\(ctx, facts\.tabId\)/);
+  assert.doesNotMatch(source, /windowTabChecks\(ctx, facts\.windowId\)/);
+});
+
+test("the plain-words act target is visible at the viewport the cell sets", async () => {
+  const source = await readFile(new URL("./phase-browser.mjs", import.meta.url), "utf8");
+  const act = source.slice(source.indexOf("async function actCell"));
+  assert.ok(act.indexOf("setViewportSize({ width: 1000") < act.indexOf("page.act("));
 });
 
 test("suite profiles parse into standard or comprehensive phase plans", () => {

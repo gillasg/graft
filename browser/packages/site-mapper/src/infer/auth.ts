@@ -1,4 +1,5 @@
 import type { Dependency, Operation, SecurityScheme } from "../types.js";
+import { isPlaceholderName } from "../sealed.js";
 import type { Member } from "./operations.js";
 
 // Infers how the site authenticates: session cookies, bearer tokens (and where they come
@@ -245,7 +246,7 @@ function csrf(
   const { key, target, where } = csrfTarget(carrier);
   const scheme: SecurityScheme = { name: name("csrfToken"), type: "csrf", key, origins: [] };
   if (where) scheme.in = where;
-  const cookie = /(csrf|xsrf)[^=;]*/i.exec(members[0]?.exchange.requestHeaders.cookie ?? "")?.[0];
+  const cookie = cookieNamesOf(members).find((name) => CSRF.test(name));
   const source =
     toSchemeSource(dependencySource(operation, target)) ??
     (where === "header" ? provenanceSource(members, key, producer) : undefined) ??
@@ -260,13 +261,7 @@ function sessionCookie(
   name: (base: string) => string,
   add: Add,
 ): void {
-  const header = members.find((m) => m.exchange.requestHeaders.cookie)?.exchange.requestHeaders
-    .cookie;
-  if (!header) return;
-  const names = header
-    .split(/;\s*/)
-    .map((pair) => pair.split("=")[0] ?? "")
-    .filter(Boolean);
+  const names = cookieNamesOf(members);
   const session =
     names.find((cookie) => SESSION_COOKIE.test(cookie) && !CSRF.test(cookie)) ?? names[0];
   if (!session) return;
@@ -274,6 +269,28 @@ function sessionCookie(
     { name: name("cookieAuth"), type: "cookie", in: "cookie", key: session, origins: [] },
     operation,
   );
+}
+
+/**
+ * The cookie names a request sent, from the capture's own cookie list when it has one, else from
+ * its cookie header. A sealed handle or a redaction marker is a placeholder, never a name: using
+ * one as a scheme key saved an uncallable site API (and the page call then refused its own code).
+ */
+function cookieNamesOf(members: Member[]): string[] {
+  for (const member of members) {
+    const listed = (member.exchange.requestCookies ?? []).filter(
+      (name) => name && !isPlaceholderName(name),
+    );
+    if (listed.length) return [...new Set(listed)];
+    const header = member.exchange.requestHeaders.cookie;
+    if (!header) continue;
+    const parsed = header
+      .split(/;\s*/)
+      .map((pair) => (pair.split("=")[0] ?? "").trim())
+      .filter((name) => name !== "" && !isPlaceholderName(name));
+    if (parsed.length) return [...new Set(parsed)];
+  }
+  return [];
 }
 
 /** A token that came from an auth operation's response can be renewed by calling it again. */

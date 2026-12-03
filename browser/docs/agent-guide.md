@@ -173,7 +173,7 @@ await page.network.list("/api"); // or { match, method, type }: id, url, method,
 await page.network.get(id); // full request and response: headers (cookies too), bodies, initiator stack
 await page.network.body(id); // the parsed response
 await page.network.body(id, { decode: "auto" }); // protobuf, JSPB, RSC flight, framed JSON: {format, value}
-await page.network.save("flow.har"); // a HAR file in the workspace (works after stop() too)
+await page.network.save("flow.har"); // a redacted HAR file in the workspace (works after stop() too)
 ```
 
 Recording keeps the tab's debugger attached, captures bodies as each request finishes (before

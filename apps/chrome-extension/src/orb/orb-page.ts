@@ -346,6 +346,8 @@ async function submit(text: string): Promise<void> {
   filmBeat("send", { text });
   model.asked = text;
   model.startedAt = Date.now();
+  // The previous turn's error is stale the moment a new turn is sent.
+  model.notice = "";
   delete model.durationMs;
   model.busy = true;
   // Held only while the message is handed over: a send that never answers frees the field.
@@ -435,7 +437,13 @@ function onEvent(event: PiSessionEventDto, refresh = true): void {
   const next = applyEvent(run, event, Date.now());
   if (next === run) return;
   run = next;
+  clearRunNotice(event);
   if (refresh) sync();
+}
+
+/** Any run now going (a follow-up from either surface) proves the last send error is stale. */
+function clearRunNotice(event: PiSessionEventDto): void {
+  if (event.kind === "run-state" && /^running/.test(event.state)) clearNotice();
 }
 
 function freeComposer(): void {
@@ -771,6 +779,12 @@ function focusPrompt(): void {
 function notice(text: string): void {
   model.notice = text;
   render();
+}
+
+/** A send that is now running clears the last error line: it no longer describes this turn. */
+function clearNotice(): void {
+  if (!model.notice) return;
+  notice("");
 }
 
 async function tabInfo(id: number): Promise<OrbTab | undefined> {

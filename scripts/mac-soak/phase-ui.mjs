@@ -4,6 +4,7 @@ import { delay, execAsync, parseTrailingJson, runGraft, runGraftCell } from "./c
 import {
   activateChrome,
   captureProof,
+  clickOrbBar,
   clickPage,
   focusPage,
   focusOrbField,
@@ -55,7 +56,11 @@ async function openSoakPage() {
 async function ensureBoxOpen(ctx, state) {
   if (state?.open) return state;
   await pressSummonShortcut(ctx.chromePath);
-  return waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === true, 25_000);
+  const opened = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === true, 25_000);
+  // The frame fades in over ~220 ms; a capture taken the instant data-open flips shows an empty
+  // page. Let the one box paint before anything reads or captures it.
+  if (opened) await delay(350);
+  return opened;
 }
 
 /** The caret goes in the box's own composer; typing that lands in the page starts no chat. */
@@ -231,13 +236,15 @@ async function pillReopenWhileRunning(ctx) {
   await delay(600);
   const folded = await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === false, 8000);
   const foldedShot = await captureProof(ctx, "cursor-box-working-bar", PAGE_URL_HOST, running?.ws);
-  const point = folded?.hitPoint;
-  const clicked = point
-    ? await clickPage(ctx.cdpPort, PAGE_URL_HOST, point.x, point.y, folded?.ws)
-    : false;
+  // The bar is inside the box's frame, so a parent-page point scan can land on the frame's
+  // transparent padding. Click the bar itself, the way a person clicks the visible pill.
+  const clicked = folded ? await clickOrbBar(ctx.cdpPort) : false;
   const reopened = clicked
     ? await waitForOrb(ctx.cdpPort, PAGE_URL_HOST, (orb) => orb.open === true, 12_000)
     : undefined;
+  const transcriptText = reopened
+    ? (await readOrbFrameText(ctx.cdpPort).catch(() => "")).slice(0, 400)
+    : "";
   const openShot = await captureProof(
     ctx,
     "cursor-box-transcript-reopen",
@@ -249,7 +256,9 @@ async function pillReopenWhileRunning(ctx) {
     chatId: started.chat.chatId,
     runningSeen: Boolean(running),
     foldedSeen: Boolean(folded),
+    clicked: Boolean(clicked),
     reopened: Boolean(reopened),
+    transcriptText: transcriptText || undefined,
     shots: [foldedShot.name, openShot.name],
   };
 }

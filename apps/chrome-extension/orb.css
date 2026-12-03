@@ -150,17 +150,18 @@ textarea::placeholder {
   color: var(--faint);
 }
 
+/* A failed send or a recovery line: its own row under the field, wrapping whole inside the box.
+   It is never squeezed into the typing row, where a long message was cut at the popup's edge. */
 .isl-notice {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 40%;
+  margin: 4px 2px 0;
   padding: 0 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--graft-island-ink);
+  font-size: var(--graft-fs-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
-
-.isl-input[data-warn="true"] .isl-notice {
+.isl-input[data-warn="true"] textarea::placeholder {
   color: var(--graft-island-ink);
 }
 
@@ -597,6 +598,17 @@ button.icon:hover,
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
+  /* A visible thin scrollbar is the cue that more columns sit to the right; macOS hides its
+     overlay scrollbar until a scroll starts, which read as clipped data. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--graft-island-line-strong) transparent;
+}
+.isl-table-wrap::-webkit-scrollbar {
+  height: 6px;
+}
+.isl-table-wrap::-webkit-scrollbar-thumb {
+  border-radius: var(--graft-r-full);
+  background: var(--graft-island-line-strong);
 }
 .isl-table-wrap:focus-visible {
   outline: 1px solid var(--graft-island-line-strong);
@@ -625,13 +637,15 @@ button.icon:hover,
 .isl-table td:first-child {
   min-width: 6ch;
 }
+/* Keep a cell's words a few pixels inside the strip's edge: the last column used to end flush
+   against the popup, so a scrollable table read as cut off mid-word. */
 .isl-table th:first-child,
 .isl-table td:first-child {
   padding-left: 0;
 }
 .isl-table th:last-child,
 .isl-table td:last-child {
-  padding-right: 0;
+  padding-right: 8px;
 }
 .isl-table th {
   color: var(--muted);
