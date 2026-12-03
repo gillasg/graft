@@ -6,6 +6,8 @@ import { cdpCall, cdpTargets, delay, execAsync, waitFor } from "./cli-exec.mjs";
 // through System Events, real pointer clicks through CDP, and the overlay's own state attributes.
 
 const ORB_ATTRS = ["data-open", "data-folded", "data-run", "data-handoff", "data-ask"];
+/** The overlay host's opaque marker: it is there whether the box is open, folded or tucked. */
+const ORB_HOST = '[data-v-7f3a2c1e="u"]';
 
 export async function captureMacScreen(outPath) {
   if (process.platform !== "darwin") return { captured: false, reason: "not-darwin" };
@@ -119,10 +121,11 @@ export async function focusPage(cdpPort, urlNeedle, ws) {
 
 const ORB_EXPRESSION = `(() => {
   const attrs = ${JSON.stringify(ORB_ATTRS)};
-  const hosts = [...document.querySelectorAll("div")].filter((el) =>
+  const hosts = [...document.querySelectorAll(${JSON.stringify(ORB_HOST)})];
+  const fallback = [...document.querySelectorAll("div")].filter((el) =>
     attrs.some((name) => el.hasAttribute(name)),
   );
-  const host = hosts[0];
+  const host = hosts[0] ?? fallback[0];
   if (!host) return { found: false };
   const state = { found: true };
   for (const name of attrs) state[name.slice(5)] = host.hasAttribute(name);
@@ -198,6 +201,23 @@ export async function clickPage(cdpPort, urlNeedle, x, y, ws) {
   } finally {
     await delay(50);
   }
+}
+
+/** The folded working bar opens the transcript when clicked: a click on the bar itself. */
+export async function clickOrbBar(cdpPort) {
+  const targets = await cdpTargets(cdpPort).catch(() => []);
+  const frame = targets.find((item) => String(item.url ?? "").includes("/orb.html"));
+  if (!frame?.webSocketDebuggerUrl) return false;
+  const reply = await cdpCall(frame.webSocketDebuggerUrl, "Runtime.evaluate", {
+    expression: `(() => {
+      const bar = document.querySelector(".isl-bar");
+      if (!bar) return false;
+      bar.click();
+      return true;
+    })()`,
+    returnByValue: true,
+  });
+  return reply?.result?.value === true;
 }
 
 /** The orb iframe is an extension page; when Chrome lists it, its text names "Stopped", labels and so on. */

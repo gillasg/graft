@@ -1309,6 +1309,12 @@ body[data-host="panel"] .home-idle-line {
   width: min(100%, 760px);
   margin-inline: auto;
 }
+/* The panel's empty state starts just under its header: a 150–210 px band above four hairline
+   rows pushed the suggestions into the middle of a short window and read as a dead zone. */
+body[data-host="panel"] .home-start,
+body[data-host="panel"] .home-shell[data-view="home"] .home-start {
+  padding-top: clamp(24px, 6vh, 56px);
+}
 body[data-host="panel"] .new-user-welcome {
   width: min(100%, 760px);
   margin: 0 auto var(--graft-s-4);

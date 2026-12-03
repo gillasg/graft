@@ -75,14 +75,17 @@ async function controlCell() {
 }
 
 async function actCell() {
-  // The modern Wikipedia page has no clickable "Contents" link: the Contents is a pinned heading,
-  // and the separate main-menu link of that name stays hidden until the menu opens. The titlebar's
-  // table-of-contents button is visible at every width and keeps the reader on the article.
+  // Vector 2022 shows its table-of-contents button in the page titlebar only while the TOC is not
+  // pinned to the sidebar; at the soak window's ~1280 px the sidebar takes it and only the pin/
+  // unpin control remains (its label flips with state). A 1000 px viewport is the page's own
+  // narrow layout, where the titlebar button is visible at every article.
   const code = [
     'const page = await browser.openTab("https://en.wikipedia.org/wiki/Apollo_11", { foreground: true });',
     "let result;",
     "try {",
     "  await page.waitForLoad();",
+    "  await page.setViewportSize({ width: 1000, height: 800 });",
+    "  await page.waitForTimeout(400);",
     "  const first = await page.act('click the Toggle the table of contents button');",
     "  const second = await page.act('click the Toggle the table of contents button');",
     "  const observed = await page.observe('every link in the Contents box');",

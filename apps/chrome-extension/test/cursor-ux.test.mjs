@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
@@ -20,6 +20,7 @@ async function load() {
       `export * from ${JSON.stringify(src + "orb/orb-answer.tsx")};`,
       `export * from ${JSON.stringify(src + "orb/orb-view-parts.tsx")};`,
       `export * from ${JSON.stringify(src + "orb/orb-bars.tsx")};`,
+      `export * from ${JSON.stringify(src + "orb/orb-view.tsx")};`,
       `export * from ${JSON.stringify(src + "manage-tab.ts")};`,
       `export { boostToTurnOff, enabledBoostCount } from ${JSON.stringify(src + "site-facts.ts")};`,
       `export { mcpSnippet } from ${JSON.stringify(src + "offer-actions.ts")};`,
@@ -177,6 +178,42 @@ test("wide answer tables scroll sideways in their own strip and widen the box", 
   // The table sits inside a scroll strip, so no column is ever cut off at the box's edge.
   assert.match(html, /<div class="isl-table-wrap"[^>]*><table class="isl-table">/);
   assert.equal((html.match(/<th>/g) ?? []).length, 5);
+});
+
+test("a seven-column table keeps every cell inside a keyboard-scrollable strip", () => {
+  const seven =
+    "| Rank | Title | Site | Score | Author | Age | Comments |\n|---|---|---|---|---|---|---|\n| 1 | Post Quantum WireGuard | zx2c4.com | 166 points | cpach | 1 hour | 18 |";
+  const html = renderToStaticMarkup(createElement(ux.AnswerInPlace, { text: seven }));
+  assert.match(html, /<div class="isl-table-wrap" tabindex="0" role="region" aria-label="Table">/);
+  assert.equal((html.match(/<th>/g) ?? []).length, 7);
+  assert.equal((html.match(/<td/g) ?? []).length, 7);
+  assert.match(html, /166 points/);
+});
+
+test("a failed send's notice is its own wrapping row, not a clipped trace", async () => {
+  const css = await readFile(new URL("../orb.css", import.meta.url), "utf8");
+  assert.match(css, /\.isl-notice \{[^}]*overflow-wrap: anywhere/);
+  assert.doesNotMatch(css, /\.isl-notice \{[^}]*text-overflow: ellipsis/);
+  assert.doesNotMatch(css, /\.isl-notice \{[^}]*white-space: nowrap/);
+  const actions = new Proxy({}, { get: () => () => undefined });
+  const model = {
+    host: "news.ycombinator.com",
+    notice: "The local Chat request timed out. The next turn is running again.",
+    ask: "",
+    busy: false,
+    learning: false,
+    chats: [],
+    context: [],
+    tabChoices: null,
+    running: new Set(),
+    needs: new Set(),
+  };
+  const html = renderToStaticMarkup(createElement(ux.OrbBox, { model, actions }));
+  // The row closes before the notice, so the notice gets the full box width and wraps there.
+  assert.match(
+    html,
+    /<\/div><p class="isl-notice" role="alert">The local Chat request timed out\./,
+  );
 });
 
 test("the / palette is exactly three verbs, with Open in panel as its footer", () => {

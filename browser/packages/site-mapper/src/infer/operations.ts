@@ -19,7 +19,7 @@ import { bodyConstants } from "./body-constants.js";
 import { constantOrDefault, inputExamples, inputSchema, splitBodyConstants } from "./inputs.js";
 import { inferSchema, shapeKey, similarity } from "./schema.js";
 import { camel, singular, templatePaths, type SegmentKind } from "./templates.js";
-import { isSealedValue, undoubled } from "../sealed.js";
+import { isSealedValue, scrubPlaceholders, undoubled } from "../sealed.js";
 
 // Groups exchanges into operations: one per method and path template, split further by GraphQL
 // operation, JSON-RPC method, action field, or a response shape that differs by a parameter.
@@ -253,11 +253,7 @@ function queryFallback(
   role: Operation["role"],
 ): void {
   if (SEMANTIC_PAGING.test(param.name)) return;
-  const sameValue = new Set(list).size === 1 && presence === total;
-  if (sameValue && (total >= 2 || role === "read")) {
-    constantOrDefault(param, list[0] as string);
-    return;
-  }
+  if (fallbackFromRecording(param, list, total, presence, role)) return;
   if (role !== "read" || param.constant !== undefined || param.default !== undefined) return;
   const value = list[0];
   if (value === undefined || isSealedValue(value) || READ_SECRET_PARAM.test(param.name)) return;
@@ -265,14 +261,40 @@ function queryFallback(
   param.required = false;
 }
 
+/**
+ * A value recorded the same every time becomes the replay default. A sealed handle or a redaction
+ * marker is not something the site sent in the clear, so it fills nothing; either way a single
+ * recorded value settles the fallback.
+ */
+function fallbackFromRecording(
+  param: Param,
+  list: string[],
+  total: number,
+  presence: number,
+  role: Operation["role"],
+): boolean {
+  const sameValue = new Set(list).size === 1 && presence === total;
+  if (!sameValue || !(total >= 2 || role === "read")) return false;
+  const recorded = replayableValue(list[0]);
+  if (recorded !== undefined) constantOrDefault(param, recorded);
+  return true;
+}
+
 /** A header the page sent with one value (a platform flag, a schema name) is replayed as is. */
 function headerFallbackParam(param: Param, list: string[]): void {
-  if (param.constant === undefined && new Set(list).size === 1) param.constant = list[0] as string;
+  if (param.constant === undefined && new Set(list).size === 1 && !isSealedValue(list[0]))
+    param.constant = list[0] as string;
   param.required = false;
 }
 
 /** Query inputs that carry a session secret: never replayed as a learned default. */
 const READ_SECRET_PARAM = /token|secret|password|csrf|xsrf|session|api[-_]?key|auth|signature/i;
+
+/** A recorded value a site actually sent in the clear; a handle or redaction marker is not. */
+function replayableValue(value: string | undefined): string | undefined {
+  if (value === undefined || isSealedValue(value)) return undefined;
+  return value;
+}
 
 /** Paging is semantic: a recorded page number or cursor must never become the first page. */
 const SEMANTIC_PAGING =
@@ -566,17 +588,22 @@ export function buildOperation(group: Group): Operation {
       ),
     ].slice(0, 5),
     samples: group.members.slice(0, 5).map(({ exchange }) => ({
-      url: exchange.url,
+      url: scrubPlaceholders(exchange.url),
       method: exchange.method,
       status: exchange.status,
-      requestHeaders: withoutSessionValues(exchange.requestHeaders),
+      requestHeaders: Object.fromEntries(
+        Object.entries(withoutSessionValues(exchange.requestHeaders)).map(([name, value]) => [
+          name,
+          scrubPlaceholders(value),
+        ]),
+      ),
       ...(exchange.requestBody !== undefined
-        ? { requestBody: withoutPasswords(exchange.requestBody) }
+        ? { requestBody: scrubPlaceholders(withoutPasswords(exchange.requestBody)) }
         : {}),
       ...(exchange.responseBody !== undefined && !exchange.responseBase64
-        ? { responseBody: exchange.responseBody.slice(0, 200_000) }
+        ? { responseBody: scrubPlaceholders(exchange.responseBody.slice(0, 200_000)) }
         : {}),
-      ...(exchange.pageUrl ? { pageUrl: exchange.pageUrl } : {}),
+      ...(exchange.pageUrl ? { pageUrl: scrubPlaceholders(exchange.pageUrl) } : {}),
     })),
   };
   if (group.match) operation.match = group.match;

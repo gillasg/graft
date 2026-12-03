@@ -4,6 +4,7 @@
 // and the page's own fetch or XMLHttpRequest makes the call, so the site sees the user's browser.
 // Nothing raw ever passes back through cell code: the answer is sealed by the host (serveCall).
 import { COOKIE_XSRF_HEADERS } from "@browserkit/site-mapper/session-headers";
+import { isPlaceholderName } from "@browserkit/site-mapper/sealed";
 import { send } from "./cdp/send.js";
 import { withBrowserDebugger } from "./native-browser-session.js";
 import { siteOf, type SealVault } from "./native-browser-seal.js";
@@ -50,7 +51,7 @@ export function parsePageCall(raw: unknown): PageCall {
       headers: real(stringRecord(request.headers)),
       ...(request.body !== undefined ? { body: request.body } : {}),
       ...(Array.isArray(request.pageHeaders)
-        ? { pageHeaders: request.pageHeaders.filter((name) => typeof name === "string") }
+        ? { pageHeaders: request.pageHeaders.filter(isHeaderName) }
         : {}),
     },
     auth: Array.isArray(value.auth) ? value.auth : [],
@@ -63,6 +64,11 @@ function real(headers: Record<string, string>): Record<string, string> {
   return Object.fromEntries(
     Object.entries(headers).filter(([, value]) => !PLACEHOLDER.test(value)),
   );
+}
+
+/** A header name, not a sealed handle or a redaction marker standing in for one. */
+function isHeaderName(name: unknown): name is string {
+  return typeof name === "string" && name !== "" && !isPlaceholderName(name);
 }
 
 function stringRecord(value: unknown): Record<string, string> {
@@ -93,7 +99,7 @@ export function preparePageCall(
     ...request,
     // Filtered again after release: a handle can stand for a value a recording had hidden.
     headers: real(crossSite ? safeHeaders(call.request.headers) : request.headers),
-    auth: crossSite ? [] : liveAuth(vault, call.auth, call.request.url),
+    auth: crossSite ? [] : liveAuth(vault, call.auth, call.request.url).filter(usableAuth),
     via: call.via,
     borrowed: crossSite ? {} : real(borrowedFor(call.request.url)),
     crossSite,
@@ -135,6 +141,18 @@ function releasedOrNone(vault: SealVault, value: string, url: string): string | 
 function withoutSource(item: unknown): Record<string, unknown> {
   const { source: _dropped, ...rest } = item as Record<string, unknown>;
   return rest;
+}
+
+/**
+ * An auth entry whose name or key is a handle or a redaction marker is a label a capture never
+ * held in the clear. It names no header and carries no retrievable value, so keeping it only
+ * blocks the whole call; drop it. Sealed *values* are still refused below.
+ */
+function usableAuth(item: unknown): boolean {
+  const entry = item as { name?: unknown; key?: unknown; source?: { name?: unknown } };
+  return [entry.name, entry.key, entry.source?.name].every(
+    (label) => typeof label !== "string" || !isPlaceholderName(label),
+  );
 }
 
 /** Headers that may go to another site: no sign-in values, nothing sealed. */

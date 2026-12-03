@@ -380,6 +380,7 @@ function Compose({
           onSend={() => enter(keys.draft.trim(), false, keys, actions)}
         />
       </div>
+      <Notice text={model.notice} />
       {keys.matches.length > 0 && (
         <Palette draft={keys.draft} selected={keys.selected} onPick={keys.pick} />
       )}
@@ -439,10 +440,20 @@ function AddTab({
 function Trail({ model, actions }: { model: OrbViewModel; actions: OrbViewActions }): ReactElement {
   return (
     <>
-      {model.notice ? <span className="isl-notice">{model.notice}</span> : null}
       {islandState(model) === "compose" ? <PopOut onClick={() => actions.promote()} /> : null}
       {model.tabChoices && <TabChoices model={model} actions={actions} />}
     </>
+  );
+}
+
+/** A failed send or a recovery line: its own full-width row under the field, so a long error
+ * wraps inside the box instead of being cut at the popup's edge. */
+function Notice({ text }: { text: string }): ReactElement | null {
+  if (!text) return null;
+  return (
+    <p className="isl-notice" role="alert">
+      {text}
+    </p>
   );
 }
 

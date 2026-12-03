@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { redactHarBody, secretHeaderValues, toHar } from "../dist/native-browser-network-format.js";
 import { clearGlobal, harGlobal, recordGlobalEntry } from "../dist/network-store.js";
@@ -138,4 +139,15 @@ test("the global store HAR redacts the same way", () => {
   const raw = JSON.stringify(harGlobal({ raw: true }));
   assert.match(raw, /secret-cookie/);
   assert.match(raw, /secret-body-token/);
+});
+
+test("network.save writes a redacted HAR, so a handle never lands in the workspace", async () => {
+  // A raw HAR returned to cell code has secret headers sealed; saving it wrote handles to the
+  // file, and learning from that file then saved a sealed key into a site's auth scheme.
+  const source = await readFile(new URL("../src/code-api.ts", import.meta.url), "utf8");
+  const saves = source
+    .split("\n")
+    .filter((line) => line.includes("save: async (name = 'network.har'"));
+  assert.equal(saves.length, 2);
+  for (const save of saves) assert.match(save, /raw:false/);
 });

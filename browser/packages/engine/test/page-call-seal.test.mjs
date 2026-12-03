@@ -93,6 +93,49 @@ test("a page call takes no caller code", () => {
   );
 });
 
+test("a scheme key saved as a sealed handle is dropped, never blocks a public read", () => {
+  const vault = new SealVault();
+  const expression = preparePageCall(
+    vault,
+    "https://en.wikipedia.org/",
+    call(
+      "https://en.wikipedia.org/w/rest.php/v1/search/title?q=dune",
+      {
+        accept: "application/json",
+      },
+      {
+        auth: [
+          {
+            name: "cookieAuth",
+            type: "cookie",
+            in: "cookie",
+            key: "graft-sealed:4e62205d7138",
+            origins: [],
+          },
+        ],
+      },
+    ),
+    none,
+  );
+  assert.doesNotMatch(expression, /graft-sealed:/);
+  assert.deepEqual(argOf(expression).auth, []);
+});
+
+test("a sealed header value bound for another site is still refused", () => {
+  const vault = new SealVault();
+  const handle = vault.sealValue({ "x-api-key": KEY }, "https://other.example/")["x-api-key"];
+  assert.throws(
+    () =>
+      preparePageCall(
+        vault,
+        "https://shop.example/",
+        call("https://shop.example/api", { "x-api-key": handle }),
+        none,
+      ),
+    /SECRET_EGRESS/,
+  );
+});
+
 test("an evaluate step holding a sealed handle throws SECRET_IN_PAGE_CODE", () => {
   const chat = "page-call-seal-test";
   const handle = vaultFor(chat).sealValue({ "x-api-key": KEY }, "https://shop.example/")[

@@ -198,13 +198,14 @@ async function tabCount() {
   return Array.isArray(tabs) ? tabs.length : -1;
 }
 
-async function windowTabChecks(ctx, windowId) {
+async function windowTabChecks(ctx, anchorTabId) {
   const before = await tabCount();
-  if (!Number.isSafeInteger(windowId))
+  if (!Number.isSafeInteger(anchorTabId))
     return { before, afterTab: before, opened: false, closed: false, method: "graft-tabs" };
   const res = await runGraftCell(
     [
-      `const page = await browser.openTab("https://example.com/", { newTab: true, foreground: true, windowOf: ${windowId} });`,
+      // windowOf names the tab to open beside, not the window id.
+      `const page = await browser.openTab("https://example.com/", { newTab: true, foreground: true, windowOf: ${anchorTabId} });`,
       "return JSON.stringify({ tabId: page.id });",
     ].join("\n"),
     { session: UX_SESSION, timeoutSec: 40, timeoutMs: 45_000 },
@@ -217,7 +218,16 @@ async function windowTabChecks(ctx, windowId) {
     closed = await closeWindowTab(openedTab.tabId);
     closed = closed && (await tabCount()) === before;
   }
-  return { before, afterTab, opened, closed, method: "graft-tabs", tabId: openedTab.tabId ?? null };
+  return {
+    before,
+    afterTab,
+    opened,
+    closed,
+    method: "graft-tabs",
+    anchorTabId,
+    tabId: openedTab.tabId ?? null,
+    error: res.code === 0 ? undefined : (res.stderr || res.stdout).trim().slice(-300),
+  };
 }
 
 async function pinnedWindow(ctx, host, window2Host) {
@@ -283,7 +293,7 @@ export async function runMultiWindowAudit(ctx, host) {
   await activateChrome(ctx.chromePath);
   // System Events' Cmd+T/Cmd+W needed Accessibility and could pop an OS dialog over Chrome in a
   // headless CI session. Graft's own tab commands prove the same window behavior without it.
-  const shortcuts = await windowTabChecks(ctx, facts.windowId);
+  const shortcuts = await windowTabChecks(ctx, facts.tabId);
   const shot = await captureProof(ctx, MULTI_WINDOW_SHOT, host);
   const closing = await closeSecondWindow(ctx, second, window2Host);
   return {

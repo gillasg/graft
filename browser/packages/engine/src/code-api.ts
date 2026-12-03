@@ -346,7 +346,7 @@ var browser = Object.freeze({
     origins: async () => (await __step({op:'networkStore', target:__hostTarget(), action:'origins'})).data,
     stats: async () => (await __step({op:'networkStore', target:__hostTarget(), action:'stats'})).data,
     har: async (filter = {}) => (await __step({op:'networkStore', target:__hostTarget(), action:'har', ...__netFilter(filter)})).data,
-    save: async (name = 'network.har', filter = {}) => { var har = await browser.network.har(filter); await artifact(name, JSON.stringify(har)); return {saved: name}; },
+    save: async (name = 'network.har', filter = {}) => { var har = await browser.network.har({...filter, raw:false}); await artifact(name, JSON.stringify(har)); return {saved: name}; },
     clear: async () => (await __step({op:'networkStore', target:__hostTarget(), action:'clear'})).data,
   }),
   // What is queued or running: per-tab queues and the lock for what a step shares.
@@ -731,7 +731,7 @@ var browser = Object.freeze({
       },
       body: (id, options = {}) => __call({network:'body', target, ...options, id}),
       har: (filter = {}) => __call({network:'har', target, ...filter}),
-      save: async (name = 'network.har', filter = {}) => (await artifact(name, JSON.stringify(await __call({network:'har', target, ...filter}))), {saved: name}),
+      save: async (name = 'network.har', filter = {}) => (await artifact(name, JSON.stringify(await __call({network:'har', target, ...filter, raw:false}))), {saved: name}),
       clear: () => __call({network:'clear', target}),
       // The requests it recorded come back as an array (stop's own fields kept on it).
       stop: () => __listPromise(__networkStop(target), 'page.network.stop'),

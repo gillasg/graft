@@ -194,7 +194,10 @@ function __pageControls(arg) {
     var act = !shown(el) && el.labels && [...el.labels].find(shown) || el;
     act.setAttribute(attr, token);
     el.setAttribute('data-v-a41c7e22', token);
-    return {count: 1, control: {...describe(el), tag: el.tagName.toLowerCase(), text: cut(ownText(el), 2000)}};
+    // Tag the control itself too (state reads use this, never the label clicked for it); only
+    // fillForm's scan sets it, so a later find cannot overwrite it.
+    if (attr !== 'data-v-a41c7e20') el.setAttribute('data-v-a41c7e24', token);
+    return {count: 1, control: {...describe(el), tag: el.tagName.toLowerCase(), text: cut(ownText(el), 2000)}, controlSelector: '[data-v-a41c7e24="' + token + '"]'};
   };
   var find = () => findOne(arg.find, 'data-v-a41c7e20', arg.token, true);
   var select = () => {
@@ -253,17 +256,17 @@ function __pageControls(arg) {
     return {name, selector: '[data-v-a41c7e23="' + arg.tag + '"]'};
   };
   if (arg.mode === 'find') return find();
+  if (arg.mode === 'control') { var controlEl = deep(arg.css)[0]; return controlEl ? describe(controlEl) : null; }
   // A styled checkbox can ignore a synthetic pointer click while still reacting to its own
   // activation. page.batch falls back to this before it reports the control stuck.
   if (arg.mode === 'activate') {
-    var active = tagged('data-v-a41c7e22');
+    var active = arg.css ? deep(arg.css)[0] : tagged('data-v-a41c7e22');
     if (!active) throw new Error('STALE_REF: the control is gone');
     if (typeof active.click === 'function') active.click();
     return {activated: true, checked: active.checked === undefined ? null : active.checked};
   }
   if (arg.mode === 'findMany') {
-    // fillForm's fields: one page scan tags each control so its fill needs no second find.
-    for (var stale of deep('[data-v-a41c7e21]')) stale.removeAttribute('data-v-a41c7e21');
+    for (var stale of deep('[data-v-a41c7e21],[data-v-a41c7e24]')) { stale.removeAttribute('data-v-a41c7e21'); stale.removeAttribute('data-v-a41c7e24'); }
     return arg.finds.map((spec, index) => {
       var token = arg.token + '-' + index;
       var result = findOne(spec, 'data-v-a41c7e21', token, index === 0);
@@ -273,7 +276,7 @@ function __pageControls(arg) {
   if (arg.mode === 'select') return select();
   if (arg.mode === 'popup') return popup();
   if (arg.mode === 'pick') return pick();
-  if (arg.mode === 'cleanup') { for (var el of deep('[data-v-a41c7e20],[data-v-a41c7e22],[data-v-a41c7e21],[data-v-a41c7e23]')) { el.removeAttribute('data-v-a41c7e20'); el.removeAttribute('data-v-a41c7e22'); el.removeAttribute('data-v-a41c7e21'); el.removeAttribute('data-v-a41c7e23'); } return true; }
+  if (arg.mode === 'cleanup') { for (var elCleanup of deep('[data-v-a41c7e20],[data-v-a41c7e22],[data-v-a41c7e21],[data-v-a41c7e23],[data-v-a41c7e24]')) { elCleanup.removeAttribute('data-v-a41c7e20'); elCleanup.removeAttribute('data-v-a41c7e22'); elCleanup.removeAttribute('data-v-a41c7e21'); elCleanup.removeAttribute('data-v-a41c7e23'); elCleanup.removeAttribute('data-v-a41c7e24'); } return true; }
   return list();
 }
 // Frames worth reading: real pages, not ad or tracking frames, at most eight.
@@ -438,27 +441,36 @@ async function __locatorSelect(target, element, index, value) {
     await browser.page(target).inspect(__pageControls, {mode: 'cleanup'}).catch(function () {});
   }
 }
+// The control's own state after an action: its scanned tag, else a fresh find.
+async function __batchControl(target, op, found) {
+  var selector = (op.ready && op.ready.controlSelector) || (found && found.controlSelector);
+  if (selector) {
+    var hit = await browser.page(target).inspect(__pageControls, {mode: 'control', css: selector}).catch(function () { return null; });
+    if (hit) return hit;
+  }
+  return (await __batchFind(target, op)).control;
+}
 async function __batchCheck(target, op, found) {
   var want = op.action === 'check';
   if (found.control.checked === want) return {checked: want, unchanged: true};
   await __batchAct(target, found, 'click');
   var after;
   for (var tries = 0; tries < 5; tries++) {
-    after = (await __batchFind(target, op)).control;
-    if (after.checked === want) break;
+    after = await __batchControl(target, op, found);
+    if (after && after.checked === want) break;
     await __sleep(200);
   }
-  // A styled or covered checkbox can swallow the pointer click. Its own DOM activation is the
-  // control's real behavior, and the state is read back after it, never assumed.
-  if (after.checked !== want && ['checkbox', 'radio', 'switch'].includes(found.control.role)) {
-    await browser.page(target).inspect(__pageControls, {mode: 'activate', token: found.token}).catch(function () {});
+  // A styled or covered checkbox can swallow the click; its own DOM activation is the real behavior.
+  if ((!after || after.checked !== want) && ['checkbox', 'radio', 'switch'].includes(found.control.role)) {
+    var controlSelector = (op.ready && op.ready.controlSelector) || found.controlSelector;
+    await browser.page(target).inspect(__pageControls, {...(controlSelector ? {css: controlSelector} : {token: found.token}), mode: 'activate'}).catch(function () {});
     for (var retry = 0; retry < 5; retry++) {
-      after = (await __batchFind(target, op)).control;
-      if (after.checked === want) break;
+      after = await __batchControl(target, op, found);
+      if (after && after.checked === want) break;
       await __sleep(200);
     }
   }
-  if (after.checked !== want) throw Error('the control is still ' + (after.checked ? 'checked' : 'unchecked') + ' after clicking it');
+  if (!after || after.checked !== want) throw Error('the control is still ' + (after && after.checked ? 'checked' : 'unchecked') + ' after clicking it');
   return {checked: want};
 }
 async function __batchRun(target, op) {
@@ -513,7 +525,7 @@ function __fieldStep(hit, value) {
     target: {css: hit.selector},
     ...(action === 'fill' ? {value: String(value)} : action === 'select' ? {value} : {}),
     field: true,
-    ready: {token: hit.token, selector: hit.selector, control},
+    ready: {token: hit.token, selector: hit.selector, controlSelector: hit.controlSelector, control},
   };
 }
 async function __batchReady(target, op) {

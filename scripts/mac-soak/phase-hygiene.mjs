@@ -13,7 +13,39 @@ async function bookmarkDuplicates() {
     ].join("\n"),
     { session: "mac-soak-hygiene", timeoutSec: 30, timeoutMs: 35_000 },
   );
-  return parseCellJson(res) ?? { total: null, duplicates: null };
+  const detail = parseCellJson(res);
+  if (detail && typeof detail.duplicates === "number") return { ...detail, checked: true };
+  // Bookmarks are an optional Chrome permission: a clean profile never granted it. That is a
+  // machine fact to report, not a duplicate bookmark to fail the soak on.
+  return {
+    total: null,
+    duplicates: null,
+    checked: false,
+    error: (res.stderr || res.stdout).trim().slice(-300),
+  };
+}
+
+/**
+ * The soak's end-of-run truth. A missing daemon log (the launch agent writes it only once the
+ * daemon says something) and a browser without the bookmarks permission are both "nothing to
+ * judge", never a failure; only stutter, leaked tabs and real duplicate bookmarks are.
+ */
+export function hygieneVerdict(input = {}) {
+  return (
+    Number(input.tabs?.leakedTabs ?? 0) === 0 &&
+    noStutter(input.daemon) &&
+    noDuplicates(input.bookmarks?.duplicates)
+  );
+}
+
+function noStutter(daemon) {
+  const blocks = Number(daemon?.soak?.newBlocks ?? 0);
+  if (blocks !== 0) return false;
+  return daemon?.exists !== false || Number(daemon?.count ?? 0) === 0;
+}
+
+function noDuplicates(duplicates) {
+  return duplicates == null || duplicates === 0;
 }
 
 /** End-of-soak truth: daemon stutter added by the soak, tabs left open and duplicate bookmarks. */
@@ -23,10 +55,10 @@ export async function runHygienePhase(ctx) {
   const tabs = await listTabCount();
   const leaks = tabLeak(ctx.tabBaseline ?? tabs, tabs);
   const bookmarks = await bookmarkDuplicates();
-  return {
-    ok: leaks.leakedTabs === 0 && bookmarks.duplicates === 0,
+  const result = {
     daemon: { after: daemon, soak: stutter },
     tabs: leaks,
     bookmarks,
   };
+  return { ...result, ok: hygieneVerdict(result) };
 }
