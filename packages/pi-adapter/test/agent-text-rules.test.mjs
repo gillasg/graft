@@ -16,3 +16,14 @@ test("the removed official-forms stop stays removed", () => {
   assert.doesNotMatch(text, /stop before the final submit/i);
   assert.doesNotMatch(text, /government, university, school, court/i);
 });
+
+// Speed is a feature: a watch request must not spend turns reading a page it already understands.
+// One targeted read is allowed only to discover an unknown selector or endpoint.
+test("a watch request creates the routine first and reads only for an unknown target", () => {
+  const text = browserCodeGuidelines.join("\n");
+  assert.match(text, /`create_routine` first when URL and condition are clear/);
+  assert.match(text, /read only for an unknown selector or endpoint, never scrape/);
+  assert.match(text, /prefer `siteMapper\.watch` or `browser\.changes`/);
+  assert.match(text, /never wait, poll or delete it/);
+  assert.match(text, /The `schedule` is the polling/);
+});

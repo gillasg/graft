@@ -1,0 +1,299 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      Real-app story: each beat is a frozen page of real Graft (beats/<name>.html, written by
+      snapshot.mjs from a staging scenario), stacked as iframes in .app. The app was frozen at a
+      1440×720 viewport; .app scales it 1.0556× into the 1520×760 window, so a point (x, y) in a
+      beat is canvas (40 + 1.0556·x, 26 + 1.0556·y).
+
+      Graft's canvas is neutral: #111111 with a faint white top light. Orange (#ff9c00) is only
+      the brand/needs colour, never decoration.
+    -->
+    <style>
+      @font-face {
+        font-family: Geist;
+        src: url(geist-latin.woff2) format("woff2");
+        font-weight: 100 900;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      :root {
+        --text: #ededed;
+        --muted: #969696;
+        --faint: #7a7a7a;
+        --line: #333333;
+        --orange: #ff9c00;
+        --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      }
+      html,
+      body {
+        width: 1600px;
+        height: 900px;
+        overflow: hidden;
+        background: #111111;
+        font-family: Geist, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        color: var(--text);
+        -webkit-font-smoothing: antialiased;
+      }
+      .canvas {
+        position: relative;
+        width: 1600px;
+        height: 900px;
+        overflow: hidden;
+        background:
+          radial-gradient(900px 460px at 50% 0%, rgba(255, 255, 255, 0.045), transparent 70%),
+          #111111;
+      }
+      .cam {
+        position: absolute;
+        inset: 0;
+        transform-origin: 0 0;
+      }
+      .win {
+        position: absolute;
+        left: 40px;
+        top: 26px;
+        width: 1520px;
+        height: 760px;
+        border-radius: 14px;
+        overflow: hidden;
+        background: #111111;
+        box-shadow:
+          0 0 0 1px rgba(255, 255, 255, 0.08),
+          0 40px 120px rgba(0, 0, 0, 0.8);
+      }
+      .app {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 1440px;
+        height: 720px;
+        transform: scale(1.05556);
+        transform-origin: 0 0;
+      }
+      .app iframe {
+        position: absolute;
+        inset: 0;
+        width: 1440px;
+        height: 720px;
+        border: 0;
+        opacity: 0;
+        background: #111111;
+      }
+      .cursor {
+        position: absolute;
+        left: 0;
+        top: 0;
+        z-index: 20;
+        transform-origin: 1.8px 1.8px;
+        filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.55));
+      }
+      .shade {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 190px;
+        background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.97) 42%);
+        z-index: 30;
+      }
+      .cap {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 806px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 16px;
+        font-size: 40px;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+        z-index: 31;
+        opacity: 0;
+      }
+      .cap .n {
+        width: 50px;
+        height: 50px;
+        border-radius: 13px;
+        display: grid;
+        place-items: center;
+        font-family: var(--mono);
+        font-size: 25px;
+        font-weight: 700;
+        background: #1c1c1c;
+        color: var(--text);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+      }
+      .cap .m {
+        color: var(--muted);
+        font-weight: 560;
+      }
+      .outro {
+        position: absolute;
+        inset: 0;
+        z-index: 50;
+        opacity: 0;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        background:
+          radial-gradient(700px 420px at 50% 34%, rgba(255, 255, 255, 0.06), transparent 70%),
+          #111111;
+      }
+      .outro .logo {
+        width: 168px;
+        height: 168px;
+        display: block;
+        margin: 0 auto -6px;
+        filter: drop-shadow(0 18px 60px rgba(255, 156, 0, 0.18));
+      }
+      .outro h2 {
+        margin-top: 42px;
+        font-size: 76px;
+        line-height: 1.02;
+        font-weight: 760;
+        letter-spacing: -0.045em;
+      }
+      .outro h2 .and {
+        color: var(--muted);
+      }
+      .outro p {
+        margin-top: 22px;
+        font-size: 34px;
+        color: var(--muted);
+        font-weight: 550;
+        letter-spacing: -0.02em;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+      }
+      .outro p b {
+        color: var(--text);
+        font-weight: 650;
+      }
+      .ver {
+        font-family: var(--mono);
+        font-size: 22px;
+        font-weight: 600;
+        color: var(--text);
+        padding: 6px 13px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.07);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+      }
+      .outro .url {
+        margin-top: 46px;
+        font-family: var(--mono);
+        font-size: 22px;
+        color: var(--faint);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="canvas">
+      <div class="cam">
+        <div class="win">
+          <div class="app">
+            <!-- One iframe per beat, in order. -->
+            <iframe data-beat="ask-empty" src="beats/ask-empty.html"></iframe>
+            <iframe data-beat="ask-typed" src="beats/ask-typed.html"></iframe>
+            <iframe data-beat="working" src="beats/working.html"></iframe>
+            <iframe data-beat="answered" src="beats/answered.html"></iframe>
+            <iframe data-beat="watches" src="beats/watches.html"></iframe>
+          </div>
+        </div>
+        <!-- Graft's page cursor: black obsidian fill, bone outline, nose at (1.8, 1.8). -->
+        <div class="cursor" id="cur">
+          <svg viewBox="0 0 15 20" width="26" height="35">
+            <path
+              d="M 1.8 1.8 L 1.8 18.2 L 6.3 13.9 L 13.4 13.9 Z"
+              fill="#000"
+              stroke="rgb(243 243 241 / 90%)"
+              stroke-width="1.25"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+      </div>
+      <div class="shade"></div>
+      <div class="cap" id="cap1">
+        <span class="n">1</span><span>Tell it once. <span class="m">In your own words.</span></span>
+      </div>
+      <div class="cap" id="cap2">
+        <span class="n">2</span><span>It watches in code. <span class="m">No model per check.</span></span>
+      </div>
+      <div class="cap" id="cap3">
+        <span class="n">3</span><span>Only the change wakes it. <span class="m">You get the alert.</span></span>
+      </div>
+    </div>
+    <div class="outro">
+      <div>
+        <img class="logo" src="logo.svg" />
+        <h2>Watchers that run<br /><span class="and">as plain code.</span></h2>
+        <p>Available now in <b>Graft</b> <span class="ver">0.1.0</span></p>
+        <div class="url">github.com/gillasg/graft</div>
+      </div>
+    </div>
+    <!-- kit.js last: Kit.ready waits for the beat iframes above. -->
+    <script src="kit.js"></script>
+    <script>
+      // Everything here is in animation seconds. capture.mjs calls setup() once the beats have loaded.
+      window.setup = () => {
+        // One visibility window per beat; never pair Kit.show and Kit.hide on one element.
+        Kit.beats([
+          ["ask-empty", 0, 0.25],
+          ["ask-typed", 3.2, 0.25],
+          ["working", 6.0, 0.25],
+          ["answered", 10.4, 0.25],
+          ["watches", 15.2, 0.25],
+        ]);
+        Kit.captions([
+          ["#cap1", 0.5, 5.6],
+          ["#cap2", 6.4, 10.1],
+          ["#cap3", 10.8, 15.0],
+        ]);
+        // A small punch on each payoff; the app itself is never re-drawn.
+        Kit.punch("answered >> .transcript, answered >> main", 11.4, 1.03);
+        Kit.anim(".outro", [{ opacity: 0 }, { opacity: 1 }], { at: 16, dur: 0.6 });
+        Kit.stagger(".outro .logo, .outro h2, .outro p, .outro .url", 16.05, 0.08, "rise", {
+          y: 18,
+        });
+      };
+      window.layoutTime = 1;
+      window.placeCursor = () =>
+        Kit.measure(() => {
+          // 1.5–1.9× punch-ins. Layout time is before any camera move, so targets measure cleanly.
+          Kit.camera([
+            { t: 0, on: "full" },
+            { t: 3.0, on: "ask-typed >> textarea", s: 1.55, y: 430 },
+            { t: 6.0, on: "working >> main", s: 1.35, y: 420 },
+            { t: 10.4, on: "answered >> main", s: 1.45, y: 420 },
+            { t: 15.2, on: "watches >> main", s: 1.5, y: 420 },
+            { t: 16, on: "full" },
+          ]);
+          Kit.cursor("#cur", [
+            { t: 0, at: "ask-empty >> textarea", hidden: true },
+            { t: 2.1, at: "ask-empty >> textarea" },
+            { t: 3.2, at: "ask-typed >> textarea", click: true },
+            { t: 5.9, hidden: true },
+            { t: 10.4, at: "answered >> main", hidden: false },
+            { t: 12.0, hidden: true },
+            { t: 15.2, at: "watches >> main", hidden: false },
+            { t: 16.0, hidden: true },
+          ]);
+        });
+      Kit.timeline([
+        [10.2, 0, 10.2],
+        [5.0, 10.4, 15.2],
+        [1.0, 15.2, 15.2],
+        [3.4, 16, 16],
+      ]);
+    </script>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 ## Abilities and long jobs
 
-- **Users' words:** "automations" are routines (`graft automation`); "teach Graft a site" is mapping.
-- **Long jobs.** One `graft tool` call runs up to 60 s; for hours, start a durable
+- **Users' words:** "automations" are routines; "teach Graft a site" is mapping.
+- **Long jobs.** One `graft tool` call runs up to 60 s; for hours start a durable
   `browser.sweep`/`browser.job` and check it with `graft job`, or `graft sweep @urls.txt --pilot 5`
   (`help('sweep')`). Other state: `checkpoint`/`loadCheckpoint`.
 - **Varied samples.** A build takes 5–8 public samples (other store, region, empty record), one

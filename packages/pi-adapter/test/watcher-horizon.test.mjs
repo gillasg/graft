@@ -20,10 +20,12 @@ test("tell me when sets a watcher whose interval fits how fast the condition cha
   // The old horizon mapping (minutes 1 / a few hours 15 / a day 60 / none 360) is gone.
   assert.doesNotMatch(routine.description, /none named: 360/);
   assert.match(guidance, /Tell me when/);
-  assert.match(guidance, /how fast the watched condition changes/);
+  assert.match(guidance, /how fast the condition changes/);
   assert.match(guidance, /everyMinutes/);
-  // Lane A and path-choice: agents waited in the chat or deleted the watcher to report the event.
-  assert.match(guidance, /create_routine` within two steps/);
-  assert.match(guidance, /never wait, poll or delete it yourself/);
+  // Lane A and path-choice: agents read the page before creating the routine, or deleted the
+  // watcher to report the event. The rule now names the direct creation and the one allowed read.
+  assert.match(guidance, /create_routine` first when URL and condition are clear/);
+  assert.match(guidance, /read only for an unknown selector or endpoint, never scrape/);
+  assert.match(guidance, /never wait, poll or delete it/);
   assert.match(guidance, /browser\.snipe/);
 });

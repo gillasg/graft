@@ -158,3 +158,15 @@ test("help('video') is present and teaches raw recording and its event log", asy
   assert.match(HELP_TOPICS.video, /record stop/);
   assert.match(HELP_TOPICS.video, /record terminal/);
 });
+
+// The watch path has one job: create the routine before spending a turn on the page. A targeted
+// read is allowed only to discover a selector or endpoint the routine's check needs. Both the
+// shared guidance and the external skill must say it, and both methods must be real runtime calls.
+test("watch requests create the routine first, with one targeted read only for an unknown target", () => {
+  const text = agentText();
+  assert.match(text, /create the routine first when the URL and condition are clear/);
+  assert.match(text, /one fast check only for an unknown selector or endpoint/);
+  assert.match(text, /siteMapper\.watch\(/);
+  assert.match(text, /browser\.changes\(/);
+  assert.match(text, /never wait, poll or delete it/);
+});
