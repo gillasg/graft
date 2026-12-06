@@ -231,6 +231,11 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: graft-build
+      # Artifact zip extraction writes files in archive order, which can leave help.json slightly
+      # older than later .js files and make help-fast.ts fall back to cli-main.js.
+      - name: Refresh help index mtime
+        if: runner.os == 'Linux'
+        run: touch apps/cli/dist/help.json
       - run: pnpm build
         if: runner.os != 'Linux'
       - name: Browser unit tests
@@ -320,6 +325,9 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: graft-build
+      - name: Refresh help index mtime
+        if: runner.os == 'Linux'
+        run: touch apps/cli/dist/help.json
       - name: Cache Chrome for Testing
         uses: actions/cache@v4
         with:
