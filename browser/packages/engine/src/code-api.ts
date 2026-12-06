@@ -1,31 +1,13 @@
-import { browserEmulationShims, browserInputFieldHelpers } from "./code-api-helpers.js";
+import {
+  browserEmulationShims,
+  browserFetchCompat,
+  browserInputFieldHelpers,
+} from "./code-api-helpers.js";
 import { SOFT_BLOCK_SOURCE } from "./portal-challenge.js";
 
-// The browser_code page API, evaluated once in each chat's realm. Browser steps go through __call.
+export { browserFetchCompat };
 
-/**
- * The realm runs in the local Graft process and has no network of its own. Route plain fetch
- * through browser.fetch (the extension's host permissions and the user's cookies), so a check or
- * a cell reads the same URLs the agent could, and hand back a real Response.
- */
-export const browserFetchCompat = `
-globalThis.fetch = async function (input, init) {
-  var request = input && typeof input === 'object' && typeof input.url === 'string' ? input : undefined;
-  var url = typeof input === 'string' ? input : request ? request.url : String(input);
-  var options = Object.assign({},
-    request ? {method: request.method, headers: request.headers, body: request.body} : {},
-    init || {});
-  if (options.signal) delete options.signal;
-  var answer = await browser.fetch(url, options);
-  var headers = new Headers();
-  var raw = answer.headers || {};
-  for (var name of Object.keys(raw)) headers.set(name, String(raw[name]));
-  var body = answer.text !== undefined ? answer.text : answer.json !== undefined ? JSON.stringify(answer.json) : '';
-  var status = answer.status || 200;
-  var none = status === 204 || status === 205 || status === 304;
-  return new Response(none ? null : body, {status, headers});
-};
-`;
+// The browser_code page API, evaluated once in each chat's realm. Browser steps go through __call.
 
 export const browserCodeApi = `
 ${browserEmulationShims}
