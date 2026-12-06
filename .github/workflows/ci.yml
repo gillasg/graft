@@ -1,5 +1,11 @@
 name: CI
 
+# Linux lanes run on ubuntu-latest with a one-build artifact, a Chrome download cache and an apt
+# .deb cache, so they need no published image to be green. Once `.github/workflows/ci-image.yml`
+# has published ghcr.io/gillasg/graft-ci:chrome-157.0.8103.78 on main, the Chrome download and
+# shared-library steps can be replaced by `container: ghcr.io/gillasg/graft-ci:chrome-157.0.8103.78`
+# on the Linux jobs (the image already carries xvfb, Chrome and its libraries). That switch is
+# deliberately manual so a PR before the first publish cannot fail pulling a missing image.
 on:
   push:
     branches: [main]
@@ -14,15 +20,26 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  NODE_VERSION: 22.19.0
+  PNPM_VERSION: 11.4.0
+  CHROME_VERSION: 157.0.8103.78
+
 jobs:
-  # Decides whether a pull request touches anything but prose, and which OSes run. Pure docs PRs
+  # Decides whether a pull request touches anything but prose, and which lanes run. Pure docs PRs
   # (README, docs/, store/*.md) skip the Node and Chrome lanes; agent text under
   # browser/docs/agent/ is code. Pull requests run Linux only; a push to main, a manual run, or a
   # PR labelled `full-ci` runs every OS Graft ships to.
+  #
+  # A PR that touches only non-browser root code (`apps/daemon`, `apps/cli`, `packages`, `skills`,
+  # `scripts`) runs static + root unit and skips the real-Chrome lane. Anything under `browser/`,
+  # `apps/chrome-extension/`, or a workspace manifest runs the full browser suite, as does main,
+  # workflow_dispatch, and `full-ci`.
   changes:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      browser: ${{ steps.matrix.outputs.browser }}
       unit: ${{ steps.matrix.outputs.unit }}
       e2e: ${{ steps.matrix.outputs.e2e }}
     steps:
@@ -35,27 +52,36 @@ jobs:
           set -euo pipefail
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "browser_code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
           printf '%s\n' "$files"
           code=false
+          browser_code=false
           while IFS= read -r file; do
             [ -z "$file" ] && continue
             case "$file" in
-              browser/docs/agent/*) code=true ;;
+              browser/docs/agent/*) code=true; browser_code=true ;;
               README.md | docs/* | store/*.md) ;;
+              browser/* | apps/chrome-extension/*) code=true; browser_code=true ;;
+              package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .github/workflows/ci.yml)
+                code=true
+                browser_code=true
+                ;;
               *) code=true ;;
             esac
           done <<< "$files"
           echo "code=$code" >> "$GITHUB_OUTPUT"
-      # Linux splits the browser test files over 4 shards plus one for the canary, package, root
+          echo "browser_code=$browser_code" >> "$GITHUB_OUTPUT"
+      # Linux splits the browser test files over 8 shards plus one for the canary, package, root
       # browser tests and sweeps. Windows and macOS use 3 + 1, which keeps macOS inside GitHub's
       # 5-runner macOS concurrency cap (4 browser-e2e + 1 unit).
       - id: matrix
         shell: bash
         env:
           FULL: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          BROWSER_CODE: ${{ steps.diff.outputs.browser_code }}
         run: |
           set -euo pipefail
           lane() { # os platform binary split-count
@@ -63,34 +89,92 @@ jobs:
               [range(1; $n + 1) | {os: $os, "chrome-platform": $p, "chrome-binary": $b, shard: ., split: "\(.)/\($n)", sweeps: false}]
               + [{os: $os, "chrome-platform": $p, "chrome-binary": $b, shard: ($n + 1), split: "", sweeps: true}]'
           }
-          unit='[{"os":"ubuntu-latest","suite":"browser"},{"os":"ubuntu-latest","suite":"root"}]'
-          e2e="$(lane ubuntu-latest linux64 chrome-linux64/chrome 4)"
+          browser=false
+          if [ "$FULL" = "true" ] || [ "$BROWSER_CODE" = "true" ]; then browser=true; fi
+          unit='[{"os":"ubuntu-latest","suite":"root"}]'
+          e2e="$(lane ubuntu-latest linux64 chrome-linux64/chrome 8)"
+          if [ "$browser" = "true" ]; then
+            unit='[{"os":"ubuntu-latest","suite":"browser"},{"os":"ubuntu-latest","suite":"root"}]'
+          fi
           if [ "$FULL" = "true" ]; then
             unit="$(jq -c '. + [{"os":"windows-latest","suite":"browser"},{"os":"windows-latest","suite":"root"},{"os":"macos-26","suite":"all"}]' <<< "$unit")"
             e2e="$(jq -sc 'add' <<< "$e2e
           $(lane windows-latest win64 chrome-win64/chrome.exe 3)
           $(lane macos-26 mac-arm64 "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" 3)")"
           fi
+          echo "browser=$browser" >> "$GITHUB_OUTPUT"
           echo "unit={\"include\":$unit}" >> "$GITHUB_OUTPUT"
           echo "e2e={\"include\":$e2e}" >> "$GITHUB_OUTPUT"
-          jq . <<< "{\"unit\":$unit,\"e2e\":$e2e}"
+          jq . <<< "{\"browser\":$browser,\"unit\":$unit,\"e2e\":$e2e}"
 
-  # OS-independent static checks run once, on Linux, concurrently after one build.
-  static:
+  # One TypeScript build for every Linux lane. Static checks, unit tests and the real-Chrome
+  # shards all download this artifact instead of each running `pnpm build` (eight times before),
+  # and it expires a day later so it never piles up.
+  build:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.4.0
+          version: ${{ env.PNPM_VERSION }}
           run_install: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.19.0
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm build
-      - name: Format, lint, artifact gate (parallel)
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: graft-build
+          path: |
+            apps/daemon/dist
+            apps/cli/dist
+            packages/domain/dist
+            packages/location/dist
+            packages/protocol/dist
+            packages/store/dist
+            packages/pi-adapter/dist
+            packages/ui/dist
+            browser/apps/bridge/dist
+            browser/packages/cdp/dist
+            browser/packages/crawl/dist
+            browser/packages/credentials/dist
+            browser/packages/engine/dist
+            browser/packages/protocol/dist
+            browser/packages/site-mapper/dist
+            browser/packages/tools/dist
+            browser/apps/extension/build
+            apps/chrome-extension/native-dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # OS-independent static checks run once, on Linux, concurrently after one build.
+  static:
+    needs: [changes, build]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Download build
+        uses: actions/download-artifact@v4
+        with:
+          name: graft-build
+      # Every check is independent, so all eight run side by side instead of the old
+      # format/lint batch followed by a typecheck batch.
+      - name: Format, lint, typecheck, agent text and artifact gate (parallel)
         shell: bash
         run: |
           set -uo pipefail
@@ -98,8 +182,11 @@ jobs:
           checks=(
             "pnpm --dir browser run format:check"
             "pnpm --dir browser run lint"
+            "pnpm --dir browser run typecheck"
             "pnpm format:check"
             "pnpm lint"
+            "pnpm typecheck"
+            "pnpm agent-text:check"
             "pnpm test:artifact-gate"
           )
           pids=()
@@ -116,18 +203,13 @@ jobs:
             [ "$status" = FAILED ] && echo "::error::${checks[$i]} failed"
           done
           exit "$failed"
-      - name: Typecheck and agent text
-        run: |
-          pnpm --dir browser run typecheck
-          pnpm typecheck
-          pnpm agent-text:check
 
   # The fast lane (no browser), built once per runner, on the OSes `changes` picked.
   # Linux and Windows split browser vs root suites across 2 runners; macOS keeps one combined
   # runner so GitHub's 5-runner macOS concurrency cap does not queue browser-e2e shards.
   unit:
     name: unit (${{ matrix.os }}, ${{ matrix.suite }})
-    needs: changes
+    needs: [changes, build]
     if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
@@ -137,14 +219,20 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.4.0
+          version: ${{ env.PNPM_VERSION }}
           run_install: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.19.0
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Download build
+        if: runner.os == 'Linux'
+        uses: actions/download-artifact@v4
+        with:
+          name: graft-build
       - run: pnpm build
+        if: runner.os != 'Linux'
       - name: Browser unit tests
         if: matrix.suite == 'browser'
         run: pnpm --dir browser run test
@@ -201,13 +289,7 @@ jobs:
             packages/pi-adapter/dist
             packages/ui/dist
             browser/apps/bridge/dist
-            browser/packages/protocol/dist
-            browser/packages/credentials/dist
-            browser/packages/site-mapper/dist
-            browser/packages/crawl/dist
-            browser/packages/tools/dist
-            browser/packages/cdp/dist
-            browser/packages/engine/dist
+            browser/packages/*/dist
             apps/chrome-extension/native-dist
           if-no-files-found: error
           retention-days: 7
@@ -216,8 +298,8 @@ jobs:
   # shards (`split`), plus one shard for the canary, package, root browser tests and sweeps.
   browser-e2e:
     name: browser-e2e (${{ matrix.os }}, shard ${{ matrix.shard }})
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    needs: [changes, build]
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.browser == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -226,28 +308,33 @@ jobs:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.4.0
+          version: ${{ env.PNPM_VERSION }}
           run_install: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.19.0
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Download build
+        if: runner.os == 'Linux'
+        uses: actions/download-artifact@v4
+        with:
+          name: graft-build
       - name: Cache Chrome for Testing
         uses: actions/cache@v4
         with:
-          path: .slice0-audit/chrome-for-testing-157.0.8103.78
-          key: chrome-for-testing-157.0.8103.78-${{ matrix.chrome-platform }}
+          path: .slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}
+          key: chrome-for-testing-${{ env.CHROME_VERSION }}-${{ matrix.chrome-platform }}
       - name: Install Chrome for Testing
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $dir = ".slice0-audit/chrome-for-testing-157.0.8103.78"
+          $dir = ".slice0-audit/chrome-for-testing-$env:CHROME_VERSION"
           $bin = "$dir/${{ matrix.chrome-binary }}"
           if (-not (Test-Path -LiteralPath $bin)) {
             New-Item -ItemType Directory -Force $dir | Out-Null
             $zip = Join-Path $dir "chrome.zip"
-            Invoke-WebRequest "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/${{ matrix.chrome-platform }}/chrome-${{ matrix.chrome-platform }}.zip" -OutFile $zip
+            Invoke-WebRequest "https://storage.googleapis.com/chrome-for-testing-public/$env:CHROME_VERSION/${{ matrix.chrome-platform }}/chrome-${{ matrix.chrome-platform }}.zip" -OutFile $zip
             Expand-Archive $zip -DestinationPath $dir -Force
             Remove-Item $zip
           }
@@ -256,11 +343,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          dir=".slice0-audit/chrome-for-testing-157.0.8103.78"
+          dir=".slice0-audit/chrome-for-testing-${CHROME_VERSION}"
           bin="$dir/${{ matrix.chrome-binary }}"
           if [ ! -f "$bin" ]; then
             mkdir -p "$dir"
-            curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.78/${{ matrix.chrome-platform }}/chrome-${{ matrix.chrome-platform }}.zip" -o "$dir/chrome.zip"
+            curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/${{ matrix.chrome-platform }}/chrome-${{ matrix.chrome-platform }}.zip" -o "$dir/chrome.zip"
             unzip -q "$dir/chrome.zip" -d "$dir"
             rm -f "$dir/chrome.zip"
           fi
@@ -268,11 +355,32 @@ jobs:
           if [ "${{ runner.os }}" = "macOS" ]; then
             xattr -dr com.apple.quarantine "$dir/chrome-mac-arm64/Google Chrome for Testing.app" || true
           fi
+      # Ubuntu runners already carry xvfb and Chrome's common libraries; when they do, this is a
+      # no-op. Otherwise the .deb downloads come back from a cache, so a cold runner still skips
+      # most of apt-get's network time.
+      - name: Cache apt packages
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: .apt-cache
+          key: apt-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml', '.github/ci-image/deb.deps') }}
       - name: Install Chrome shared libraries
         if: runner.os == 'Linux'
+        shell: bash
         run: |
           set -euo pipefail
-          deps=".slice0-audit/chrome-for-testing-157.0.8103.78/chrome-linux64/deb.deps"
+          missing=""
+          for lib in libnss3.so libnspr4.so libatk-1.0.so.0 libatk-bridge-2.0.so.0 \
+            libatspi.so.0 libcups.so.2 libdrm.so.2 libgbm.so.1 libasound.so.2 \
+            libxkbcommon.so.0 libpango-1.0.so.0 libcairo.so.2 libgtk-3.so.0 \
+            libXcomposite.so.1 libXdamage.so.1 libXfixes.so.3 libXrandr.so.2; do
+            ldconfig -p | grep -q "$lib" || missing="$missing $lib"
+          done
+          if command -v xvfb-run >/dev/null && [ -z "$missing" ]; then
+            echo "xvfb and Chrome's shared libraries are already installed."
+            exit 0
+          fi
+          deps=".slice0-audit/chrome-for-testing-${CHROME_VERSION}/chrome-linux64/deb.deps"
           # One resolver pass for every dependency instead of one apt run per line.
           wanted=()
           while IFS= read -r pkg || [ -n "$pkg" ]; do
@@ -280,56 +388,60 @@ jobs:
             pkg="$(printf '%s' "$pkg" | xargs)"
             [ -n "$pkg" ] && wanted+=("$pkg")
           done < "$deps"
+          cache="$PWD/.apt-cache/archives"
+          mkdir -p "$cache/partial"
+          apt_cache=(-o "Dir::Cache::archives=$cache")
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb
-          sudo apt-get satisfy -y --no-install-recommends "${wanted[@]}"
+          sudo apt-get "${apt_cache[@]}" install -y --no-install-recommends xvfb
+          sudo apt-get "${apt_cache[@]}" satisfy -y --no-install-recommends "${wanted[@]}"
       - run: pnpm build
+        if: runner.os != 'Linux'
       - name: Canary
         if: matrix.sweeps && runner.os != 'Linux'
         working-directory: browser
         run: node --test test/canary.e2e.test.mjs
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           REQUIRE_E2E: "1"
       - name: Canary
         if: matrix.sweeps && runner.os == 'Linux'
         working-directory: browser
         run: xvfb-run -a node --test test/canary.e2e.test.mjs
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           REQUIRE_E2E: "1"
       - name: Browser tests (shard ${{ matrix.split }})
         if: matrix.split != '' && runner.os != 'Linux'
         working-directory: browser
         run: node scripts/run-tests.mjs --browser "test/*.test.mjs" --shard=${{ matrix.split }}
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
       - name: Browser tests (shard ${{ matrix.split }})
         if: matrix.split != '' && runner.os == 'Linux'
         working-directory: browser
         run: xvfb-run -a node scripts/run-tests.mjs --browser "test/*.test.mjs" --shard=${{ matrix.split }}
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
       - name: Package e2e
         if: matrix.sweeps && runner.os != 'Linux'
         run: node browser/scripts/package-e2e.mjs
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
       - name: Package e2e
         if: matrix.sweeps && runner.os == 'Linux'
         run: xvfb-run -a node browser/scripts/package-e2e.mjs
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
       - name: Root browser tests
         if: matrix.sweeps && runner.os != 'Linux'
         run: pnpm test:browser
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
       - name: Root browser tests
         if: matrix.sweeps && runner.os == 'Linux'
         run: xvfb-run -a pnpm test:browser
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
       # The real-Chrome conformance sweep: Graft's engine through the built bridge and extension
       # against the two-origin fixture site, judged against golden transcripts and pinned
       # divergences. A missing Chrome fails it. Windows reports without blocking until it has a
@@ -338,14 +450,14 @@ jobs:
         if: matrix.sweeps && runner.os == 'macOS'
         run: pnpm test:conformance
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           GRAFT_CONFORMANCE_REQUIRE: chrome
           GRAFT_CONFORMANCE_OUT: ${{ github.workspace }}/conformance-output
       - name: Conformance sweep
         if: matrix.sweeps && runner.os == 'Linux'
         run: xvfb-run -a pnpm test:conformance
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           GRAFT_CONFORMANCE_REQUIRE: chrome
           GRAFT_CONFORMANCE_OUT: ${{ github.workspace }}/conformance-output
       - name: Conformance sweep (informational)
@@ -353,7 +465,7 @@ jobs:
         continue-on-error: true
         run: pnpm test:conformance
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           GRAFT_CONFORMANCE_REQUIRE: chrome
           GRAFT_CONFORMANCE_OUT: ${{ github.workspace }}/conformance-output
       - name: Keep conformance output
@@ -368,14 +480,14 @@ jobs:
         if: matrix.sweeps && runner.os == 'macOS'
         run: pnpm test:stealth-probe
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           GRAFT_STEALTH_REQUIRE: chrome
           GRAFT_STEALTH_PROBE_OUT: ${{ github.workspace }}/stealth-probe-output/report.json
       - name: Stealth probe
         if: matrix.sweeps && runner.os == 'Linux'
         run: xvfb-run -a pnpm test:stealth-probe
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           GRAFT_STEALTH_REQUIRE: chrome
           GRAFT_STEALTH_PROBE_OUT: ${{ github.workspace }}/stealth-probe-output/report.json
       - name: Stealth probe (informational)
@@ -383,7 +495,7 @@ jobs:
         continue-on-error: true
         run: pnpm test:stealth-probe
         env:
-          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-157.0.8103.78/${{ matrix.chrome-binary }}
+          CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           GRAFT_STEALTH_REQUIRE: chrome
           GRAFT_STEALTH_PROBE_OUT: ${{ github.workspace }}/stealth-probe-output/report.json
       - name: Keep stealth probe output

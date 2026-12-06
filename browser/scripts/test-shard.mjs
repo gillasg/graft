@@ -20,11 +20,16 @@ export function parseShard(argv) {
 }
 
 // Seconds a file takes on a CI runner (Linux, real Chrome). Unlisted files count as DEFAULT_COST.
-// Measured on Linux CI, 2026-11; macOS runs bridge.e2e about twice as long, and every OS shares this table.
-// Only rough sizes matter: a stale number moves files between shards, never drops one.
+// Measured on Linux CI, 2026-11; macOS runs the bridge suites about twice as long, and every OS
+// shares this table. Only rough sizes matter: a stale number moves files between shards, never
+// drops one.
 const COST = {
-  "bridge.e2e.test.mjs": 125,
-  "pace-export.e2e.test.mjs": 195,
+  "bridge.e2e.test.mjs": 45,
+  "bridge-tabs.e2e.test.mjs": 40,
+  "bridge-tools.e2e.test.mjs": 42,
+  "pace-export.e2e.test.mjs": 63,
+  "pace-export-window.e2e.test.mjs": 63,
+  "pace-export-tail.e2e.test.mjs": 62,
   "learn-real.e2e.test.mjs": 90,
   "abilities-replay.e2e.test.mjs": 15,
   "receipts.e2e.test.mjs": 44,
