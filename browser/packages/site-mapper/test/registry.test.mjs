@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import {
@@ -69,6 +69,24 @@ test("the registry keeps the model, exports, flows and versions", async (t) => {
     events.map((e) => e.type),
     ["version", "version"],
   );
+});
+
+test("a site listing names its saved abilities, not just its operation count", async (t) => {
+  const { name } = await mapped(t);
+  assert.deepEqual((await listSites())[0].abilities, [], "no ability saved yet");
+  const folder = join(siteDir(name), "abilities");
+  await mkdir(folder, { recursive: true });
+  await writeFile(
+    join(folder, "orderLookup.json"),
+    JSON.stringify({ name: "orderLookup", site: name, ways: [] }),
+  );
+  await writeFile(
+    join(folder, "latestOrder.json"),
+    JSON.stringify({ name: "latestOrder", ways: [] }),
+  );
+  await writeFile(join(folder, "notes.txt"), "not an ability");
+  const listed = (await listSites()).find((site) => site.site === name);
+  assert.deepEqual(listed?.abilities, ["latestOrder", "orderLookup"]);
 });
 
 test("imports merge new captures into the same API", async (t) => {

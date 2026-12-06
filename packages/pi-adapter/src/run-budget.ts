@@ -7,6 +7,12 @@ import { markRunAborted, streamRetrySlot } from "./stream-retry.js";
 // text. At the limit the agent is told to stop and, after two more tool steps, the run aborts.
 
 const GRACE_STEPS = 2;
+/**
+ * Once the limit is reached the model gets two more tool steps to answer. A tool still open after
+ * this wall-clock grace is stuck (an unanswered ask_user, a hand-off nobody answers): no step will
+ * ever end, so the step grace alone would let the run hang until the caller's own timeout.
+ */
+const HARD_GRACE_MS = 15_000;
 /** browser-code-cells cuts a cell at timeoutMs plus this grace. The cap leaves room for it. */
 const CELL_EXPIRE_GRACE_MS = 5_000;
 const RESERVE_CAP_MS = 30_000;
@@ -32,6 +38,13 @@ export function cellTimeoutMs(chatId: string, capMs: number): number {
   const left = deliveryAt(clock) - clock.now();
   if (left <= CELL_EXPIRE_GRACE_MS) return 0;
   return Math.min(capMs, left - CELL_EXPIRE_GRACE_MS);
+}
+
+/** Milliseconds left before the run's minute budget ends, or undefined with no minute budget. */
+export function remainingRunMs(chatId: string): number | undefined {
+  const clock = clocks.get(chatId);
+  if (!clock) return undefined;
+  return Math.max(0, clock.started + clock.budgetMs - clock.now());
 }
 
 /** Milliseconds a model request may run, or undefined when this chat has no minute budget. */
@@ -161,6 +174,8 @@ export function watchBudget(
 ): void {
   const state = { steps: 0, cost: 0, started: now() };
   let warnedAt: number | undefined;
+  let warnedAtMs: number | undefined;
+  let openTools = 0;
   let delivering = false;
   let killed = false;
   if (chatId && budget.maxMinutes && budget.maxMinutes > 0) {
@@ -174,7 +189,8 @@ export function watchBudget(
   }
   const check = () => {
     if (warnedAt !== undefined) {
-      if (state.steps > warnedAt + GRACE_STEPS) {
+      const stuck = openTools > 0 && now() - (warnedAtMs ?? now()) >= HARD_GRACE_MS;
+      if (state.steps > warnedAt + GRACE_STEPS || stuck) {
         markRunAborted(session);
         void session.abort();
         // Once: the same branch runs again on every later tick.
@@ -190,6 +206,7 @@ export function watchBudget(
     const limit = reachedLimit(budget, state, now());
     if (!limit) return;
     warnedAt = state.steps;
+    warnedAtMs = now();
     void session.steer(steerText(limit));
   };
   const timer = budget.maxMinutes
@@ -197,7 +214,11 @@ export function watchBudget(
     : undefined;
   timer?.unref();
   const stop = session.subscribe((event) => {
-    if (event.type === "tool_execution_end") state.steps += 1;
+    if (event.type === "tool_execution_start") openTools += 1;
+    if (event.type === "tool_execution_end") {
+      openTools = Math.max(0, openTools - 1);
+      state.steps += 1;
+    }
     if (event.type === "message_end") state.cost += costOf(event.message);
     if (event.type === "agent_end") {
       if (timer) clearInterval(timer);

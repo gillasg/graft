@@ -102,17 +102,40 @@ export async function writeAtomic(path: string, content: string, mode?: number):
   if (mode && process.platform !== "win32") await chmod(path, mode);
 }
 
+/**
+ * Saved ability names on a site, read straight from disk. The abilities module imports this one,
+ * so the registry cannot import it back; the file shape (a JSON object with a `name`) is all that
+ * is needed for a listing.
+ */
+async function abilityNames(dir: string): Promise<string[]> {
+  const folder = join(dir, "abilities");
+  const files = (await readdir(folder).catch(() => [] as string[])).filter((file) =>
+    file.endsWith(".json"),
+  );
+  const names = await Promise.all(
+    files.map(async (file) => {
+      const ability = await readJson<{ name?: unknown }>(join(folder, file));
+      return typeof ability?.name === "string" ? ability.name : undefined;
+    }),
+  );
+  return names.filter((name): name is string => !!name).sort((a, b) => a.localeCompare(b));
+}
+
 export async function listSites(): Promise<
-  { site: string; operations: number; updated: string }[]
+  { site: string; operations: number; updated: string; abilities: string[] }[]
 > {
   const root = join(registryRoot(), "sites");
   const names = await readdir(root).catch(() => [] as string[]);
   const sites = await Promise.all(
     names.map(async (name) => {
       const model = await readJson<SiteModel>(join(root, name, "model.json"));
-      return model
-        ? { site: model.site, operations: model.operations.length, updated: model.generatedAt }
-        : undefined;
+      if (!model) return undefined;
+      return {
+        site: model.site,
+        operations: model.operations.length,
+        updated: model.generatedAt,
+        abilities: await abilityNames(join(root, name)),
+      };
     }),
   );
   return sites

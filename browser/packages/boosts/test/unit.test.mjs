@@ -9,6 +9,7 @@ import {
   boostFromSource,
   boostMatches,
   chromePatterns,
+  planScriptIds,
   compareVersions,
   cssSelectors,
   diffLines,
@@ -78,6 +79,25 @@ test("site rules match the URLs they should", () => {
       "https://my.bank.test/",
     ),
   );
+});
+
+test("only a script whose own rules match the page counts as running there", () => {
+  const boost = (id, js, sites) => ({ id, name: id, js, sites, enabled: true });
+  const plan = {
+    boosts: [
+      boost("badge", "console.log(1)", [{ type: "match", value: "http://127.0.0.1:8790/x3/*" }]),
+      boost("style-only", undefined, [{ type: "all" }]),
+      boost("off-here", "console.log(2)", [{ type: "all" }]),
+      boost("switched-off", "", [{ type: "all" }]),
+    ],
+    active: ["badge", "style-only"],
+    siteDisabled: false,
+    paused: false,
+  };
+  // The x3 badge boost is registered for the whole host, but its own rule never matches /m15/.
+  assert.deepEqual(planScriptIds(plan), ["sb-badge"]);
+  assert.deepEqual(planScriptIds({ ...plan, siteDisabled: true }), []);
+  assert.deepEqual(planScriptIds({ ...plan, paused: true }), []);
 });
 
 test("in-page checks agree with the matcher, and registration patterns cover them", () => {

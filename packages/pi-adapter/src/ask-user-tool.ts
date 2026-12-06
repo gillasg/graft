@@ -3,6 +3,7 @@ import { browserkitHome, saveProfileValues } from "@browserkit/tools/host";
 import { Type, type Static } from "typebox";
 import type { ToolText } from "./site-tool-output.js";
 import { openUserWait, STEERED_NOTE, untilAborted } from "./user-waits.js";
+import { remainingRunMs } from "./run-budget.js";
 
 // ask_user: the one way the agent asks the user something mid-task. The question shows in the
 // chat and, through the chat's needs-you state, on the orb in the tab the user is looking at.
@@ -10,6 +11,8 @@ import { openUserWait, STEERED_NOTE, untilAborted } from "./user-waits.js";
 // profile (`save`), and then only the field's name comes back, never the value.
 
 const WAIT_MS = 15 * 60_000;
+/** A question stops this long before the run's time budget, so the run can still answer. */
+const BUDGET_MARGIN_MS = 45_000;
 
 const Parameters = Type.Object(
   {
@@ -73,8 +76,9 @@ export async function askUser(
   input: Input,
   home = browserkitHome(),
   signal?: AbortSignal,
+  waitMs = WAIT_MS,
 ): Promise<unknown> {
-  const options = { timeout: WAIT_MS, ...(signal ? { signal } : {}) };
+  const options = { timeout: Math.max(1000, waitMs), ...(signal ? { signal } : {}) };
   const question = input.detail ? `${input.question}\n\n${input.detail}` : input.question;
   if (input.choices?.length) {
     const answer = await ui.select(question, input.choices, options);
@@ -118,7 +122,7 @@ async function askAndWait(
   try {
     // Raced too, in case a dialog ignores its signal.
     const value = await untilAborted(
-      askUser(ui, input, browserkitHome(), wait.signal),
+      askUser(ui, input, browserkitHome(), wait.signal, askWaitMs(chatId)),
       wait.signal,
       unanswered,
     );
@@ -126,6 +130,17 @@ async function askAndWait(
   } finally {
     wait.close();
   }
+}
+
+/**
+ * How long a question may wait. A run with a minute budget must still be able to answer when
+ * nobody does (a headless run, a user away): waiting past the budget only ends in a killed run
+ * with an empty answer. No budget keeps the full wait.
+ */
+export function askWaitMs(chatId: string): number {
+  const left = remainingRunMs(chatId);
+  if (left === undefined) return WAIT_MS;
+  return Math.max(1000, Math.min(WAIT_MS, left - BUDGET_MARGIN_MS));
 }
 
 export function createAskUserTool(chatId: string): ReturnType<typeof defineTool> {

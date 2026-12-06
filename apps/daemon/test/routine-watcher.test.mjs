@@ -17,7 +17,9 @@ async function runWatcher(checkResult, options = {}) {
     chatId: run.chatId,
     title: "Flight price",
     instruction: "Tell me the price dropped.",
-    check: "const p = await browser.openTab(url); 380 < 400 ? {price: 380} : false",
+    check:
+      options.check ?? "const p = await browser.openTab(url); 380 < 400 ? {price: 380} : false",
+    listen: options.listen ?? null,
     sites: [],
     enabled: true,
     deletedAt: null,
@@ -143,6 +145,38 @@ test("a scheduled browser check gets 120s and its tabs are closed outside the ce
   assert.equal(done.updates.at(-1).state, "failed");
   const thrown = await runWatcher({}, { throws: "socket closed" });
   assert.deepEqual(thrown.closed, [thrown.checks[0].chatId], "closed even when the cell throws");
+});
+
+test("a 'use listen' check with no listen filter runs on its scheduled slot", async () => {
+  const { updates, checks } = await runWatcher(
+    { value: false, output: "" },
+    { check: '"use listen";\nreturn false;' },
+  );
+  assert.equal(checks.length, 1, "the slot runs the check instead of skipping it");
+  assert.equal(updates.at(-1).state, "skipped");
+  assert.doesNotMatch(updates.at(-1).lastError, /listening routine/);
+});
+
+test("a live routine with nothing heard still runs its check on the slot as the fallback", async () => {
+  const { updates, checks } = await runWatcher(
+    { value: false, output: "" },
+    { check: "return false;", listen: { url: "/restock/" } },
+  );
+  const scheduled = checks.filter((check) => !check.code.includes("__uxLiveTabs"));
+  assert.equal(scheduled.length, 1, "the slot runs the plain check");
+  assert.equal(updates.at(-1).state, "skipped");
+  assert.doesNotMatch(updates.at(-1).lastError, /listening routine/);
+});
+
+test("a live response check with nothing heard skips its slot; the listener waits for it", async () => {
+  const { updates, checks } = await runWatcher(
+    { value: false, output: "" },
+    { check: '"use listen";\nreturn false;', listen: { url: "/restock/" } },
+  );
+  const scheduled = checks.filter((check) => !check.code.includes("__uxLiveTabs"));
+  assert.equal(scheduled.length, 0, "the listener, not the slot, runs a listening check");
+  assert.equal(updates.at(-1).state, "skipped");
+  assert.match(updates.at(-1).lastError, /listening routine: nothing heard/);
 });
 
 test("a one-site check starts with its site as the default for site.run", async () => {

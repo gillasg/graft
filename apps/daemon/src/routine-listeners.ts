@@ -1,12 +1,16 @@
 import type { RoutineRecord } from "@graft/domain";
 import { isLive } from "./routine-listen.js";
 
-// Listening routines: a check that starts with "use listen", or a routine with a live `listen`
-// filter. They run back to back instead of once per slot. Each run waits inside the browser for
-// something to happen (page.waitForResponse and the routine's check) and returns as soon as it
-// does, so the routine wakes within seconds instead of on the next minute. Scheduled slots of a
-// listening routine are skipped, unless it is a live routine with no matching tab open: then it
-// stays idle and the normal timer check runs (the fallback).
+// Listening routines: a routine with a live `listen` filter. They run back to back instead of
+// once per slot. Each pass waits inside the browser for something to happen (page.waitForResponse
+// and the routine's check) and returns as soon as it does, so the routine wakes within seconds
+// instead of on the next minute. Scheduled slots of a live routine are skipped, unless it has no
+// matching tab open: then it stays idle and the normal timer check runs (the fallback).
+//
+// A check that starts with "use listen" but has no `listen` filter is not a listener: it has no
+// response to wait on, so running it back to back only repeats a check that may open a page and
+// post its own webhook (a retry storm). Its scheduled slots run it like any other watcher, so every
+// run is recorded and a check that never hears is visible instead of silently dead.
 
 export const LISTEN_DIRECTIVE = /^\s*["']use listen["'];?/;
 export const LISTEN_TIMEOUT_MS = 58_000;
@@ -21,8 +25,9 @@ type CheckResult = { met: boolean; value?: unknown; error?: string; idle?: boole
 /**
  * One listener pass. A live routine waits on an open tab; when none matches it is idle, and a
  * check that also says "use listen" then runs on its own (it opens its page and waits there).
- * The timer skips every "use listen" routine, so without this a live listening check whose tab
- * was closed never ran again and its watcher never fired.
+ * The timer skips every live routine, so without this a live listening check whose tab was
+ * closed never ran again and its watcher never fired. A check with no listen filter is not a
+ * listener: it runs as a plain check and its scheduled slots are not skipped.
  */
 export async function listenerPass(
   routine: Pick<RoutineRecord, "check" | "listen">,
@@ -76,7 +81,7 @@ export class RoutineListeners {
   }
 
   private wanted(routine: RoutineRecord): boolean {
-    return routine.enabled && !routine.deletedAt && (isListening(routine) || isLive(routine));
+    return routine.enabled && !routine.deletedAt && isLive(routine);
   }
 
   private current(routineId: string): RoutineRecord | undefined {
@@ -96,8 +101,12 @@ export class RoutineListeners {
         idle: false,
         error: error instanceof Error ? error.message : String(error),
       }));
-      if (result.met) this.host.heard(routine, (result as { value?: unknown }).value);
-      else if (result.error) {
+      if (result.met) {
+        this.host.heard(routine, (result as { value?: unknown }).value);
+        // A pass that heard returns at once; a short pause keeps a condition that stays true
+        // from creating one run after another before the first one has started.
+        await pause(250);
+      } else if (result.error) {
         this.host.failed?.(routine, result.error);
         await pause(ERROR_BACKOFF_MS);
       } else if (result.idle)

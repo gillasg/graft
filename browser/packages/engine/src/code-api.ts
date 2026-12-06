@@ -123,6 +123,14 @@ function __refuseFileUrl(url) {
 function __originOf(url) { try { return new URL(url).origin; } catch { return ''; } }
 // The same page for openTab's reuse: the URL without its fragment or a trailing slash.
 function __sameOpenUrl(a, b) { var bare = (u) => String(u || '').split('#')[0].replace(/[/]$/, ''); return bare(a) === bare(b); }
+// The tab this chat already has on that page. A different page on the site is its own tab:
+// navigating the working tab would drop the page it held (and keep its per-tab session).
+function __openedFor(url) {
+  var direct = __opened.get(url);
+  if (direct) return direct;
+  for (const [key, target] of __opened) if (__sameOpenUrl(key, url)) return target;
+  return undefined;
+}
 var __openingOrigin = new Map();
 // Host-wide calls (cookies, the network store, the scheduler) still need a live tab to answer on.
 function __hostTarget() {
@@ -207,9 +215,11 @@ var browser = Object.freeze({
       // {browser: 'viewer'} names a profile (browser.profiles()); several and none named: the focused one.
       const clientInstanceId = await __pickClient(options, __lastTarget);
       // Parallel opens on one site (Promise.all) each get their own tab so they never stomp on one
-      // another; sequential opens on one site reuse its working tab unless {newTab: true} is passed.
+      // another. An open tab on this exact page is reused; a different page on the site opens its
+      // own tab, and {reuse: true} asks to navigate the working tab instead.
       const concurrent = (__openingOrigin.get(originKey) || 0) > 1;
-      var known = concurrent || options.newTab === true || options.new === true || options.window || options.readOnly === true || options.allowedOrigins || options.windowOf !== undefined ? undefined : (__opened.get(url) || __opened.get(originKey));
+      const freshTab = concurrent || options.newTab === true || options.new === true || options.window || options.readOnly === true || options.allowedOrigins || options.windowOf !== undefined;
+      var known = freshTab ? undefined : (__openedFor(url) || (options.reuse === true ? __opened.get(originKey) : undefined));
       if (known && __busy.has(__key(known))) known = undefined;
       if (known) {
         var busyKey = __key(known);
@@ -221,7 +231,7 @@ var browser = Object.freeze({
             await bu.use(known);
             if (options.quiet === true) await __call({quiet:{target:known, enabled:true, ...(options.ads === true ? {ads:true} : {})}});
             if (!same) await browser.page(known).navigate(url);
-            console.log('[ok] openTab reused tab ' + known.tabId + ' for ' + originKey + (same ? '' : ' (navigated)') + '; pass {newTab: true} for a separate tab');
+            console.log('[ok] openTab reused tab ' + known.tabId + ' for ' + url + (same ? '' : ' (navigated)') + '; pass {newTab: true} for a separate tab');
             return __openResult(live, true);
           }
           // A working tab the user closed is not a failure: open a fresh one and say so. One this

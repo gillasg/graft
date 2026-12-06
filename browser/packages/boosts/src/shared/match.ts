@@ -1,4 +1,4 @@
-import type { Boost, SiteRule } from "./types.js";
+import type { Boost, PagePlan, SiteRule } from "./types.js";
 
 // URL matching for every kind of site rule, plus the coarse Chrome match patterns used to
 // register scripts (the exact check runs again in the page).
@@ -83,10 +83,26 @@ function safeRegex(source: string): RegExp {
   }
 }
 
+/** Registered userScript ids carry this prefix; the boost id follows it. */
+export const SCRIPT_ID_PREFIX = "sb-";
+
 /** Whether a boost applies to a URL: any site rule matches and no exclusion does. */
 export function boostMatches(boost: Pick<Boost, "sites" | "excludes">, url: string): boolean {
   if (!boost.sites.some((rule) => ruleMatches(rule, url))) return false;
   return !(boost.excludes ?? []).some((rule) => ruleMatches(rule, url));
+}
+
+/**
+ * The registered script ids that really run on a page: saved boosts whose own site rules match
+ * this URL (not Chrome's host-widened match patterns), switched on here and carrying js.
+ */
+export function planScriptIds(
+  plan: Pick<PagePlan, "boosts" | "active" | "siteDisabled" | "paused">,
+): string[] {
+  if (plan.siteDisabled || plan.paused) return [];
+  return plan.boosts
+    .filter((boost) => plan.active.includes(boost.id) && Boolean(boost.js))
+    .map((boost) => SCRIPT_ID_PREFIX + boost.id);
 }
 
 /** Coarse match patterns for chrome.userScripts.register: a superset of what really matches. */

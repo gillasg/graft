@@ -48,7 +48,11 @@ export class RoutineScheduler {
       ),
     failed: (routine, error) => this.onCheck?.(routine, { met: false, error }),
     heard: (routine, value) => {
+      // Keep the value for the next check, but never stack a second run on one already open:
+      // a condition that stays true for a few passes must not start a run per pass.
       this.heard.set(routine.routineId, value);
+      if (this.store.listOpenRoutineRuns().some((run) => run.routineId === routine.routineId))
+        return;
       this.runNow(routine.routineId);
     },
   });
@@ -256,14 +260,20 @@ export class RoutineScheduler {
    * A live routine fires from a response with the value it heard. With no matching tab open its
    * listener stays idle and the normal timer check runs against the same realm (and the same
    * "new since last time" state), so dedupe is identical to a timer routine's.
+   *
+   * Only a `listen` filter makes a routine live. A check that merely starts with "use listen" has
+   * no response to wait on; its scheduled slots run the check like any other watcher, so the run is
+   * recorded and a check that never hears cannot leave the watcher silently dead.
    */
   private async watcherCheck(
     routine: RoutineRecord,
     run: RoutineRunRecord,
   ): Promise<{ met: boolean; value?: unknown; error?: string; reason?: string }> {
-    const live = isListening(routine) || isLive(routine);
-    const heard = live ? this.takeHeard(routine.routineId) : { met: false };
+    if (!isLive(routine)) return this.runCheck(routine, run.runId);
+    const heard = this.takeHeard(routine.routineId);
     if (heard.met) return heard;
+    // A check that also waits on responses runs from the listener instead of its slot; a plain
+    // live check (a page it reads) still runs on the slot, which is its fallback when no tab is open.
     if (isListening(routine))
       return { met: false, reason: "listening routine: nothing heard since the last slot" };
     return this.runCheck(routine, run.runId);

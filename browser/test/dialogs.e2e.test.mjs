@@ -95,6 +95,7 @@ async function checkUnasked(cell, logged, origin) {
 async function checkLeave(cell, logged, origin) {
   const next = origin + "/next";
   const left = await cell(`const page = await browser.openTab(${JSON.stringify(origin + "/leave")});
+    await page.click("p");
     await page.navigate(${JSON.stringify(next)});
     console.log("LEAVE " + JSON.stringify(await page.evaluate(() => location.href)));`);
   assert.match(logged(left.stdout, "LEAVE"), /\/next$/, left.stdout);
@@ -104,6 +105,7 @@ async function checkStay(cell, logged, origin) {
   const next = origin + "/next";
   const stayed =
     await cell(`const page = await browser.openTab(${JSON.stringify(origin + "/stay")});
+    await page.click("p");
     await page.waitForTimeout(2000);
     const moved = await page.evaluate(() => { location.href = ${JSON.stringify(next)}; return location.href; }).catch((error) => String(error));
     const url = await page.evaluate(() => location.href);

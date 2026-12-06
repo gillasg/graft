@@ -1,5 +1,6 @@
 import { startBoostEngine, type BoostEngine, type BoostEngineOptions } from "site-boosts/embed";
 import { installWire, syncAllWireTabs } from "./native-browser-wire-tabs.js";
+import { setBoostedPageScripts } from "./native-browser-password-lock.js";
 
 // Boosts from Site Boosts' engine, built into this extension: saved page changes (styles, hidden
 // elements, actions, network rules, scripts) that apply in every tab and survive restarts.
@@ -15,6 +16,7 @@ export function installBoosts(
   engine ??= startBoostEngine({ contentScript, ...options });
   const started = engine;
   installWire((url) => started.wireFor(url));
+  setBoostedPageScripts((url) => started.scriptsFor(url));
 }
 
 type Request = Record<string, unknown>;

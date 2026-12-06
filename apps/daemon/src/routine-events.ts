@@ -1,7 +1,6 @@
 import type { RoutineRecord } from "@graft/domain";
 import { appendEventLog, type GraftEventKind, type GraftEventRecord } from "@graft/location";
 import { scrubSecrets } from "@graft/protocol";
-import { isListening } from "./routine-listeners.js";
 import { isLive } from "./routine-listen.js";
 
 type FiredRoutine = Pick<
@@ -11,7 +10,7 @@ type FiredRoutine = Pick<
 
 /** What fired: a response listener, a webhook routine, or a plain watcher check. */
 export function routineEventKind(routine: FiredRoutine): GraftEventKind {
-  if (isListening(routine) || isLive(routine)) return "listener";
+  if (isLive(routine)) return "listener";
   return routine.webhook?.url ? "webhook" : "watcher";
 }
 

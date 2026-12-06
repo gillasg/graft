@@ -8,6 +8,7 @@ import { listenToScripts, scriptTabs, stopScripts } from "../background/gm.js";
 import { recordHealth } from "../background/health.js";
 import { forgetView, rememberView } from "../background/live.js";
 import { runOnce, syncScripts } from "../background/scripts.js";
+import { planScriptIds } from "../shared/match.js";
 import { cspWarning, selectorWarnings, siteRuleWarnings, type Warning } from "../shared/checks.js";
 import { planFor } from "../background/sites.js";
 import {
@@ -82,6 +83,11 @@ export interface BoostEngine {
   setEnabled(id: string, enabled: boolean): Promise<void>;
   /** The wire rules of the boosts active on this URL, as saved. */
   wireFor(url: string): Promise<unknown[]>;
+  /**
+   * The registered script ids that really run on this URL. Chrome's userScripts matches are
+   * widened to the whole host (paths are checked inside the page), so they cannot answer this.
+   */
+  scriptsFor(url: string): Promise<string[]>;
 }
 
 const partsOf = (boost: Boost): string[] =>
@@ -302,6 +308,9 @@ export function startBoostEngine(options: BoostEngineOptions): BoostEngine {
       const plan = await planFor(url);
       if (plan.siteDisabled || plan.paused) return [];
       return plan.boosts.filter((b) => plan.active.includes(b.id)).flatMap((b) => b.wire ?? []);
+    },
+    async scriptsFor(url) {
+      return planScriptIds(await planFor(url));
     },
     async setEnabled(id, enabled) {
       const boost = await patchBoost(id, { enabled });

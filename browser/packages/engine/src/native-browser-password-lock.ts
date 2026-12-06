@@ -381,6 +381,7 @@ function patternMatches(pattern: string, url: string): boolean {
 
 /** Scripts registered to run on this page (boosts, site scripts): any could read the field. */
 async function pageScripts(url: string): Promise<string[]> {
+  if (boostedScripts) return boostedScripts(url).catch(() => []);
   const api = (globalThis as { chrome?: { userScripts?: typeof chrome.userScripts } }).chrome
     ?.userScripts;
   const scripts = await api?.getScripts().catch(() => []);
@@ -391,6 +392,20 @@ async function pageScripts(url: string): Promise<string[]> {
         !(script.excludeMatches ?? []).some((pattern) => patternMatches(pattern, url)),
     )
     .map((script) => script.id);
+}
+
+/**
+ * Which boost scripts really run on a URL, from the boost engine's own site rules. Chrome's
+ * userScripts matches are widened to the whole host (paths are checked inside the page), so the
+ * registered list would flag a boost scoped to /x3/* on every page of the host and block an
+ * unrelated sign-in there with PAGE_SCRIPTS.
+ */
+let boostedScripts: ((url: string) => Promise<string[]>) | undefined;
+
+export function setBoostedPageScripts(
+  resolve: ((url: string) => Promise<string[]>) | undefined,
+): void {
+  boostedScripts = resolve;
 }
 
 /**
