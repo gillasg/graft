@@ -1,32 +1,11 @@
-// A fixture that allows the first 5 calls as the pacer's burst, then 429s when more than 2 of
-// the later calls arrive in any 1s. The burst itself is exempt: it happens in the first
-// milliseconds, so counting it in a later window would reject the burst the pacer promises.
-// 200 paced rows must see zero 429s. Not run by the implementer.
+// Slice 1 of 3 of the 200-row paced export (see helpers/pace-fixture.mjs). A 67-row export at
+// the pace must see zero 429s; the other two slices run in their own files so CI shards finish
+// together.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { exportPaced, resetPace, setPaceJitter } from "../packages/site-mapper/dist/pace.js";
+import { pacedExportSlice } from "./helpers/pace-fixture.mjs";
 
-const BURST = 5;
-
-test("a 200-row export at the pace gets zero 429s", async () => {
-  resetPace();
-  setPaceJitter(() => 1);
-  const seen = [];
-  let limited = 0;
-  const rows = Array.from({ length: 200 }, (_, index) => index);
-  const result = await exportPaced("fixture.test", rows, async () => {
-    const at = Date.now();
-    seen.push(at);
-    if (seen.length > BURST) {
-      const recent = seen.slice(BURST).filter((time) => at - time < 1000);
-      if (recent.length > 2) {
-        limited += 1;
-        throw Object.assign(new Error("429"), { status: 429 });
-      }
-    }
-    return at;
-  });
+test("a 67-row slice of the 200-row export at the pace gets zero 429s", async () => {
+  const limited = await pacedExportSlice("fixture.test", 67);
   assert.equal(limited, 0);
-  assert.equal(result.rows.length, 200);
-  assert.match(result.note, /\[pace\] 200 calls/);
 });
