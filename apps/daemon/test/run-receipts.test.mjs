@@ -119,6 +119,13 @@ test("only a create_routine with a check is a no-model watch", () => {
     deterministicWatchCall("create_routine", { check: "price < 4 ? {price} : false" }),
     true,
   );
+  assert.equal(
+    deterministicWatchCall("create_routine", {
+      checkShell: "curl -fsS localhost/stock | grep -q true",
+    }),
+    true,
+  );
+  assert.equal(deterministicWatchCall("create_routine", { check: "   " }), false);
   assert.equal(deterministicWatchCall("create_routine", { instruction: "check it" }), false);
   assert.equal(deterministicWatchCall("browser_code", { check: "x" }), false);
 });

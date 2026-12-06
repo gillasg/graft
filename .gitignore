@@ -50,6 +50,7 @@ coverage/
 !/browser/docs/agent/
 !/browser/docs/agent/**/*.md
 !/browser/skills/**/SKILL.md
+!/.agents/skills/**/SKILL.md
 !/browser/packages/*/README.md
 !/browser/packages/crawl/THIRD_PARTY_NOTICES.md
 
