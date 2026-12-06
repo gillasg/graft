@@ -1,6 +1,11 @@
+import { SOFT_BLOCK_SOURCE } from "./portal-challenge.js";
+import { DOWNLOAD_CHECK_SOURCE } from "./portal-download.js";
+
 // Capability and document hooks: events, downloads, lifts and the page's own functions.
 // Evaluated in the same sandbox realm as code-api.ts.
 export const browserCapabilityApi = `
+${SOFT_BLOCK_SOURCE}
+${DOWNLOAD_CHECK_SOURCE}
 function __event(target, event, options = {}) {
   var started = __call({op:'event',target,action:'subscribe',event,...(options.frameId ? {frameId:options.frameId,frameKey:options.frameKey} : {})});
   var id, ready = started.then(result=>{id=result.data.subscriptionId;return id;});
@@ -103,6 +108,59 @@ async function artifact(name,data) {
     at=end;
   } while(at<value.length);
   return {...result,bytes:base64?Math.floor(value.length*3/4)-(value.endsWith('==')?2:value.endsWith('=')?1:0):new TextEncoder().encode(value).length};
+}
+// page.fetchToFile: a binary file fetched by the page's own fetch inside the live tab, so Chrome's
+// TLS fingerprint, cookies and WAF tokens are the warm session's, then written to the workspace.
+// The answer is checked before it is saved: an HTML bot wall never becomes a broken PDF.
+var __downloadPacing = new Map();
+function __fetchToFileError(block) {
+  var next = block.code === 'CAPTCHA_REQUIRED'
+    ? "Next: await bu.handoff('Please finish the human check', {wait: true})"
+    : block.code === 'WAF_CHALLENGE'
+      ? "Next: open the site in its tab and let the check clear, or await bu.handoff('Please finish the check on this site', {wait: true})"
+      : block.code === 'RATE_LIMITED'
+        ? 'Next: wait before one retry, with fewer requests in parallel'
+        : 'Next: check the proxy, then retry once';
+  return Error(block.code + ': ' + block.reason + (block.vendor ? ' (' + block.vendor + ')' : '') + '; ' + next);
+}
+async function __fetchToFile(target, url, name, options = {}) {
+  var opts = typeof options === 'string' ? {expect: options} : (options || {});
+  var host = ''; try { host = new URL(String(url)).hostname; } catch {}
+  var minIntervalMs = Math.max(0, Number(opts.minIntervalMs) || 0);
+  var waitMs = __pacingDelay(__downloadPacing.get(host), Date.now(), minIntervalMs);
+  __downloadPacing.set(host, Date.now() + waitMs);
+  if (waitMs) await new Promise((done) => setTimeout(done, waitMs));
+  var maxBytes = Math.max(1000000, Math.min(Number(opts.maxBytes) || 67108864, 134217728));
+  var reply;
+  try {
+    reply = await browser.page(target).evaluate(async (arg) => {
+      var response = await fetch(arg.url, {credentials: 'include', method: arg.method, headers: arg.headers, ...(arg.body ? {body: arg.body} : {})});
+      var bytes = new Uint8Array(await response.arrayBuffer());
+      var head = '', headEnd = Math.min(bytes.length, 4096);
+      for (var index = 0; index < headEnd; index += 1) head += String.fromCharCode(bytes[index]);
+      var cap = Math.min(bytes.length, arg.maxBytes), binary = '';
+      for (var at = 0; at < cap; at += 32768) binary += String.fromCharCode.apply(null, bytes.subarray(at, Math.min(at + 32768, cap)));
+      return {status: response.status, contentType: response.headers.get('content-type') || '', head: head, base64: btoa(binary), bytes: bytes.length, truncated: bytes.length > cap, url: response.url || arg.url};
+    }, {url: String(url), method: String(opts.method || 'GET'), headers: opts.headers || {}, body: opts.body ? String(opts.body) : '', maxBytes: maxBytes});
+  } catch (error) {
+    var message = String(error && error.message || error);
+    var failed = __detectSoftBlock({netError: message, repeatedEmpty: 2});
+    if (failed) throw __fetchToFileError(failed);
+    // A warm tab's own fetch failing is not a dead host: it is the silent block a burst produces.
+    throw __fetchToFileError({code: 'WAF_CHALLENGE', reason: 'the page fetch failed in a warm tab (' + message.slice(0, 160) + '), which is a silent block, not a dead host', retryable: false});
+  }
+  if (reply.truncated) throw Error('TOO_LARGE: ' + reply.bytes + ' bytes is over the ' + maxBytes + '-byte limit for page.fetchToFile; raise {maxBytes} or fetch it in pieces');
+  var block = __detectSoftBlock({status: reply.status, contentType: reply.contentType, body: reply.head, expected: opts.expect});
+  if (block) throw __fetchToFileError(block);
+  if (opts.expect) {
+    var check = __checkDownloadContent({expect: opts.expect, contentType: reply.contentType, head: reply.head, bytes: reply.bytes, status: reply.status});
+    if (!check.ok) throw __fetchToFileError({code: 'WAF_CHALLENGE', reason: check.reason, retryable: false});
+  } else if (!reply.bytes) {
+    throw __fetchToFileError({code: 'WAF_CHALLENGE', reason: 'the response had no bytes', retryable: false});
+  }
+  if (reply.status >= 400) throw Error('SITE_BROKEN: HTTP ' + reply.status + ' from ' + url + '; nothing was saved');
+  var saved = await artifact(name, reply.base64);
+  return {path: (saved && (saved.path || saved.name)) || name, name: name, bytes: reply.bytes, status: reply.status, url: reply.url, contentType: reply.contentType, ...(opts.expect ? {expect: opts.expect} : {}), ...(waitMs ? {waitedMs: waitMs} : {})};
 }
 // {partial: true} keeps a partial answer under partial/: it is what a stopped or budget-limited run delivers from.
 var __checkpointName=(name,options)=>options&&options.partial?'partial/'+String(name):name;

@@ -1,5 +1,6 @@
 import { evalIsolated } from "./cdp/isolated-world.js";
 import { humanOn, noteChallengeSeen } from "./native-browser-human-input.js";
+import { portalHooks } from "./portal-hooks.js";
 
 // A bot-check interstitial (Cloudflare's "Just a moment...", its cf-challenge form) is quiet on
 // the network while its script works out the challenge, then reloads into the real page. A sleep
@@ -61,7 +62,15 @@ export async function probeChallenge(debuggee: chrome.debugger.Debuggee): Promis
   const value = result?.result?.value;
   const vendors = Array.isArray(value?.vendors) ? value.vendors.map(String) : [];
   const probe = { challenge: value?.challenge === true, vendors };
-  if (probe.challenge || vendors.length) noteChallengeSeen(debuggee.tabId);
+  if (probe.challenge || vendors.length) {
+    noteChallengeSeen(debuggee.tabId);
+    portalHooks.emitChallengeDetected({
+      ...(debuggee.tabId !== undefined ? { tabId: debuggee.tabId } : {}),
+      vendors,
+      challenge: probe.challenge,
+      source: "page",
+    });
+  }
   return probe;
 }
 

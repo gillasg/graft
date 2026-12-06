@@ -43,19 +43,29 @@ const { navigationError, navigateResultError } =
   await import("../dist/native-browser-load-result.js");
 const { errorCode } = await import("../dist/native-browser-common.js");
 
-test("a SOCKS/proxy/TLS failure is NETWORK with its own hint, never CHROME_ERROR", () => {
+test("a SOCKS/proxy/tunnel failure is PROXY_ERROR with its own hint, never CHROME_ERROR", () => {
   const cases = [
     ["net::ERR_SOCKS_CONNECTION_FAILED", /proxy between this browser and the site failed/],
     ["net::ERR_PROXY_CONNECTION_FAILED", /proxy between this browser and the site failed/],
     ["net::ERR_TUNNEL_CONNECTION_FAILED", /proxy between this browser and the site failed/],
-    ["net::ERR_CERT_AUTHORITY_INVALID", /security certificate was refused/],
-    ["net::ERR_SSL_PROTOCOL_ERROR", /security certificate was refused/],
-    ["net::ERR_NAME_NOT_RESOLVED", /site could not be reached/],
   ];
   for (const [chromeError, hint] of cases) {
     const error = navigationError(chromeError, "https://site.test/");
-    assert.equal(error.message, "NETWORK", chromeError);
+    assert.equal(error.message, "PROXY_ERROR", chromeError);
     assert.equal(error.detail, "navigation failed: " + chromeError, chromeError);
+    const text = describeError("PROXY_ERROR", error.detail);
+    assert.match(text, hint, chromeError);
+    assert.doesNotMatch(text, /Chrome refused/, chromeError);
+    assert.equal(errorCode(new Error(error.detail)), "PROXY_ERROR", chromeError);
+  }
+  // Certificates and connection failures stay NETWORK.
+  for (const [chromeError, hint] of [
+    ["net::ERR_CERT_AUTHORITY_INVALID", /security certificate was refused/],
+    ["net::ERR_SSL_PROTOCOL_ERROR", /security certificate was refused/],
+    ["net::ERR_NAME_NOT_RESOLVED", /site could not be reached/],
+  ]) {
+    const error = navigationError(chromeError, "https://site.test/");
+    assert.equal(error.message, "NETWORK", chromeError);
     const text = describeError("NETWORK", error.detail);
     assert.match(text, hint, chromeError);
     assert.doesNotMatch(text, /Chrome refused/, chromeError);
@@ -76,7 +86,7 @@ test("a CDP navigate answer with errorText fails at once instead of waiting out 
   await assert.rejects(
     navigateReady(7, "https://site.test/", 30_000, "https://ref.test/"),
     (error) => {
-      assert.equal(error.message, "NETWORK");
+      assert.equal(error.message, "PROXY_ERROR");
       assert.match(error.detail, /ERR_SOCKS_CONNECTION_FAILED/);
       return true;
     },

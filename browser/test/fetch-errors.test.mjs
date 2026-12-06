@@ -16,6 +16,9 @@ test("net:: codes become the kind an agent acts on", () => {
   assert.equal(kindOfNetError("net::ERR_SSL_PROTOCOL_ERROR"), "tls");
   assert.equal(kindOfNetError("net::ERR_CONNECTION_REFUSED"), "refused");
   assert.equal(kindOfNetError("net::ERR_CONNECTION_RESET"), "reset");
+  assert.equal(kindOfNetError("net::ERR_SOCKS_CONNECTION_FAILED"), "proxy");
+  assert.equal(kindOfNetError("net::ERR_PROXY_CONNECTION_FAILED"), "proxy");
+  assert.equal(kindOfNetError("net::ERR_TUNNEL_CONNECTION_FAILED"), "proxy");
   assert.equal(kindOfNetError("net::ERR_EMPTY_RESPONSE"), "reset");
   assert.equal(kindOfNetError("net::ERR_CONNECTION_TIMED_OUT"), "timeout");
   assert.equal(kindOfNetError("net::ERR_BLOCKED_BY_CLIENT"), "blocked-page");

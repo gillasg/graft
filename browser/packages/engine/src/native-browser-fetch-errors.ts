@@ -3,7 +3,8 @@
 // would not make (CORS or headers), or a block page answered by the network. Chrome reports most of
 // these as an opaque "Failed to fetch", so the kind is read from a probe of the same host.
 
-export type FetchKind = "dns" | "tls" | "refused" | "reset" | "timeout" | "cors" | "blocked-page";
+export type FetchKind =
+  "dns" | "tls" | "refused" | "reset" | "timeout" | "cors" | "blocked-page" | "proxy";
 
 /** What a probe of the host found, when one was run. */
 export interface Probe {
@@ -24,6 +25,7 @@ export interface FetchDiagnosis {
 }
 
 const NET_KINDS: readonly [RegExp, FetchKind][] = [
+  [/ERR_(SOCKS|PROXY|TUNNEL)_\w+/, "proxy"],
   [/ERR_(NAME_NOT_RESOLVED|NAME_RESOLUTION_FAILED|DNS_)/, "dns"],
   [/ERR_(CERT_|SSL_|TLS_|BAD_SSL_)/, "tls"],
   [/ERR_CONNECTION_REFUSED/, "refused"],
@@ -73,6 +75,8 @@ const PHRASE: Record<FetchKind, (host: string) => string> = {
   timeout: (host) => `no answer from ${host} in time`,
   cors: (host) => `${host} answered, but the browser refused the request (CORS or headers)`,
   "blocked-page": (host) => `${host} answered with a block page, not the site`,
+  proxy: (host) =>
+    `the proxy between this browser and ${host} failed (SOCKS or tunnel): check the proxy, then retry once`,
 };
 
 /** The readable message plus the machine-readable fields browser.fetch puts on the error. */

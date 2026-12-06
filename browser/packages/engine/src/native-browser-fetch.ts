@@ -12,6 +12,9 @@ import { HostBudget } from "./native-browser-rate.js";
 import { engineConfig } from "./engine-config.js";
 import { assertBrowserNetwork } from "./native-browser-dns.js";
 import { fetchInTab, ownedTabOn, redirectRefusal } from "./native-browser-fetch-tab.js";
+import { detectSoftBlock, PortalBlockError, type SoftBlock } from "./portal-challenge.js";
+import { bytesHead, checkDownloadContent } from "./portal-download.js";
+import { portalHooks } from "./portal-hooks.js";
 
 const MAX_TEXT = 5_000_000;
 const MAX_BINARY = 16_000_000;
@@ -35,6 +38,12 @@ interface FetchRequest {
   credentials?: "include" | "omit";
   /** "auto" (default): JSON when it parses, else text. "base64" for binary files. */
   as?: "auto" | "text" | "base64";
+  /**
+   * What the caller needs. When the site answers with an HTML bot wall (200 text/html) instead,
+   * the fetch fails with WAF_CHALLENGE/CAPTCHA_REQUIRED/RATE_LIMITED instead of handing back the
+   * wall as the data.
+   */
+  expect?: "json" | "pdf" | "binary" | "zip" | "png" | "jpeg" | "text";
   timeoutMs?: number;
 }
 
@@ -101,13 +110,67 @@ export async function fetchCall(
     ...(fetched.redirected || response.redirected ? { redirected: true, finalUrl } : {}),
     ...(rateWaitMs ? { rateWaitMs } : {}),
   };
+  const contentType = response.headers.get("content-type") ?? "";
+  portalHooks.emitNetworkResponse({
+    url: finalUrl,
+    status: response.status,
+    ...(contentType ? { contentType } : {}),
+    ...(response.headers.get("content-length")
+      ? { headers: { "content-length": response.headers.get("content-length") as string } }
+      : {}),
+  });
   if ((response.status === 401 || response.status === 403) && !split.referer && !split.origin)
     result.hint =
       "A site that refuses a bare request usually wants the page's Referer/Origin or a session " +
       "cookie: retry with referer/origin of the page (pass {headers: {referer, origin}}, or " +
       "asOrigin: true on browser.fetch), or call from the site's own tab with page.fetchJson(url) " +
       "so cookies and headers match. The body below is the refusal, not the answer.";
-  if (request.as === "base64") return { ...result, ...(await base64(response)) };
+  const expected = request.expect;
+  if (expected || request.as === "base64") {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const head = bytesHead(bytes);
+    const block = detectSoftBlock({
+      status: response.status,
+      contentType,
+      headers: Object.fromEntries(response.headers),
+      body: head,
+      ...(expected ? { expected } : {}),
+    });
+    if (block) throw blockFailure(block, finalUrl);
+    if (expected) {
+      const check = checkDownloadContent({
+        expect: expected,
+        contentType,
+        head,
+        bytes: bytes.byteLength,
+        status: response.status,
+      });
+      if (!check.ok)
+        throw blockFailure(
+          {
+            code: "WAF_CHALLENGE",
+            reason: check.reason ?? "the answer was not the file that was expected",
+            retryable: false,
+          },
+          finalUrl,
+        );
+      if (expected === "json") {
+        try {
+          return { ...result, json: JSON.parse(new TextDecoder().decode(bytes)) as unknown };
+        } catch {
+          throw new Error(
+            `SITE_BROKEN: expected JSON from ${finalUrl}, but the answer was not JSON`,
+          );
+        }
+      }
+      if (expected !== "text") return { ...result, ...base64Bytes(bytes) };
+      return {
+        ...result,
+        text: new TextDecoder().decode(bytes).slice(0, MAX_TEXT),
+      };
+    }
+    return { ...result, ...base64Bytes(bytes) };
+  }
   const text = await response.text();
   // A refusal page is kept, but bounded: enough to read a reason, not a 5 MB error page.
   const cap = response.ok ? MAX_TEXT : Math.min(MAX_TEXT, 200_000);
@@ -115,7 +178,14 @@ export async function fetchCall(
     try {
       return { ...result, json: JSON.parse(text) as unknown };
     } catch {
-      // Not JSON: return the text.
+      // Not JSON: a known bot wall or CAPTCHA is named; anything else falls back to text.
+      const block = detectSoftBlock({
+        status: response.status,
+        contentType,
+        headers: Object.fromEntries(response.headers),
+        body: text.slice(0, 20_000),
+      });
+      if (block) throw blockFailure(block, finalUrl);
     }
   }
   return {
@@ -123,6 +193,25 @@ export async function fetchCall(
     text: text.length > cap ? text.slice(0, cap) : text,
     ...(text.length > cap ? { truncated: true, length: text.length } : {}),
   };
+}
+
+/** A soft block is named once and emitted, so a local listener sees the same reason. */
+function blockFailure(block: SoftBlock, url: string): PortalBlockError {
+  portalHooks.emitChallengeDetected({
+    url,
+    vendors: block.vendor ? [block.vendor] : [],
+    block,
+    source: "fetch",
+  });
+  return new PortalBlockError(block);
+}
+
+function base64Bytes(bytes: Uint8Array): Record<string, unknown> {
+  if (bytes.byteLength > MAX_BINARY) return { truncated: true, bytes: bytes.byteLength };
+  let binary = "";
+  for (let index = 0; index < bytes.byteLength; index += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  return { base64: btoa(binary), bytes: bytes.byteLength };
 }
 
 /** Headers a redirect to another origin must not carry (fetch's own redirect rule). */
@@ -399,13 +488,4 @@ async function blockPageProbe(url: URL): Promise<HostProbe> {
   if (url.protocol !== "https:") return {};
   const probe = await navigateProbe(new URL(`http://${url.host}/`));
   return probe.loaded && looksLikeBlockPage(probe, url.hostname) ? probe : {};
-}
-
-async function base64(response: Response): Promise<Record<string, unknown>> {
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_BINARY) return { truncated: true, bytes: bytes.byteLength };
-  let binary = "";
-  for (let index = 0; index < bytes.byteLength; index += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-  return { base64: btoa(binary), bytes: bytes.byteLength };
 }
