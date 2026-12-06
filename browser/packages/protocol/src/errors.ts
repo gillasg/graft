@@ -143,6 +143,18 @@ export const ERRORS = {
     "the site answered with an error or changed: retry once, then use the page instead",
   ],
   NETWORK: ["page", "the site could not be reached: retry once, then report it"],
+  PROXY_ERROR: [
+    "page",
+    "the proxy between this browser and the site failed (SOCKS or tunnel): check the proxy, then retry once",
+  ],
+  WAF_CHALLENGE: [
+    "page",
+    "the site answered with a bot-wall page instead of its data: open the site in its tab, let the check clear, then read what the page shows; do not retry the request in a loop",
+  ],
+  CAPTCHA_REQUIRED: [
+    "page",
+    "the site wants a human check (CAPTCHA): finish it in the tab, or bu.handoff('Please finish the check'), then continue",
+  ],
   ABILITY_NEEDS: [
     "ours",
     "this host cannot run that way of the ability: run it where a browser is attached",
@@ -217,6 +229,10 @@ export function plainEnglishOf(code: string, detail = ""): string {
     return "I stopped because a step hit its time limit or a per-run cap, not because the site failed. I can carry on from here in a fresh step.";
   if (code === "RATE_LIMITED")
     return "The site asked me to slow down, so I paused instead of sending more requests. I can retry after a short wait.";
+  if (code === "PROXY_ERROR")
+    return "The proxy between Chrome and the site did not answer, so nothing reached the site. Check the proxy, then I can try once more.";
+  if (code === "WAF_CHALLENGE" || code === "CAPTCHA_REQUIRED")
+    return "The site is showing a human check instead of its data. Nothing is broken: please finish the check in Chrome and I can continue.";
   return "";
 }
 
@@ -310,13 +326,9 @@ function protectedPageNext(code: string, detail: string): string {
   return "ask_user: That is a Chrome settings page, which I cannot open or change. Could you make that change yourself?";
 }
 
-// Chrome's own connection failures: the proxy, the TLS certificate, or the route to the site. None
-// of them is Chrome refusing the step, so they are NETWORK, each with what actually went wrong.
+// Chrome's own connection failures: the proxy, the TLS certificate, or the route to the site. A
+// proxy failure keeps its own code (PROXY_ERROR), so it is not mistaken for a site that is down.
 const NET_ERROR: ReadonlyArray<[RegExp, string]> = [
-  [
-    /net::ERR_(SOCKS|PROXY|TUNNEL)_\w+/,
-    "the proxy between this browser and the site failed: retry once; if it keeps failing, the proxy is down, so tell the user",
-  ],
   [
     /net::ERR_(CERT|SSL)_\w+|net::ERR_BAD_SSL_CLIENT_AUTH_CERT/,
     "the site's security certificate was refused (expired, wrong name or untrusted): do not retry; report it",
@@ -327,8 +339,11 @@ const NET_ERROR: ReadonlyArray<[RegExp, string]> = [
   ],
 ];
 
-/** NETWORK for Chrome's net::ERR_* connection, proxy and certificate failures; else undefined. */
-export function chromeNetErrorCode(message: string): "NETWORK" | undefined {
+const PROXY_NET_ERROR = /net::ERR_(SOCKS|PROXY|TUNNEL)_\w+/;
+
+/** PROXY_ERROR for a SOCKS, proxy or tunnel failure; NETWORK for other net:: errors; else undefined. */
+export function chromeNetErrorCode(message: string): "NETWORK" | "PROXY_ERROR" | undefined {
+  if (PROXY_NET_ERROR.test(message)) return "PROXY_ERROR";
   return NET_ERROR.some(([pattern]) => pattern.test(message)) ? "NETWORK" : undefined;
 }
 
@@ -557,6 +572,7 @@ const NAMED: ReadonlyArray<[RegExp, ErrorCode]> = [
   [/^No page is open yet/, "INVALID_TARGET"],
   [/before using an id/, "STALE_REF"],
   [/^Failed to fetch$/, "NETWORK"],
+  [/net::ERR_(SOCKS|PROXY|TUNNEL)_/, "PROXY_ERROR"],
   [
     /net::ERR_(SOCKS|PROXY|TUNNEL|CERT|SSL|NAME_NOT_RESOLVED|CONNECTION|ADDRESS_UNREACHABLE|INTERNET_DISCONNECTED|TIMED_OUT)/,
     "NETWORK",

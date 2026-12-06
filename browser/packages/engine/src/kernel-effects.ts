@@ -81,9 +81,18 @@ export const EFFECTS = [
   {
     name: "net.fetch",
     call: "browser.fetch(url, options)",
-    does: "fetches with the user's cookies and no tab; the first fetch to a mapped site lists its operations as mapped, and the third not-found address on one site stops with URL_GUESSING unless {expectMissing: true}",
+    does: "fetches with the user's cookies and no tab; the first fetch to a mapped site lists its operations as mapped, and the third not-found address on one site stops with URL_GUESSING unless {expectMissing: true}; {expect: 'json'|'pdf'|...} fails with a named soft block when the answer is an HTML bot wall, and a blocked host stays quiet during its cooldown",
     needs: ["site"],
-    errors: ["NETWORK", "BOT_WALL", "TIMEOUT", "URL_GUESSING"],
+    errors: [
+      "NETWORK",
+      "PROXY_ERROR",
+      "BOT_WALL",
+      "WAF_CHALLENGE",
+      "CAPTCHA_REQUIRED",
+      "RATE_LIMITED",
+      "TIMEOUT",
+      "URL_GUESSING",
+    ],
   },
   {
     name: "site.call",

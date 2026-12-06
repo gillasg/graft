@@ -1,4 +1,5 @@
 import { browserEmulationShims, browserInputFieldHelpers } from "./code-api-helpers.js";
+import { SOFT_BLOCK_SOURCE } from "./portal-challenge.js";
 
 // The browser_code page API, evaluated once in each chat's realm. Browser steps go through __call.
 
@@ -28,6 +29,7 @@ globalThis.fetch = async function (input, init) {
 
 export const browserCodeApi = `
 ${browserEmulationShims}
+${SOFT_BLOCK_SOURCE}
 // What the engine's strict step schema accepts of a locator; filters and regexes resolve in the page.
 function __wire(element) {
   var keys = element.kind === 'locator' ? ['kind','role','name','exact','scope'] : element.kind === 'query' ? ['kind','by','value','exact','scope'] : null;
@@ -750,13 +752,23 @@ var browser = Object.freeze({
       var result = await browser.page(target).evaluate(async ({url, init}) => {
         var response = await fetch(url, {credentials: 'include', ...init});
         var text = await response.text();
-        try { return {status: response.status, data: JSON.parse(text)}; } catch { return text.length > 200000 ? {status: response.status, tooLarge: text.length} : {status: response.status, text}; }
+        var contentType = response.headers.get('content-type') || '';
+        try { return {status: response.status, contentType, data: JSON.parse(text)}; } catch { return text.length > 200000 ? {status: response.status, contentType, tooLarge: text.length} : {status: response.status, contentType, text}; }
       }, {url, init});
+      // A 200 text/html bot wall where JSON was expected is named, not parsed as data.
+      var block = __detectSoftBlock({status: result.status, contentType: result.contentType, body: String(result.text !== undefined ? result.text : result.data || '').slice(0, 20000), expected: 'json'});
+      if (block) throw Error(block.code + ': ' + block.reason + (block.vendor ? ' (' + block.vendor + ')' : '') + '; Next: open the site in its tab and let the check clear, or bu.handoff');
       // Never hand back cut text: a script saving it would write a corrupt file without knowing.
       if (result.tooLarge) throw Error('TOO_LARGE: ' + url + ' returned ' + result.tooLarge + ' characters of non-JSON text, over the 200000 limit. Read it in slices in the page: page.evaluate(async () => (await (await fetch(url)).text()).slice(0, 200000)), then .slice(200000, 400000), and so on.');
       if (result.status >= 400) throw Error('HTTP ' + result.status + ' from ' + url + ': ' + JSON.stringify(result.data ?? result.text).slice(0, 300));
       return result.data ?? result.text;
     },
+    // Fetches a file with the page's own fetch inside this live tab (Chrome's TLS fingerprint,
+    // cookies and WAF tokens stay the warm session's), checks its type and magic bytes, then
+    // saves it to the workspace. {expect: 'pdf'|'json'|'zip'|'png'|'jpeg'|'binary'|'text'} rejects
+    // an HTML bot wall instead of writing a broken file; {minIntervalMs} paces this host across
+    // calls in the same session. Returns {path, bytes, status, url, contentType}.
+    fetchToFile: (url, name, options = {}) => __fetchToFile(target, url, name, options),
     // Hands this tab to the user: it stays open after the run instead of being tidied away.
     keep: () => { __keptTabs.add(target.tabId); return __call({tabs:'keep', tabIds:[target.tabId]}); },
     close: () => browser.closeTab(target),

@@ -126,6 +126,12 @@ export const ERROR_NEXT: Record<ErrorCode, NextFn | null> = {
   BOT_WALL: readState,
   SITE_BROKEN: readState,
   NETWORK: readState,
+  // The proxy is down: the same call would fail the same way.
+  PROXY_ERROR: null,
+  // The page is a bot wall. Read it in the tab; repeating the fetch extends the block.
+  WAF_CHALLENGE: null,
+  // A human check is the only way through.
+  CAPTCHA_REQUIRED: null,
   ABILITY_NEEDS: tabs,
   ABILITY_FAILED: readPage,
   ABILITY_INPUT: help,
@@ -151,6 +157,10 @@ export const NO_NEXT_REASON: Partial<Record<ErrorCode, string>> = {
   WRITE_UNCERTAIN:
     "the write may already have reached the site; repeating it could apply it twice, so read the site back first",
   RATE_LIMITED: "a retry right now repeats the limit; wait, then open fewer tabs in parallel",
+  PROXY_ERROR: "the proxy is down; repeating the same call fails the same way",
+  WAF_CHALLENGE:
+    "the site answered with a bot wall; repeating the request extends the block, so open the tab and clear it there",
+  CAPTCHA_REQUIRED: "a human check is the only way through; repeating the request cannot pass it",
   REPLAY_ORIGIN:
     "the message names the page to open; a fixed next call would open the wrong origin",
   INTERNAL: "an unexpected failure is a bug; repeating the same call repeats it",

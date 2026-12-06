@@ -94,11 +94,21 @@ function pick(api, name, context = {}) {
   return vm.runInContext(name, sandbox);
 }
 
-test("SOCKS, proxy and certificate failures are NETWORK with their own hint", () => {
+test("proxy failures are PROXY_ERROR; certificate and connection failures are NETWORK", () => {
   for (const [error, hint] of [
     ["net::ERR_SOCKS_CONNECTION_FAILED", /proxy/],
     ["net::ERR_PROXY_CONNECTION_FAILED", /proxy/],
     ["net::ERR_TUNNEL_CONNECTION_FAILED", /proxy/],
+  ]) {
+    assert.equal(chromeNetErrorCode(error), "PROXY_ERROR", error);
+    assert.equal(classifyError(new Error("navigation failed: " + error)), "PROXY_ERROR", error);
+    const frame = sent("PROXY_ERROR", "navigation failed: " + error);
+    assert.equal(frame.code, "PROXY_ERROR");
+    const text = describeError("PROXY_ERROR", "navigation failed: " + error);
+    assert.match(text, hint, text);
+    assert.doesNotMatch(text, /Chrome refused/);
+  }
+  for (const [error, hint] of [
     ["net::ERR_CERT_AUTHORITY_INVALID", /certificate/],
     ["net::ERR_CERT_DATE_INVALID", /certificate/],
     ["net::ERR_NAME_NOT_RESOLVED", /could not be reached/],

@@ -30,6 +30,7 @@ import { keepClosedTab } from "./native-browser-network-closed.js";
 import { rememberSessionHeaders, sessionHeadersFor } from "./native-browser-session-headers.js";
 import { hideSecrets } from "./native-browser-secrets.js";
 import { recordGlobalEntry } from "./network-store.js";
+import { emitNetworkResponseHook } from "./portal-network-hook.js";
 // Network recording for learning a site's own APIs. While a tab records, its API traffic is
 // kept with full headers (cookies included), the script that made each call, request and
 // response bodies (captured as each request finishes, before navigation discards them),
@@ -244,7 +245,7 @@ function requestWillBeSent(recorder: Recorder, params: Params): void {
   }
 }
 
-function responseReceived(recorder: Recorder, params: Params): void {
+function responseReceived(recorder: Recorder, params: Params, tabId: number): void {
   const entry = recorder.entries.get(String(params.requestId));
   const response = params.response as Params | undefined;
   if (!entry || !response) return;
@@ -261,8 +262,8 @@ function responseReceived(recorder: Recorder, params: Params): void {
     entry.privateNetwork =
       `PRIVATE_NETWORK: the request reached ${privateRemote} after the URL preflight; ` +
       "this is a DNS-rebinding result, not an allowed destination";
+  emitNetworkResponseHook(tabId, entry, response);
 }
-
 function loadingFinished(recorder: Recorder, params: Params, tabId: number): void {
   const entry = recorder.entries.get(String(params.requestId));
   if (!entry) return;

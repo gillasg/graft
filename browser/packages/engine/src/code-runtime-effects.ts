@@ -39,6 +39,8 @@ import { permissionCall } from "./native-browser-permissions.js";
 import { googleCall } from "./native-browser-google.js";
 import { fetchCall, isFetchRequest, type HopCheck } from "./native-browser-fetch.js";
 import { mappedNotice, noteFetchStatus } from "./native-browser-fetch-guard.js";
+import { PortalBlockError } from "./portal-challenge.js";
+import { hostIncidents } from "./portal-cooldown.js";
 import { noteChallengeSeen } from "./native-browser-human-input.js";
 import { clawsCall } from "./native-browser-claws.js";
 import {
@@ -181,7 +183,16 @@ async function guardedFetch(host: EffectHost, cell: Cell, value: Value): Promise
   const request = value.fetch as { url?: unknown; expectMissing?: unknown };
   const url = String(request.url);
   const chatId = cell.run.chatId;
-  const result = (await fetchCall(value, await host.fetchHops?.(cell))) as Value;
+  // A host that just answered with a bot wall or a throttle stays quiet until its cooldown ends:
+  // another request now would only extend the block.
+  hostIncidents.assertClear(url);
+  let result: Value;
+  try {
+    result = (await fetchCall(value, await host.fetchHops?.(cell))) as Value;
+  } catch (error) {
+    if (error instanceof PortalBlockError) hostIncidents.note(error.block, url);
+    throw error;
+  }
   noteFetchStatus(chatId, url, Number(result.status), request.expectMissing === true);
   const mapped = await mappedNotice(chatId, url, (site) =>
     host.callCore(cell, { siteMapper: "operations", site }),

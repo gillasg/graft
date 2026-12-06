@@ -5,6 +5,7 @@
 // cares about. Nothing here blocks a request; it is evidence only.
 
 import { classifyRequest } from "./request-class.js";
+import type { SoftBlock } from "./portal-challenge.js";
 
 export type WriteInitiator = "ours" | "page" | "form";
 
@@ -42,7 +43,14 @@ export interface ObservedRequest {
   initiator?: { type?: string };
 }
 
-export type HostIncidentKind = "observation_gap" | "capture_unavailable" | "dialog";
+export type HostIncidentKind =
+  | "observation_gap"
+  | "capture_unavailable"
+  | "dialog"
+  | "waf_challenge"
+  | "captcha_required"
+  | "rate_limited"
+  | "proxy_error";
 
 export interface HostIncident {
   kind: HostIncidentKind;
@@ -50,6 +58,26 @@ export interface HostIncident {
   detail?: string;
   /** The page may have sent a write the host could not see. */
   websiteEffect?: "may_have_dispatched";
+}
+
+/** The step note's name for a soft block, so a fetch that hit a wall names it the same way. */
+export function hostIncidentOf(
+  block: SoftBlock,
+  options: { tabId?: number; host?: string } = {},
+): HostIncident {
+  const kind: HostIncidentKind =
+    block.code === "WAF_CHALLENGE"
+      ? "waf_challenge"
+      : block.code === "CAPTCHA_REQUIRED"
+        ? "captcha_required"
+        : block.code === "RATE_LIMITED"
+          ? "rate_limited"
+          : "proxy_error";
+  return {
+    kind,
+    ...(options.tabId !== undefined ? { tabId: options.tabId } : {}),
+    detail: `${options.host ?? "the host"}: ${block.reason}`,
+  };
 }
 
 export type WriteResponseClass = "confirmed" | "failed" | "queued" | "unknown";

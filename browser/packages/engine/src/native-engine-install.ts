@@ -3,6 +3,7 @@
 // worker calls installEngineListeners() once, synchronously at load, as MV3 requires.
 
 import { installLastTabGuard } from "./keep-last-tab.js";
+import { installPortalNavigationHook } from "./portal-navigation-hook.js";
 
 const installers: Array<() => void> = [];
 let installed = false;
@@ -25,6 +26,11 @@ export function installEngineListeners(): void {
   // Before other wrappers, so Page.close is a tab close and later debugger wrappers chain to it.
   try {
     installLastTabGuard();
+  } catch (error) {
+    errors.push(error);
+  }
+  try {
+    installPortalNavigationHook();
   } catch (error) {
     errors.push(error);
   }

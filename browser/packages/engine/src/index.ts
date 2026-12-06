@@ -3,6 +3,34 @@
 // a module never touches `chrome` by itself.
 export { installEngineListeners } from "./native-engine-install.js";
 export { configureEngine, type EngineConfig } from "./engine-config.js";
+export {
+  detectSoftBlock,
+  softBlockMessage,
+  portalHandoffHint,
+  PortalBlockError,
+  type SoftBlock,
+  type SoftBlockCode,
+} from "./portal-challenge.js";
+export {
+  HostPacer,
+  checkDownloadContent,
+  sniffFileKind,
+  pacingDelay,
+  type DownloadCheck,
+  type DownloadExpect,
+  type FileKind,
+} from "./portal-download.js";
+export { HostIncidentLog, hostIncidents, hostOf, type PortalIncident } from "./portal-cooldown.js";
+export {
+  PortalHooks,
+  portalHooks,
+  type BeforeNavigateEvent,
+  type ChallengeDetectedEvent,
+  type NetworkResponseEvent,
+  type PortalHookName,
+  type PortalHookHandlers,
+  type Unsubscribe,
+} from "./portal-hooks.js";
 export { authenticate } from "./native-authenticate.js";
 export {
   handleBrowserCodeMessage,
