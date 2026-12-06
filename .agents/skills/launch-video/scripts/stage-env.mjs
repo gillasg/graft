@@ -181,6 +181,20 @@ export function graft(args, env = process.env) {
 
 /** Open the Graft cursor box on the page in front, as a person does with Alt+Shift+Space. */
 export function summonOrb(env) {
+  try {
+    const ids = NodeChildProcess.execFileSync(
+      "xdotool",
+      ["search", "--onlyvisible", "--class", "chrome"],
+      { env, encoding: "utf8" },
+    )
+      .trim()
+      .split("\n")
+      .filter(Boolean);
+    const window = ids.at(-1);
+    if (window) NodeChildProcess.execFileSync("xdotool", ["windowactivate", "--sync", window], { env });
+  } catch {
+    // No window manager on a bare Xvfb; send the key to whatever has focus.
+  }
   NodeChildProcess.execFileSync("xdotool", ["key", "--clearmodifiers", "alt+shift+space"], {
     env,
     stdio: "ignore",

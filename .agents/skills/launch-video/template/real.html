@@ -259,7 +259,7 @@
           ["#cap3", 10.8, 15.0],
         ]);
         // A small punch on each payoff; the app itself is never re-drawn.
-        Kit.punch("answered >> .transcript, answered >> main", 11.4, 1.03);
+        Kit.punch("answered >> main", 11.4, 1.03);
         Kit.anim(".outro", [{ opacity: 0 }, { opacity: 1 }], { at: 16, dur: 0.6 });
         Kit.stagger(".outro .logo, .outro h2, .outro p, .outro .url", 16.05, 0.08, "rise", {
           y: 18,
@@ -272,9 +272,9 @@
           Kit.camera([
             { t: 0, on: "full" },
             { t: 3.0, on: "ask-typed >> textarea", s: 1.55, y: 430 },
-            { t: 6.0, on: "working >> main", s: 1.35, y: 420 },
-            { t: 10.4, on: "answered >> main", s: 1.45, y: 420 },
-            { t: 15.2, on: "watches >> main", s: 1.5, y: 420 },
+            { t: 6.0, on: "working >> main", s: 1.55, y: 420 },
+            { t: 10.4, on: "answered >> main", s: 1.6, y: 420 },
+            { t: 15.2, on: "watches >> main", s: 1.7, y: 420 },
             { t: 16, on: "full" },
           ]);
           Kit.cursor("#cur", [
