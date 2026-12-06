@@ -245,6 +245,7 @@ test("a watcher's checks run in its chat's browser, so several connected profile
   const { scheduler, executed } = harness({
     listen: null,
     check: '"use listen"; false',
+    dueRun: true,
     chatBrowser: "11111111-1111-4111-8111-111111111111",
   });
   try {
@@ -260,8 +261,7 @@ test("a watcher's checks run in its chat's browser, so several connected profile
 test("a listening check that errors is reported, not swallowed", async () => {
   const seen = [];
   const { scheduler } = harness({
-    listen: null,
-    check: '"use listen"; false',
+    listen: { url: "/api/status" },
     answer: () => JSON.stringify({ error: "AMBIGUOUS_BROWSER" }),
   });
   scheduler.onCheck = (_routine, check) => seen.push(check);

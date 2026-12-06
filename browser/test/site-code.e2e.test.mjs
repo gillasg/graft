@@ -100,6 +100,41 @@ test(
       );
       await connectExtension(profile, env);
 
+      await t.test(
+        "another page on the same site gets its own tab, and {reuse:true} navigates",
+        async () => {
+          const { stdout } = await run(
+            process.execPath,
+            [
+              cli,
+              "repl",
+              "--session",
+              "tab-reuse-pages",
+              `const a = await browser.openTab(${JSON.stringify(siteUrl + "?one")});
+            const b = await browser.openTab(${JSON.stringify(siteUrl + "?two")});
+            const again = await browser.openTab(${JSON.stringify(siteUrl + "?two")});
+            const navigated = await browser.openTab(${JSON.stringify(siteUrl + "?three")}, { reuse: true });
+            const urls = (await browser.tabs()).map((tab) => tab.url);
+            console.log("TABPAGES " + JSON.stringify({
+              first: a.target.tabId,
+              second: b.target.tabId,
+              sameAgain: again.target.tabId === b.target.tabId,
+              navigatedSame: navigated.target.tabId === b.target.tabId,
+              url: await navigated.url(),
+              kept: urls.filter((url) => url.endsWith("?one")).length,
+            }));`,
+            ],
+            { env },
+          );
+          const seen = JSON.parse(/TABPAGES (.*)/.exec(stdout)[1]);
+          assert.notEqual(seen.first, seen.second, stdout);
+          assert.equal(seen.sameAgain, true, stdout);
+          assert.equal(seen.navigatedSame, true, stdout);
+          assert.match(seen.url, /\?three$/, stdout);
+          assert.equal(seen.kept, 1, `the first page is still open: ${stdout}`);
+        },
+      );
+
       await t.test("openTab reports reuse and a closed tab is a note", async () => {
         const { stdout } = await run(
           process.execPath,

@@ -183,7 +183,7 @@ async function allSites(): Promise<SiteSummary[]> {
   const known = new Set(sites.map((item) => item.site));
   const builtin = builtinSites()
     .filter((site) => !known.has(site))
-    .map((site) => ({ site, operations: 0, updated: "" }));
+    .map((site) => ({ site, operations: 0, updated: "", abilities: [] }));
   return [...sites, ...builtin];
 }
 

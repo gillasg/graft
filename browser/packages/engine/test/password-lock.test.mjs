@@ -13,6 +13,7 @@ import {
   markVaultFill,
   prepareSignIn,
   runsPageCode,
+  setBoostedPageScripts,
 } from "../dist/native-browser-password-lock.js";
 
 const target = { tabId: 1, windowId: 1, documentId: "d" };
@@ -123,6 +124,33 @@ test("a password the agent did not type stays hidden and the page still runs", a
   assert.equal(await prepareSignIn(target.tabId, "https://example.test/login"), undefined);
   const shown = await scrubSecrets(`title Sign in password ${secret}`);
   assert.equal(shown, "title Sign in password [removed]");
+});
+
+test("a boost scoped to another path never blocks sign-in with PAGE_SCRIPTS", async () => {
+  globalThis.chrome = {
+    storage: { session: { get: async () => ({}), set: async () => undefined } },
+    scripting: {
+      executeScript: async () => [
+        {
+          frameId: 0,
+          result: { password: false, agent: false, filled: false, secrets: [] },
+        },
+      ],
+    },
+    webNavigation: {
+      getAllFrames: async () => [{ frameId: 0, url: "https://example.test/login" }],
+    },
+  };
+  // Chrome registers the x3 badge boost for the whole host; its own rule is /x3/* only.
+  setBoostedPageScripts(async (url) =>
+    url.startsWith("https://example.test/x3/") ? ["sb-badge"] : [],
+  );
+  try {
+    assert.equal(await prepareSignIn(7, "https://example.test/m15/"), undefined);
+    assert.deepEqual(await prepareSignIn(8, "https://example.test/x3/"), ["sb-badge"]);
+  } finally {
+    setBoostedPageScripts(undefined);
+  }
 });
 
 test("a page replaced mid-check is told apart from one that could not be checked", () => {

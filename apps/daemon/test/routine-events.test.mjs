@@ -24,3 +24,14 @@ test("a fired routine is logged with a monotonic cursor and scrubbed before disk
   assert.ok(!raw.includes("551234") && !raw.includes("482913"), raw);
   assert.equal(routineEventKind(routine), "watcher");
 });
+
+test("only a live listen filter makes a routine a listener, never a bare 'use listen' check", () => {
+  const listening = {
+    routineId: "r2",
+    title: "Stock",
+    sites: ["shop.test"],
+    check: '"use listen";\nreturn false;',
+  };
+  assert.equal(routineEventKind({ ...listening, listen: null }), "watcher");
+  assert.equal(routineEventKind({ ...listening, listen: { url: "/restock/" } }), "listener");
+});

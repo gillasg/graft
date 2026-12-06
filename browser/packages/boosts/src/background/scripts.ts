@@ -1,5 +1,5 @@
 import { matchPatternProblem } from "../shared/checks.js";
-import { chromePatterns, ruleRegexSource } from "../shared/match.js";
+import { chromePatterns, ruleRegexSource, SCRIPT_ID_PREFIX } from "../shared/match.js";
 import type { Boost, SiteRule } from "../shared/types.js";
 import { GLOBAL_NAMES } from "../runtime/index.js";
 import { allBoosts, getSettings, getSites, getValues, log, storeKey } from "./store.js";
@@ -9,7 +9,6 @@ import { allBoosts, getSettings, getSites, getValues, log, storeKey } from "./st
 
 declare const __GM_RUNTIME__: string;
 
-const PREFIX = "sb-";
 const HEADER = /==UserScript==[\s\S]*?==\/UserScript==/;
 const WORLD_CSP = "script-src 'self' 'unsafe-inline' 'unsafe-eval'; object-src 'none'";
 
@@ -153,16 +152,16 @@ export function buildRegistration(
     runAt: runAt(boost),
     allFrames: boost.allFrames ?? false,
   };
-  const worldId = PREFIX + boost.id;
+  const worldId = SCRIPT_ID_PREFIX + boost.id;
   const main: chrome.userScripts.RegisteredUserScript = {
-    id: PREFIX + boost.id,
+    id: SCRIPT_ID_PREFIX + boost.id,
     ...common,
     js: [{ code: scriptCode(boost, values, { blocked: blockedOnly, rule }, nonce) }],
     ...(page ? { world: "MAIN" } : { world: "USER_SCRIPT", worldId }),
   };
   if (!page) return { main };
   const bridge: chrome.userScripts.RegisteredUserScript = {
-    id: `${PREFIX}${boost.id}-bridge`,
+    id: `${SCRIPT_ID_PREFIX}${boost.id}-bridge`,
     ...common,
     // The bridge must be listening before the script starts.
     runAt: "document_start",
@@ -245,13 +244,13 @@ async function desiredScripts(
 }
 
 const boostIdOf = (scriptId: string): string =>
-  scriptId.slice(PREFIX.length).replace(/-bridge$/, "");
+  scriptId.slice(SCRIPT_ID_PREFIX.length).replace(/-bridge$/, "");
 
 async function doSync(only?: Set<string>): Promise<void> {
   if (!(await userScriptsAvailable())) return;
   const desired = await desiredScripts(only);
   const existing = (await chrome.userScripts.getScripts()).filter(
-    (s) => s.id.startsWith(PREFIX) && (!only || only.has(boostIdOf(s.id))),
+    (s) => s.id.startsWith(SCRIPT_ID_PREFIX) && (!only || only.has(boostIdOf(s.id))),
   );
   const wanted = new Map(desired.map((s) => [s.id, s]));
   const stale = existing.filter((s) => !wanted.has(s.id)).map((s) => s.id);
@@ -294,7 +293,7 @@ export async function runOnce(boost: Boost, tabId: number, frameId = 0): Promise
   const target = { tabId, frameIds: [frameId] };
   if (built.bridge) {
     await chrome.userScripts.configureWorld({
-      worldId: PREFIX + boost.id,
+      worldId: SCRIPT_ID_PREFIX + boost.id,
       messaging: true,
       csp: WORLD_CSP,
     });
@@ -302,11 +301,11 @@ export async function runOnce(boost: Boost, tabId: number, frameId = 0): Promise
       target,
       js: built.bridge.js as Sources,
       world: "USER_SCRIPT",
-      worldId: PREFIX + boost.id,
+      worldId: SCRIPT_ID_PREFIX + boost.id,
     });
   } else
     await chrome.userScripts.configureWorld({
-      worldId: PREFIX + boost.id,
+      worldId: SCRIPT_ID_PREFIX + boost.id,
       messaging: true,
       csp: WORLD_CSP,
     });

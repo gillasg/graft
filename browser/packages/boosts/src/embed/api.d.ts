@@ -56,6 +56,11 @@ export interface BoostEngine {
   setEnabled(id: string, enabled: boolean): Promise<void>;
   /** The wire rules of the boosts active on this URL, as saved. */
   wireFor(url: string): Promise<unknown[]>;
+  /**
+   * The registered script ids that really run on this URL. Chrome's userScripts matches are
+   * widened to the whole host (paths are checked inside the page), so they cannot answer this.
+   */
+  scriptsFor(url: string): Promise<string[]>;
 }
 
 export declare function startBoostEngine(options: BoostEngineOptions): BoostEngine;
