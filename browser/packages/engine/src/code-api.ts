@@ -1,4 +1,5 @@
 import {
+  browserDragHelper,
   browserEmulationShims,
   browserFetchCompat,
   browserInputFieldHelpers,
@@ -11,6 +12,7 @@ export { browserFetchCompat };
 
 export const browserCodeApi = `
 ${browserEmulationShims}
+${browserDragHelper}
 ${SOFT_BLOCK_SOURCE}
 // What the engine's strict step schema accepts of a locator; filters and regexes resolve in the page.
 function __wire(element) {
@@ -458,7 +460,8 @@ var browser = Object.freeze({
     holdAt: (x, y, options) => __step(Object.assign({op:'hold',target,x:Number(x),y:Number(y),observe:false}, __holdFields(options))),
     doubleClickAt: (x,y,options) => __step(Object.assign({op:'pointer',target,action:'doubleClick',x,y}, __pointerFields(options))),
     hover: (x,y) => __step({op:'pointer',target,action:'hover',x,y}),
-    drag: (x,y,toX,toY) => __step({op:'pointer',target,action:'drag',x,y,toX,toY}),
+    // drag(x1, y1, toX, toY), or drag({path: [{x, y}, …], steps}) for a curved slider or drawing.
+    drag: (xOrOptions, y, toX, toY) => __drag(target, xOrOptions, y, toX, toY),
     keyboard: (keys, options) => __step({op:'keys',target,keys,...(options && options.human === true ? {human:true} : {})}),
     reconnect: () => __step({op:'reconnect',target}),
     // page.download(url, {wait: true}) returns once the file is saved: {path, state: 'complete'}.

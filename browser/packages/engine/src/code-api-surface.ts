@@ -431,9 +431,14 @@ function __extendPageSurface(target, base) {
         await __step({op:'evaluate', target, expression: '(' + __annotateShim.toString() + ')(' + JSON.stringify(options.annotate === true ? {} : options.annotate) + ')'});
       }
       var fmt = options.format === 'png' || options.format === 'jpeg' ? options.format : undefined;
-      var shot = options.fullPage || options.annotate || options.path || options.name
-        ? {data: (await page.cdp('Page.captureScreenshot', params)).data, mimeType: 'image/' + params.format}
-        : await __step({op:'observe', target, kind:'screenshot', ...(fmt ? {format: fmt} : {})}).then((result) => { var shot = (result && result.data) || result || {}; return {data: shot.dataBase64, mimeType: shot.mimeType}; });
+      var shot;
+      try {
+        shot = options.fullPage || options.annotate || options.path || options.name
+          ? {data: (await page.cdp('Page.captureScreenshot', params)).data, mimeType: 'image/' + params.format}
+          : await __step({op:'observe', target, kind:'screenshot', ...(fmt ? {format: fmt} : {})}).then((result) => { var shot = (result && result.data) || result || {}; return {data: shot.dataBase64, mimeType: shot.mimeType}; });
+      } finally {
+        if (options.annotate) await __step({op:'evaluate', target, expression: '(' + __removeAnnotateShim.toString() + ')()'}).catch(() => undefined);
+      }
       return __savedShot(shot, options);
     },
     // Wheel or click, then a screenshot, for pages whose content moves without growing the document.
@@ -633,8 +638,10 @@ function __validShape(value, schema) {
 }
 // Annotation for screenshots: numbered boxes over interactive elements, as a page overlay.
 function __annotateShim() {
+  var key = Symbol.for('graft.own.annotate');
+  var old = globalThis[key];
+  if (old) old.remove();
   var layer = document.createElement('div');
-  layer.setAttribute('data-v-7f3a2c1e', 'annotate');
   layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
   var index = 0;
   for (var node of document.querySelectorAll('button,a,[role=button],input,select,textarea')) {
@@ -650,7 +657,16 @@ function __annotateShim() {
     layer.appendChild(box);
   }
   document.documentElement.appendChild(layer);
+  globalThis[key] = layer;
   return { boxes: index };
+}
+// Takes the annotation layer off the page after the shot; it is found on the element registry,
+// never by an attribute.
+function __removeAnnotateShim() {
+  var key = Symbol.for('graft.own.annotate');
+  var layer = globalThis[key];
+  if (layer) layer.remove();
+  globalThis[key] = null;
 }
 ` + fullPageShotApi();
 

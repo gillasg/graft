@@ -43,7 +43,10 @@ interface Page { // Playwright, verbatim, down to screenshot()
   waitForEvent(e: "popup.closed" | "popup.returned" | "handoff"): Promise<Record<string, unknown>>;
   evaluate<R, A = undefined>(fn: (arg: A) => R, arg?: A): Promise<R>; // the page's own world
   screenshot(o?: { fullPage?: boolean; path?: string }): Promise<string>;
-  state(o?: { query?: string; frames?: boolean }): Promise<string>; // Graft from here: numbered view
+  state(o?: { query?: string; selector?: string; root?: string; interactive?: boolean; frames?: boolean;
+    full?: boolean }): Promise<string>; // Graft from here: numbered view; a reread of a scope diffs
+  drag(a: number, y: number, toX: number, toY: number): Promise<Receipt>; // straight drag
+  drag(o: { path: { x: number; y: number }[]; steps?: number }): Promise<Receipt>; // curved/stepped drag
   read(): Promise<{ url: string; title: string; text: string; markdown: string; lists: List[] }>;
   extract<T>(schema: object, o?: { instruction?: string }): Promise<T>;
   act(step: string): Promise<Receipt>; // one step in plain words
@@ -53,7 +56,8 @@ interface Page { // Playwright, verbatim, down to screenshot()
   upload(t: Target, paths: string[]): Promise<Receipt>; download(t: Target): Promise<Download>;
   session(): Promise<Sealed<"session">>;
   tokens(): Promise<{ csrf: Sealed<"csrf">[]; bearer?: Sealed<"bearer">; persistedQueries: string[] }>;
-  close(): Promise<void>;
+  close(): Promise<void>; // an owned tab closes; a borrowed (user's) tab is only detached from
+  keep(): Promise<void>; // hand the tab to the user: the tidy-up and idle close leave it alone
 }
 interface Tap<M> extends AsyncIterable<M> { // every kind has these four members
   waitFor(pred: (m: M) => boolean, o?: { timeout?: number }): Promise<M>;
@@ -92,3 +96,4 @@ declare const browser: {
   history(q: string, o?: { days?: number }): Promise<{ url: string; title: string; at: string }[]>;
 };
 declare function help(topic?: string): string; // every other capability, with runnable examples
+declare function resetRepl(): void; // empty this chat's cell variables; the runtime stays

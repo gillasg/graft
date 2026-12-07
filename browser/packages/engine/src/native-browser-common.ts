@@ -30,6 +30,8 @@ export interface AxRef {
   documentEpoch?: number;
   role: string;
   name: string;
+  /** `role::name::nth`: finds the same element again after a framework remount. */
+  signature?: string;
   /** The iframe session a frame-scoped ref acts through (Input and DOM are local to it). */
   sessionId?: string;
   frameId?: string;

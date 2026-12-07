@@ -19,6 +19,15 @@ import { humanMouse } from "./native-browser-human-input.js";
 import { send } from "./cdp/send.js";
 import { pressConfirmed } from "./native-browser-press-probe.js";
 import { withFocusEmulation } from "./native-browser-session.js";
+import { snapshotRefMap } from "./native-browser-snapshot-registry.js";
+import { pageChangedError } from "./observe/actionability-errors.js";
+import {
+  describeBackend,
+  describeRef,
+  isCurrentRef,
+  recoverStale,
+  sameSemanticNode,
+} from "./native-browser-ref-resolve.js";
 export { withBrowserDebugger as withDebugger } from "./native-browser-session.js";
 
 export async function resolveElement(
@@ -49,12 +58,14 @@ export async function resolveElement(
   const nodes = await getAxTree(debuggee);
   if (element.kind === "backend") return resolveBackend(nodes, element, documentEpoch);
   if (element.kind === "ref") {
-    if (latestSnapshots.get(snapshotKey(chatId, target)) !== element.snapshotId)
-      throw new Error("STALE_REF");
-    const prior = refs.get(element.snapshotId)?.get(element.ref);
-    if (!prior) throw new Error("STALE_REF");
+    if (!isCurrentRef(element, target, latestSnapshots, chatId))
+      throw pageChangedError(element.ref);
+    const prior = (refs.get(element.snapshotId) ?? snapshotRefMap(element.snapshotId))?.get(
+      element.ref,
+    );
+    if (!prior) throw pageChangedError(element.ref);
     if (documentEpoch !== undefined && prior.documentEpoch !== documentEpoch)
-      throw new Error("STALE_REF");
+      throw pageChangedError(element.ref);
     // A frame's node lives in that frame's session; its backend id means nothing on the tab's
     // own target, so revalidate it where it was read.
     if (prior.sessionId) {
@@ -67,11 +78,14 @@ export async function resolveElement(
         throw new Error("STALE_REF");
       })) as { nodes?: AxNode[] };
       const live = tree.nodes?.find((node) => node.backendDOMNodeId === prior.backendNodeId);
-      if (!sameSemanticNode(live, prior)) throw new Error("STALE_REF");
+      if (!sameSemanticNode(live, prior)) {
+        const scoped = { ...debuggee, sessionId: prior.sessionId } as chrome.debugger.Debuggee;
+        return recoverStale(scoped, element, prior);
+      }
       return prior;
     }
     const live = nodes.find((node) => node.backendDOMNodeId === prior.backendNodeId);
-    if (!sameSemanticNode(live, prior)) throw new Error("STALE_REF");
+    if (!sameSemanticNode(live, prior)) return recoverStale(debuggee, element, prior);
     return prior;
   }
   if (element.kind === "point") throw new Error("STALE_REF");
@@ -90,74 +104,6 @@ async function resolveByNodeId(
   if (element.kind === "ref")
     return describeRef(debuggee, element, target, refs, latestSnapshots, documentEpoch, chatId);
   return undefined;
-}
-
-async function describeBackend(
-  debuggee: chrome.debugger.Debuggee,
-  element: Extract<BrowserElementTarget, { kind: "backend" }>,
-  documentEpoch?: number,
-): Promise<AxRef | undefined> {
-  if (documentEpoch !== undefined && documentEpoch !== element.documentEpoch)
-    throw new Error("STALE_REF");
-  // The observation that printed this id already carried the node's words; use them instead of
-  // asking the accessibility tree again. A backend id that no longer exists fails on the first
-  // DOM call (scroll, resolve or the input itself), so a stale name cannot act on another node.
-  if (element.role)
-    return {
-      backendNodeId: element.backendNodeId,
-      documentEpoch: element.documentEpoch,
-      role: element.role,
-      name: element.name ?? "",
-    };
-  // One node's accessibility record, not the whole tree: callers label receipts and compare
-  // the live role and name, so an empty one is a miss, not a sparse reference.
-  const partial = (await send(
-    debuggee,
-    "Accessibility.getPartialAXTree",
-    { backendNodeId: element.backendNodeId, fetchRelatives: false },
-    { label: "resolveElement" },
-  ).catch(() => undefined)) as { nodes?: AxNode[] } | undefined;
-  const node = partial?.nodes?.[0];
-  if (!node) return undefined;
-  return {
-    backendNodeId: element.backendNodeId,
-    documentEpoch: element.documentEpoch,
-    role: textValue(node.role?.value),
-    name: textValue(node.name?.value),
-  };
-}
-
-async function describeRef(
-  debuggee: chrome.debugger.Debuggee,
-  element: Extract<BrowserElementTarget, { kind: "ref" }>,
-  target: BrowserTargetKey,
-  refs: Map<string, Map<string, AxRef>>,
-  latestSnapshots: Map<string, string>,
-  documentEpoch?: number,
-  chatId?: string,
-): Promise<AxRef | undefined> {
-  if (latestSnapshots.get(snapshotKey(chatId, target)) !== element.snapshotId)
-    throw new Error("STALE_REF");
-  const prior = refs.get(element.snapshotId)?.get(element.ref);
-  if (!prior) throw new Error("STALE_REF");
-  if (documentEpoch !== undefined && prior.documentEpoch !== documentEpoch)
-    throw new Error("STALE_REF");
-  const where = prior.sessionId ? { ...debuggee, sessionId: prior.sessionId } : debuggee;
-  if (!(await nodeExists(where, prior.backendNodeId))) return undefined;
-  return prior;
-}
-
-async function nodeExists(
-  debuggee: chrome.debugger.Debuggee,
-  backendNodeId: number,
-): Promise<boolean> {
-  const described = (await send(
-    debuggee,
-    "DOM.describeNode",
-    { backendNodeId },
-    { label: "resolveElement" },
-  ).catch(() => undefined)) as { node?: unknown } | undefined;
-  return Boolean(described?.node);
 }
 
 function resolveBackend(
@@ -200,15 +146,6 @@ async function resolveRole(
       { role: element.role, name: element.name },
     );
   return uniqueNode(shown, "TARGET_HIDDEN", { role: element.role, name: element.name }, eligible);
-}
-
-function sameSemanticNode(live: AxNode | undefined, prior: AxRef | undefined): boolean {
-  return Boolean(
-    prior &&
-    live &&
-    textValue(live.role?.value) === prior.role &&
-    textValue(live.name?.value).slice(0, 512) === prior.name,
-  );
 }
 
 function locatorMatches(nodes: AxNode[], role: string, name: string, exact = true): AxNode[] {

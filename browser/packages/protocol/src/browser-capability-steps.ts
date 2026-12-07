@@ -70,6 +70,21 @@ export const browserCapabilitySteps = [
       y: z.number().finite().min(0).max(50000),
       toX: z.number().finite().min(0).max(50000).optional(),
       toY: z.number().finite().min(0).max(50000).optional(),
+      /** A drag's waypoints, in order: the pointer presses at the first and releases at the last. */
+      path: z
+        .array(
+          z
+            .object({
+              x: z.number().finite().min(0).max(50000),
+              y: z.number().finite().min(0).max(50000),
+            })
+            .strict(),
+        )
+        .min(2)
+        .max(64)
+        .optional(),
+      /** Points between consecutive waypoints (or from start to end when no path is given). */
+      steps: z.number().int().min(1).max(200).optional(),
       // Playwright's click({timeout}) arrives here from a locator: the step's own deadline.
       timeoutMs: z.number().int().min(100).max(120000).optional(),
       ...pointerGesture,

@@ -33,6 +33,12 @@ await page.hold("#confirm", { ms: 1500 }); // hold-to-confirm, long-press menu, 
   `shift`, held for the move, the press and the release. A right click opens a context menu.
   A meta-click (Command on macOS; Control there opens the menu) opens a link in a new tab, and
   Control does that on Linux and Windows.
+- Drags go straight or along a path: `page.drag(x1, y1, x2, y2)` for a slider handle or a
+  drag-and-drop, and `page.drag({path: [{x, y}, {x, y}, {x, y}], steps})` for a curved slider, a
+  signature or a route around a drop zone (press at the first point, walk the rest, release at the
+  last). Canvas, map and slider work first takes a screenshot with `{labels: true}` and uses
+  `page.clickAt`; `bu.state()` now also prints scrolling panels (`scrollable`) and canvases
+  (`canvas`, with their size), so those can be scrolled and clicked by id.
 - `browser.openTab(url)` reuses a tab you have on that exact URL; another URL opens its own tab,
   so `Promise.all` opens never collide (`{reuse: true}` navigates the site's tab instead,
   `{newTab: true}` always opens another). `browser.activeTab()` is the tab the user is on: a task
@@ -76,11 +82,24 @@ await page.hold("#confirm", { ms: 1500 }); // hold-to-confirm, long-press menu, 
   that says "too many attempts" or "try again later", or answers 429, is rate-limiting: stop that
   path, use another way it offers, or end the task and report when to retry; never wait it out. A cell
   returns its last expression: end with one object holding what you found, and print only what you
-  will use. Close tabs you are done with (`await page.close()`, or `browser.closeTab(id)`; any tab,
-  then unsplit first); `page.keep()` hands one to the user when they need it
+  will use. A tab the agent opened is owned and a tab the user already had is borrowed:
+  `await page.close()` or `browser.closeTab(id)` closes an owned tab (unsplitting first) but only
+  detaches from a borrowed one, never closing the user's tab. The tidy-up closes owned tabs it does
+  not need, and an owned tab nobody touches for 15 minutes closes by itself
+  (`browser.settings({idleTabMinutes})`); each result says what closed and why in `closed_tabs`.
+  `page.keep()` (or `bu.keepTab()`) hands a tab to the user when they need it
   (a result, cart or form). The same steps on a few sites or pages run together: one tab each and
   `Promise.all` over the tabs, or `browser.pool(urls, async (page, url) => …)` (`help('parallel')`);
   a `Tip:` after a cell names a faster way. Dozens of pages or over a minute of work:
   `browser.job(items, async (page, item) => …)`, which returns a job id and keeps running after
   the cell; check `browser.job.status(id)` or `browser.job.result(id)` later. `browser.reset()`
   closes every tab the chat opened except kept ones.
+
+## The cell runtime
+
+Variables, functions and classes persist between cells in one chat. A bare top-level `return` is
+the cell's value and top-level `await` works. `resetRepl()` empties what this chat's cells defined
+(the runtime stays) when an old variable shadows a new plan or a huge object is still in memory.
+A synchronous loop longer than 2 seconds is stopped by the runtime, the cell fails with `TIMEOUT`,
+and the chat's runtime is replaced (its variables are gone); the heap is capped at 128 MB, so large
+reads go to `artifact()` files. Waits belong in `await` (a page call, `page.wait`, `sleep`).

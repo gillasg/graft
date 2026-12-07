@@ -52,6 +52,18 @@ export const ERRORS = {
     "clicking a file input opens the OS file dialog, which cannot be closed from here: set its files with page.upload",
   ],
   TARGET_BLOCKED: ["page", "something covers the element: close the overlay first (bu.clear())"],
+  ELEMENT_MOVING: [
+    "model",
+    "the element is animating or scrolling: wait for it to settle, then retry (or pass {force: true})",
+  ],
+  ELEMENT_OBSCURED: [
+    "page",
+    "something covers the click point: close or scroll away the layer on top (bu.clear()), then retry",
+  ],
+  TARGET_READONLY: [
+    "model",
+    "the field is read-only: click it once if the page allows edits, or pick another field",
+  ],
   TARGET_LOST: ["page", "the element or page changed under the step: read bu.state() again"],
   NOT_EDITABLE: ["model", "the element does not take typing: target its input"],
   INPUT_FAILED: ["ours", "typing did not land: click the field, then type again"],

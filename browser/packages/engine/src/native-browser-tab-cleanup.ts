@@ -13,6 +13,13 @@ import { followReplacement } from "./native-browser-replaced.js";
 import { spaceWindowIds } from "./native-browser-spaces.js";
 import { setFetchTabOwner } from "./native-browser-fetch-tab.js";
 import { setClosingTab } from "./evidence/dialogs.js";
+import {
+  forgetTabOwnership,
+  isOwnedTab,
+  noteChatClosedTab,
+  setTabOwnership,
+  type ClosedTabReason,
+} from "./native-browser-tab-ownership.js";
 
 type Tracked = {
   touched: number;
@@ -26,7 +33,8 @@ type Stats = { opened: number; closed: number; popups: number };
 
 const STORAGE_KEY = "graft-agent-tab-cleanup";
 const ALARM = "graft-agent-tab-cleanup";
-const DEFAULT_IDLE_MINUTES = 10;
+/** Owned tabs untouched this long close themselves; the setting (idleTabMinutes) overrides it. */
+export const DEFAULT_IDLE_MINUTES = 15;
 const MAX_CHAT_TABS = 6;
 // A tab used this recently is still part of the work (parallel reads, a page it will return to).
 const BUSY_MS = 30_000;
@@ -53,6 +61,8 @@ export function trackAgentTab(
     ...(options.url ? { url: options.url } : {}),
     ...(options.popup ? { popup: true } : {}),
   });
+  // The agent opened this tab: the tidy-up may close it, and closing it really closes it.
+  setTabOwnership(tabId, "owned");
   if (chatId) {
     const entry = stats.get(chatId) ?? { opened: 0, closed: 0, popups: 0 };
     entry.opened += 1;
@@ -185,6 +195,11 @@ export function isAgentTab(tabId: number): boolean {
   return tracked.has(tabId);
 }
 
+/** A tab the agent did not open: it may read and drive it, but closeTab only lets it go. */
+export function borrowAgentTab(tabId: number): void {
+  if (!tracked.has(tabId)) setTabOwnership(tabId, "borrowed");
+}
+
 /** A tab the agent opened. A user's tab, and a popup the page opened, are not. */
 export function agentOpenedTab(tabId: number): boolean {
   const entry = tracked.get(tabId);
@@ -209,10 +224,15 @@ export function mineTabIds(chatId: string): number[] {
 }
 
 /**
- * Close one explicit tab. Any agent may close any tab: its own, the user's or another session's.
- * A tab in Split View is unsplit first, because Chrome refuses to remove a paired tab cleanly.
+ * Close one explicit tab. A tab the agent opened closes. A tab the agent borrowed (the user's, or
+ * another session's) is only let go: the debugger is released, the group is left, and the user's
+ * tab stays open. A tab in Split View is unsplit first only when it is really being closed, because
+ * Chrome refuses to remove a paired tab cleanly.
  */
-export async function closeChatTab(chatId: string, tabId: number): Promise<{ closed: number }> {
+export async function closeChatTab(
+  chatId: string,
+  tabId: number,
+): Promise<{ closed: number; detached?: boolean; note?: string }> {
   await restore();
   const ids = [...new Set([followReplacement(tabId), tabId])];
   const live: chrome.tabs.Tab[] = [];
@@ -224,14 +244,32 @@ export async function closeChatTab(chatId: string, tabId: number): Promise<{ clo
     forgetAgentTab(tabId);
     throw new Error(`TARGET_LOST: tab ${tabId} is already closed`);
   }
+  if (!isOwnedTab(tabId) && !agentOpenedTab(tabId)) {
+    // Borrowed: hand it back, never close the user's tab.
+    for (const tab of live) {
+      const id = tab.id ?? tabId;
+      await releaseForClose(id);
+      await ungroupForClose(id);
+      forgetAgentTab(id);
+      forgetTabOwnership(id);
+    }
+    return {
+      closed: 0,
+      detached: true,
+      note: `tab ${tabId} is the user's (borrowed), so browser.closeTab detached from it and left it open; use page.keep() to keep it without touching it`,
+    };
+  }
   let closedId = live[0]?.id ?? tabId;
+  let closedUrl = live[0]?.url;
   for (const tab of live) {
     const id = tab.id ?? closedId;
     await unsplitForClose(tab, id);
     const gone = await removeVerified(id);
     if (!gone) throw new Error(`TAB_CLOSE_FAILED: Chrome did not close tab ${id}`);
     closedId = id;
+    closedUrl = tab.url ?? closedUrl;
   }
+  noteChatClosedTab(chatId, closedId, "closed by browser.closeTab", closedUrl);
   const count = stats.get(chatId) ?? { opened: 0, closed: 0, popups: 0 };
   count.closed += 1;
   stats.set(chatId, count);
@@ -265,6 +303,7 @@ const ATTACHED_CLOSE_MS = 600;
 async function removeAndCheck(tabId: number, settleMs: number): Promise<boolean> {
   await chrome.tabs.remove(tabId).catch(() => undefined);
   tracked.delete(tabId);
+  forgetTabOwnership(tabId);
   const deadline = Date.now() + settleMs;
   for (;;) {
     if (!(await chrome.tabs.get(tabId).catch(() => undefined))) return true;
@@ -340,16 +379,19 @@ export async function cleanupAgentTabs(options: { minutes?: number } = {}): Prom
   return [
     ...(await closeTabs(
       stale.filter((_, i) => placed(i)),
-      { keepSeen: false },
+      { keepSeen: false, reason: "closed after sitting idle" },
     )),
-    ...(await closeTabs(loose, { keepSeen: true })),
+    ...(await closeTabs(loose, { keepSeen: true, reason: "closed after sitting idle" })),
   ];
 }
 
 /** After a chat's run: close its tabs except the one it used last and ones the user looked at. */
 export async function tidyChatTabs(chatId: string): Promise<number[]> {
   await restore();
-  const closed = await closeTabs(chatTabs(chatId).slice(1), { keepSeen: true });
+  const closed = await closeTabs(chatTabs(chatId).slice(1), {
+    keepSeen: true,
+    reason: "closed at the end of the run",
+  });
   await collapseAgentGroups(chatId);
   return closed;
 }
@@ -368,7 +410,11 @@ export async function resetChatTabs(
   chatId: string,
 ): Promise<{ closed: number[]; remaining: number }> {
   await restore();
-  const closed = await closeTabs(chatTabs(chatId), { keepSeen: false, all: true });
+  const closed = await closeTabs(chatTabs(chatId), {
+    keepSeen: false,
+    all: true,
+    reason: "closed by browser.reset",
+  });
   return { closed, remaining: chatTabs(chatId).length };
 }
 
@@ -381,7 +427,11 @@ export async function reapChatPopups(chatId: string, since = 0): Promise<number[
   const popups = [...tracked].filter(
     ([, entry]) => entry.chatId === chatId && entry.popup === true && entry.touched >= since,
   );
-  return closeTabs(popups, { keepSeen: false, all: true });
+  return closeTabs(popups, {
+    keepSeen: false,
+    all: true,
+    reason: "closed as an unused popup",
+  });
 }
 
 /** The one-line count every browser_code result ends with. */
@@ -408,7 +458,9 @@ async function capChatTabs(chatId: string): Promise<number[]> {
   const extra = chatTabs(chatId)
     .slice(MAX_CHAT_TABS)
     .filter(([, entry]) => now - entry.touched >= BUSY_MS);
-  return extra.length ? closeTabs(extra, { keepSeen: true }) : [];
+  return extra.length
+    ? closeTabs(extra, { keepSeen: true, reason: "closed after sitting idle" })
+    : [];
 }
 
 /** A chat's tracked tabs, most recently used first. */
@@ -420,14 +472,16 @@ function chatTabs(chatId: string): [number, Tracked][] {
 
 async function closeTabs(
   entries: [number, Tracked][],
-  options: { keepSeen: boolean; all?: boolean },
+  options: { keepSeen: boolean; all?: boolean; reason?: ClosedTabReason },
 ): Promise<number[]> {
   const focused = await chrome.windows.getLastFocused().catch(() => undefined);
   const closed: number[] = [];
+  const reason = options.reason ?? "closed at the end of the run";
   for (const [tabId, entry] of entries) {
     const tab = await chrome.tabs.get(tabId).catch(() => undefined);
     if (!tab || tab.pinned) {
       tracked.delete(tabId);
+      forgetTabOwnership(tabId);
       continue;
     }
     if (!closable(tab, entry, focused, options)) continue;
@@ -438,8 +492,10 @@ async function closeTabs(
     );
     closing.delete(tabId);
     tracked.delete(tabId);
+    forgetTabOwnership(tabId);
     if (removed) {
       closed.push(tabId);
+      noteChatClosedTab(entry.chatId, tabId, reason, tab.url ?? entry.url);
       const chatId = entry.chatId;
       if (chatId) {
         const count = stats.get(chatId) ?? { opened: 0, closed: 0, popups: 0 };
@@ -507,6 +563,7 @@ onEngineInstall(() => {
     }
     closing.delete(tabId);
     forgetAgentTab(tabId);
+    forgetTabOwnership(tabId);
   });
   chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
     const entry = tracked.get(tabId);

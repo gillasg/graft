@@ -1,6 +1,6 @@
-import { send } from "./cdp/send.js";
-import { unusableMainIds } from "./observe/usable-main.js";
-import { viewportFingerprint, settleBrowserPage } from "./native-browser-navigation.js";
+import { captureViewport } from "./native-browser-viewport-capture.js";
+export { captureViewport } from "./native-browser-viewport-capture.js";
+import { settleBrowserPage } from "./native-browser-navigation.js";
 import { keepTreeBaseline, treeBaseline } from "./native-browser-tree-baselines.js";
 import {
   type BrowserSemanticNode,
@@ -10,8 +10,6 @@ import {
   type BrowserTargetKey,
 } from "@browserkit/protocol";
 import {
-  booleanProperty,
-  textValue,
   type AxNode,
   type AxRef,
   sameTarget,
@@ -24,10 +22,15 @@ import { getAxTree, withDebugger } from "./native-browser-debugger.js";
 import { onNode, queryNodes, scopedBackendIds, subtreeBackendIds } from "./native-browser-dom.js";
 import { overlayBackendIds } from "./native-browser-overlay.js";
 import { dropOwnOverlayNodes } from "./observe/own-overlay.js";
-import { nestedLabels } from "./observe/nested-label.js";
 import { controlHint, hintTargets } from "./observe/hints.js";
 import { emptyScan, readPageScan, resolveClickables } from "./observe/scan.js";
-import { matchesQuery } from "./observe/render-model.js";
+import {
+  createSemanticNodes,
+  filterVisibleTextNodes,
+  type Options,
+} from "./observe/semantic-nodes.js";
+// The state module is the historical home of these two; keep the export for its callers.
+export { createSemanticNodes, filterVisibleTextNodes } from "./observe/semantic-nodes.js";
 import {
   attachClickables,
   capturedNodes,
@@ -36,349 +39,14 @@ import {
 } from "./observe/view.js";
 import { changedIds, rememberNodes } from "./observe/baseline.js";
 import { CLICKABLE_NODE_LIMIT, type ResolvedClickable, type TreeNode } from "./observe/types.js";
-
-interface Capture {
-  viewport: { width: number; height: number };
-  scrollX: number;
-  scrollY: number;
-  fingerprint: string;
-  mimeType: "image/jpeg" | "image/png";
-  dataBase64: string;
-}
-export async function captureViewport(
-  debuggee: chrome.debugger.Debuggee,
-  format: "jpeg" | "png" = "jpeg",
-): Promise<Capture> {
-  let failure: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      return await readViewport(debuggee, format);
-    } catch (error) {
-      failure = error;
-      // One retry when the capture straddled a commit. A second miss is still stale.
-      if (attempt === 1 || !(error instanceof Error) || error.message !== "STALE_REF") throw error;
-    }
-  }
-  throw failure;
-}
-
-async function readViewport(
-  debuggee: chrome.debugger.Debuggee,
-  format: "jpeg" | "png" = "jpeg",
-): Promise<Capture> {
-  const metrics = (await send(debuggee, "Page.getLayoutMetrics", undefined, {
-    label: "captureViewport",
-  })) as {
-    cssVisualViewport?: {
-      clientWidth?: number;
-      clientHeight?: number;
-      pageX?: number;
-      pageY?: number;
-    };
-  };
-  await send(debuggee, "Page.enable", undefined, { label: "captureViewport" });
-  const fingerprint = await viewportFingerprint(debuggee);
-  const capture = (await send(
-    debuggee,
-    "Page.captureScreenshot",
-    format === "png"
-      ? { format: "png", captureBeyondViewport: false }
-      : { format: "jpeg", quality: 60, captureBeyondViewport: false },
-    { label: "captureViewport" },
-  )) as { data?: string };
-  const view = metrics.cssVisualViewport ?? {};
-  const width = Math.floor(view.clientWidth ?? 0),
-    height = Math.floor(view.clientHeight ?? 0);
-  const maxBytes = format === "png" ? 4_000_000 : 1_500_000;
-  if (!capture.data || width < 1 || height < 1 || capture.data.length > maxBytes)
-    throw new Error("UNSUPPORTED");
-  if ((await viewportFingerprint(debuggee)) !== fingerprint) throw new Error("STALE_REF");
-  return {
-    viewport: { width, height },
-    scrollX: view.pageX ?? 0,
-    scrollY: view.pageY ?? 0,
-    fingerprint,
-    mimeType: format === "png" ? "image/png" : "image/jpeg",
-    dataBase64: capture.data,
-  };
-}
-
-const interactiveRoles = new Set([
-  "button",
-  "link",
-  "textbox",
-  "searchbox",
-  "combobox",
-  "checkbox",
-  "radio",
-  "switch",
-  "slider",
-  "spinbutton",
-  "tab",
-  "menuitem",
-  "option",
-  "treeitem",
-  "listbox",
-  "menuitemcheckbox",
-  "menuitemradio",
-]);
-interface Options {
-  query?: string | undefined;
-  interactive?: boolean | undefined;
-  /** Keep every relevant node instead of the 180 most useful. */
-  all?: boolean | undefined;
-  /** Headings, landmarks and controls only; body text is left out. */
-  summary?: boolean | undefined;
-  /** Nodes the accessibility tree marks ignored (hidden from assistive tech). */
-  includeHidden?: boolean | undefined;
-  /** Leave out static text and paragraphs. */
-  noText?: boolean | undefined;
-  /** Only nodes at most this many levels below the root. */
-  depth?: number | undefined;
-  /** Short names and values, no state properties. */
-  compact?: boolean | undefined;
-  /** Drop nodes from the end until the observation fits. */
-  maxBytes?: number | undefined;
-  /** Only this ref's subtree (or, for an iframe ref, that frame's document). */
-  root?: string | undefined;
-}
-
-const SUMMARY_ROLES = new Set([
-  "heading",
-  "button",
-  "link",
-  "textbox",
-  "searchbox",
-  "combobox",
-  "checkbox",
-  "radio",
-  "tab",
-  "switch",
-  "menuitem",
-  "menuitemcheckbox",
-  "slider",
-  "spinbutton",
-  "main",
-  "navigation",
-  "banner",
-  "contentinfo",
-  "complementary",
-  "form",
-  "search",
-  "dialog",
-  "alertdialog",
-]);
-
-function depthsOf(nodes: AxNode[]): Map<string, number> {
-  const parents = new Map(
-    nodes.filter((node) => node.nodeId).map((node) => [node.nodeId as string, node.parentId]),
-  );
-  const depths = new Map<string, number>();
-  const depthOf = (id: string | undefined, seen = 0): number => {
-    if (!id || seen > 200) return 0;
-    const known = depths.get(id);
-    if (known !== undefined) return known;
-    const depth = 1 + depthOf(parents.get(id), seen + 1);
-    depths.set(id, depth);
-    return depth;
-  };
-  for (const node of nodes) if (node.nodeId) depthOf(node.nodeId);
-  return depths;
-}
-export function filterVisibleTextNodes(nodes: AxNode[], visibleText: string): AxNode[] {
-  const normalized = visibleText.replace(/\s+/g, " ").toLowerCase();
-  return nodes.filter((node) => {
-    if (!["statictext", "heading", "paragraph"].includes(textValue(node.role?.value).toLowerCase()))
-      return true;
-    const text = textValue(node.name?.value).replace(/\s+/g, " ").trim().toLowerCase();
-    return !text || normalized.includes(text);
-  });
-}
-function relevant(node: AxNode, options: Options, depth: number): boolean {
-  const role = textValue(node.role?.value).toLowerCase();
-  const name = textValue(node.name?.value).trim();
-  if (node.backendDOMNodeId === undefined || !role) return false;
-  if (node.ignored && options.includeHidden !== true) return false;
-  if (options.depth !== undefined && depth > options.depth) return false;
-  if (options.interactive && !interactiveRoles.has(role)) return false;
-  const textRole = ["statictext", "paragraph", "inlinetextbox"].includes(role);
-  if (options.noText && textRole) return false;
-  if (options.summary && textRole) return false;
-  if (options.summary && !SUMMARY_ROLES.has(role) && !interactiveRoles.has(role)) return false;
-  if (!name && !interactiveRoles.has(role) && !SUMMARY_ROLES.has(role)) return false;
-  if (["generic", "none", "presentation", "inlinetextbox"].includes(role)) return false;
-  return !options.query || matchesQuery(`${role} ${name}`, options.query);
-}
-function priority(node: AxNode): number {
-  if (booleanProperty(node, "focused").focused) return 0;
-  const role = textValue(node.role?.value).toLowerCase();
-  // An open popover's choices (autocomplete, a select menu) are what the next step picks from.
-  if (["textbox", "searchbox", "combobox", "option"].includes(role)) return 1;
-  if (role === "button") return 2;
-  return interactiveRoles.has(role) ? 3 : 4;
-}
-// Where a node sits: main content first, then the rest, then header, navigation and sidebars,
-// then the footer. Snapshots list (and keep) main content before page chrome.
-const REGIONS: Record<string, number> = {
-  main: 0,
-  banner: 2,
-  navigation: 2,
-  complementary: 2,
-  contentinfo: 3,
-};
-function regionsOf(nodes: AxNode[]): Map<AxNode, number> {
-  const byId = new Map(
-    nodes.flatMap((node) => (node.nodeId ? [[node.nodeId, node] as const] : [])),
-  );
-  const memo = new Map<string, number>();
-  const inertMains = unusableMainIds(nodes);
-  const region = (node: AxNode | undefined, depth: number): number => {
-    if (!node || depth > 200) return 1;
-    if (node.nodeId && memo.has(node.nodeId)) return memo.get(node.nodeId) ?? 1;
-    const role = textValue(node.role?.value).toLowerCase();
-    // A main behind an open dialog is ordinary content, not the first region.
-    const own = role === "main" && node.nodeId && inertMains.has(node.nodeId) ? 1 : REGIONS[role];
-    const value = own ?? region(node.parentId ? byId.get(node.parentId) : undefined, depth + 1);
-    if (node.nodeId) memo.set(node.nodeId, value);
-    return value;
-  };
-  return new Map(nodes.map((node) => [node, region(node, 0)]));
-}
-function selectionKey(node: AxNode, region: number): number {
-  const rank = priority(node);
-  return rank <= 1 ? rank : region * 5 + rank;
-}
-/** Puts a frame's nodes right after the iframe element that owns it; ownerless frames go last. */
-function orderFrameNodes(nodes: AxNode[], rootFrame?: string): AxNode[] {
-  const out: AxNode[] = [];
-  const done = new Set<string>();
-  const emit = (frameId: string | undefined, depth: number): void => {
-    if (!frameId || done.has(frameId) || depth > 12) return;
-    done.add(frameId);
-    for (const node of nodes) {
-      if (node.frameId !== frameId) continue;
-      out.push(node);
-      if (node.frameOwner) emit(node.frameOwner, depth + 1);
-    }
-  };
-  emit(rootFrame, 0);
-  for (const node of nodes) if (!out.includes(node)) out.push(node);
-  return out;
-}
-
-export function createSemanticNodes(
-  nodes: AxNode[],
-  options: Options = {},
-): { refs: Map<string, AxRef>; nodes: BrowserSemanticNode[]; truncated: boolean } {
-  const rootFrame = nodes[0]?.frameId;
-  const depths = depthsOf(nodes);
-  const regions = regionsOf(nodes);
-  const regionOf = (node: AxNode) => regions.get(node) ?? 1;
-  const cap = options.summary ? 60 : options.all ? 800 : 180;
-  const candidates = nodes
-    .filter((node) => relevant(node, options, depthOfNode(node)))
-    .map((node, index) => ({ node, index }))
-    .sort((a, b) => regionOf(a.node) - regionOf(b.node) || a.index - b.index)
-    .map(({ node }) => node);
-  const selected = new Set(
-    [...candidates]
-      .sort((a, b) => selectionKey(a, regionOf(a)) - selectionKey(b, regionOf(b)))
-      .slice(0, cap),
-  );
-  const ordered = orderFrameNodes(
-    candidates.filter((node) => selected.has(node)),
-    rootFrame,
-  );
-  const nested = nestedLabels(nodes);
-  const labels = new Map<string, string>();
-  const counters = new Map<string, number>();
-  const refs = new Map<string, AxRef>();
-  const compact: BrowserSemanticNode[] = [];
-  for (const node of ordered) {
-    const backendNodeId = node.backendDOMNodeId;
-    if (backendNodeId === undefined) continue;
-    const role = textValue(node.role?.value).slice(0, 80);
-    const limit = options.compact ? 80 : 512;
-    const own = textValue(node.name?.value).trim();
-    const name = ((node.nodeId && nested.get(node.nodeId)) || own).slice(0, limit);
-    const label =
-      node.frameId && node.frameId !== rootFrame
-        ? (labels.get(node.frameId) ?? `f${labels.size + 1}`)
-        : undefined;
-    if (label && !labels.has(node.frameId as string)) labels.set(node.frameId as string, label);
-    const count = counters.get(label ?? "") ?? 0;
-    counters.set(label ?? "", count + 1);
-    const ref = `${label ? label + ":" : ""}e${count}`;
-    refs.set(ref, {
-      backendNodeId,
-      role,
-      name,
-      ...(node.sessionId ? { sessionId: node.sessionId } : {}),
-      ...(node.frameId ? { frameId: node.frameId } : {}),
-    });
-    compact.push({
-      ref,
-      backendNodeId,
-      role,
-      name,
-      ...(label ? { frame: label } : {}),
-      ...(node.ignored ? { hidden: true } : {}),
-      ...(node.value ? { value: textValue(node.value.value).slice(0, limit) } : {}),
-      ...(options.compact
-        ? {}
-        : {
-            ...booleanProperty(node, "disabled"),
-            ...booleanProperty(node, "checked"),
-            ...booleanProperty(node, "focused"),
-            ...booleanProperty(node, "expanded"),
-            ...booleanProperty(node, "selected"),
-            ...booleanProperty(node, "pressed"),
-            ...(node.properties?.some((p) => p.name === "pressed" && p.value?.value === "mixed")
-              ? { pressed: "mixed" as const }
-              : {}),
-            ...(node.properties?.some((p) => p.name === "checked" && p.value?.value === "mixed")
-              ? { mixed: true }
-              : {}),
-          }),
-    });
-  }
-  const listed = dropMirroredControls(compact);
-  for (const [ref, ax] of refs)
-    if (!listed.some((node) => node.backendNodeId === ax.backendNodeId)) refs.delete(ref);
-  truncateToBudget(listed, options.maxBytes);
-  return { refs, nodes: listed, truncated: candidates.length > listed.length };
-
-  function depthOfNode(node: AxNode): number {
-    return node.nodeId ? (depths.get(node.nodeId) ?? 0) : 0;
-  }
-}
-
-const MIRRORED_ROLES = new Set(["button", "link"]);
-
-/**
- * A same-page iframe often repeats the root document's chrome ("Open the transcript", "Stop").
- * Drop a non-root button or link when the root already has that role and name. A control that
- * exists only in the frame stays.
- */
-function dropMirroredControls(nodes: BrowserSemanticNode[]): BrowserSemanticNode[] {
-  const key = (node: BrowserSemanticNode) => `${node.role.toLowerCase()}|${node.name}`;
-  const rootKeys = new Set(
-    nodes.flatMap((node) =>
-      node.frame || !MIRRORED_ROLES.has(node.role.toLowerCase()) ? [] : [key(node)],
-    ),
-  );
-  if (!rootKeys.size) return nodes;
-  return nodes.filter(
-    (node) =>
-      !node.frame || !MIRRORED_ROLES.has(node.role.toLowerCase()) || !rootKeys.has(key(node)),
-  );
-}
-
-/** Drops nodes from the end until the observation fits a byte budget (never below ten). */
-function truncateToBudget(nodes: BrowserSemanticNode[], maxBytes?: number): void {
-  if (!maxBytes || maxBytes <= 0) return;
-  while (nodes.length > 10 && JSON.stringify(nodes).length > maxBytes) nodes.pop();
-}
+import { SignatureIndex, type RefReplacement } from "./observe/ref-signatures.js";
+import { isScopedRead, readScopeKey, shouldDiffOnReread } from "./observe/read-scopes.js";
+import { ownHosts } from "./observe/own-markers.js";
+import {
+  forgetSnapshots,
+  registerSnapshot,
+  unregisterSnapshot,
+} from "./native-browser-snapshot-registry.js";
 
 export async function visiblePageText(debuggee: chrome.debugger.Debuggee): Promise<string> {
   const scan = await readPageScan(debuggee).catch(() => emptyScan());
@@ -387,9 +55,24 @@ export async function visiblePageText(debuggee: chrome.debugger.Debuggee): Promi
 
 const SCREENSHOT_MAX_AGE_MS = 60_000;
 const refs = new Map<string, Map<string, AxRef>>();
+/** Refs from a scoped read (a selector, interactive only): kept apart from the full tree's. */
+const scopedRefs = new Map<string, Map<string, AxRef>>();
+/** Ref → the node that took its place after a remount, per read. */
+const replacedRefs = new Map<string, Map<string, RefReplacement>>();
 const latestSnapshots = new Map<string, string>();
+/** signature → ref per target and scope, so the next read of that scope reuses the ids. */
+const signatures = new SignatureIndex();
+/** The scopes of each target that have been read since its document loaded. */
+const readScopes = new Map<string, Set<string>>();
+/** The document epoch each target's read state was recorded for. */
+const readEpochs = new Map<string, number>();
 const screenshots = new Map<string, ScreenshotRef>();
-export const browserObservationRefs = { refs, latestSnapshots };
+export const browserObservationRefs = { refs, scopedRefs, replacedRefs, latestSnapshots };
+
+/** A read's own ref map: full tree or scoped, wherever its snapshot was kept. */
+export function snapshotRefs(snapshotId: string): Map<string, AxRef> | undefined {
+  return refs.get(snapshotId) ?? scopedRefs.get(snapshotId);
+}
 
 type RevalidateTarget = (request: BrowserExecutorRequest, tabId: number) => Promise<void>;
 
@@ -401,7 +84,7 @@ function rootScope(
   chatId: string | undefined,
 ): AxNode[] {
   const snapshotId = latestSnapshots.get(snapshotKey(chatId, target));
-  const prior = snapshotId ? refs.get(snapshotId)?.get(ref) : undefined;
+  const prior = snapshotId ? snapshotRefs(snapshotId)?.get(ref) : undefined;
   if (!prior) throw new Error("STALE_REF");
   const root = nodes.find((node) => node.backendDOMNodeId === prior.backendNodeId);
   if (!root) throw new Error("STALE_REF");
@@ -474,9 +157,10 @@ async function collectPage(
   return { ax, text: scan.text, clickables, offscreen: scan.offscreen };
 }
 
-/** Subtrees under the opaque overlay marker: Graft UI that carries the attribute. */
+/** Subtrees under an overlay marker: Graft UI the extension still tags, plus hosts known here. */
 async function markedOverlayIds(debuggee: chrome.debugger.Debuggee): Promise<Set<number>> {
   const ids = new Set<number>();
+  for (const backendNodeId of ownHosts(debuggee.tabId)) ids.add(backendNodeId);
   const hosts = await queryNodes(debuggee, {
     by: "css",
     value: "[data-v-7f3a2c1e]",
@@ -515,47 +199,117 @@ async function semanticResult(
 ): Promise<BrowserExecutorResult> {
   const step = request.step.op === "observe" ? request.step : undefined;
   const options = step ?? {};
-  const visible = filterVisibleTextNodes(scoped, captured.text);
-  const semantic = createSemanticNodes(visible, options);
-  attachClickables(semantic, captured.clickables, step?.query);
-  const fullNodes = viewNodes(visible, options, semantic.nodes, step?.query);
-  const pinKey = `${targetIdentity(target)}:${current.documentEpoch}`;
-  const baseline = baselineFor(fullNodes, semantic.nodes, step);
-  const delta = changedIds(pinKey, baseline, Boolean(step?.delta));
-  rememberNodes(pinKey, baseline, Boolean(step?.pin) || Boolean(step?.delta));
-  const snapshotId = crypto.randomUUID();
   const key = snapshotKey(request.chatId, target);
-  for (const ref of semantic.refs.values()) ref.documentEpoch = current.documentEpoch;
-  refs.set(snapshotId, semantic.refs);
-  latestSnapshots.set(key, snapshotId);
-  trimOldRefs(snapshotId);
-  // Diffs are a property of the tab's document, not of a chat's refs.
-  const diff = step?.diff
-    ? compareTree(targetIdentity(target), current.documentEpoch, semantic.nodes)
-    : undefined;
-  const url = tab.url ?? current.url;
-  const hints = await loadSnapshotHints(target.tabId, {
-    ax: scoped,
-    shown: fullNodes,
-    url,
-    clickables: clickableHits(semantic.nodes),
-    offscreen: captured.offscreen,
-    ...(tab.title ? { title: tab.title } : {}),
+  const scopeKey = readScopeKey(step);
+  const scopeIndexKey = `${key}|${scopeKey}`;
+  const scopedRead = isScopedRead(step);
+  // A new document retires every ref, signature and read scope of the old one.
+  const priorEpoch = readEpochs.get(key);
+  if (priorEpoch !== undefined && priorEpoch !== current.documentEpoch) {
+    readScopes.delete(key);
+    signatures.deletePrefix(`${key}|`);
+    forgetSnapshots(key);
+  }
+  readEpochs.set(key, current.documentEpoch);
+  const seen = readScopes.get(key) ?? new Set<string>();
+  const autoDiff = shouldDiffOnReread(step, seen);
+  const priorSnapshotId = latestSnapshots.get(key);
+  const priorRefs = priorSnapshotId ? snapshotRefs(priorSnapshotId) : undefined;
+  const visible = filterVisibleTextNodes(scoped, captured.text);
+  const semantic = createSemanticNodes(visible, options, {
+    signatures: signatures.get(scopeIndexKey),
+    refs: priorRefs,
   });
-  return BrowserExecutorResultSchema.parse({
-    kind: "semantic",
-    source: "website",
-    trust: "untrusted",
-    target,
-    documentEpoch: current.documentEpoch,
-    snapshotId,
-    url,
-    nodes: semantic.nodes,
-    truncated: semantic.truncated,
-    text: captured.text,
-    view: viewOf(step, scoped, fullNodes, semantic, captured, url, tab.title, delta, hints),
-    ...(diff ? { diff } : {}),
-  });
+  const previous = {
+    full: refs.get(priorSnapshotId ?? ""),
+    scopeSignatures: signatures.get(scopeIndexKey),
+    readScopes: readScopes.get(key),
+  };
+  const snapshotId = crypto.randomUUID();
+  try {
+    attachClickables(semantic, captured.clickables, step?.query);
+    const fullNodes = viewNodes(visible, options, semantic.nodes, step?.query);
+    const pinKey = `${targetIdentity(target)}:${current.documentEpoch}`;
+    const baseline = baselineFor(fullNodes, semantic.nodes, step);
+    const delta = changedIds(pinKey, baseline, Boolean(step?.delta) || autoDiff);
+    rememberNodes(pinKey, baseline, Boolean(step?.pin) || Boolean(step?.delta) || autoDiff);
+    for (const ref of semantic.refs.values()) ref.documentEpoch = current.documentEpoch;
+    // A scoped read stays apart: it never retires the full tree's refs, and only becomes the
+    // target's latest read when nothing else has been read yet.
+    if (scopedRead) {
+      scopedRefs.set(snapshotId, semantic.refs);
+      if (!priorSnapshotId) latestSnapshots.set(key, snapshotId);
+    } else {
+      refs.set(snapshotId, semantic.refs);
+      latestSnapshots.set(key, snapshotId);
+    }
+    if (semantic.replaced.size) replacedRefs.set(snapshotId, semantic.replaced);
+    signatures.set(scopeIndexKey, semantic.signatures);
+    readScopes.set(key, new Set([...seen, scopeKey]));
+    registerSnapshot(key, snapshotId, semantic.refs);
+    trimOldRefs(snapshotId);
+    // Diffs are a property of the tab's document, not of a chat's refs.
+    const diff =
+      step?.diff || autoDiff
+        ? compareTree(targetIdentity(target), current.documentEpoch, semantic.nodes)
+        : undefined;
+    const url = tab.url ?? current.url;
+    const hints = await loadSnapshotHints(target.tabId, {
+      ax: scoped,
+      shown: fullNodes,
+      url,
+      clickables: clickableHits(semantic.nodes),
+      offscreen: captured.offscreen,
+      ...(tab.title ? { title: tab.title } : {}),
+    });
+    return BrowserExecutorResultSchema.parse({
+      kind: "semantic",
+      source: "website",
+      trust: "untrusted",
+      target,
+      documentEpoch: current.documentEpoch,
+      snapshotId,
+      url,
+      nodes: semantic.nodes,
+      truncated: semantic.truncated,
+      text: captured.text,
+      view: viewOf(step, scoped, fullNodes, semantic, captured, url, tab.title, delta, hints),
+      ...(diff ? { diff } : {}),
+      ...(semantic.replaced.size ? { replacedRefs: [...semantic.replaced.keys()] } : {}),
+    });
+  } catch (error) {
+    // Nothing half-registered: the refs an agent held before this attempt still resolve.
+    rollbackRead({ key, scopeIndexKey, snapshotId, priorSnapshotId, previous });
+    throw error;
+  }
+}
+
+function rollbackRead(input: {
+  key: string;
+  scopeIndexKey: string;
+  snapshotId: string;
+  priorSnapshotId: string | undefined;
+  previous: {
+    full: Map<string, AxRef> | undefined;
+    scopeSignatures: Map<string, string> | undefined;
+    readScopes: Set<string> | undefined;
+  };
+}): void {
+  refs.delete(input.snapshotId);
+  scopedRefs.delete(input.snapshotId);
+  replacedRefs.delete(input.snapshotId);
+  unregisterSnapshot(input.key, input.snapshotId);
+  if (input.priorSnapshotId) {
+    if (input.previous.full) refs.set(input.priorSnapshotId, input.previous.full);
+    latestSnapshots.set(input.key, input.priorSnapshotId);
+  } else {
+    latestSnapshots.delete(input.key);
+  }
+  if (input.previous.scopeSignatures)
+    signatures.set(input.scopeIndexKey, input.previous.scopeSignatures);
+  else signatures.delete(input.scopeIndexKey);
+  if (input.previous.readScopes) readScopes.set(input.key, input.previous.readScopes);
+  else readScopes.delete(input.key);
 }
 
 function viewNodes(
@@ -582,7 +336,7 @@ function baselineFor(
     | undefined,
 ): BrowserSemanticNode[] {
   if (!step?.query || (!step.pin && !step.delta)) return nodes;
-  return fullNodes.concat(nodes.filter((node) => node.role === "clickable"));
+  return fullNodes.concat(nodes.filter((node) => CLICKABLE_LIKE.has(node.role)));
 }
 
 function viewOf(
@@ -640,9 +394,11 @@ function clipText(value: string, max: number): string {
   return value.length > max ? `${text.slice(0, -1)}…"` : text;
 }
 
+const CLICKABLE_LIKE = new Set(["clickable", "scrollable", "canvas"]);
+
 function clickableHits(nodes: readonly BrowserSemanticNode[]): CaptureTree["clickables"] {
   return nodes.flatMap((node) =>
-    node.role === "clickable" && node.backendNodeId !== undefined
+    CLICKABLE_LIKE.has(node.role) && node.backendNodeId !== undefined
       ? [{ backendNodeId: node.backendNodeId, text: node.name }]
       : [],
   );
@@ -726,7 +482,11 @@ function targetForRequest(request: BrowserExecutorRequest): BrowserTargetKey {
 
 function trimOldRefs(snapshotId: string): void {
   for (const prior of refs.keys()) if (prior !== snapshotId && refs.size > 8) refs.delete(prior);
-  for (const [key, id] of latestSnapshots) if (!refs.has(id)) latestSnapshots.delete(key);
+  for (const prior of scopedRefs.keys())
+    if (prior !== snapshotId && scopedRefs.size > 8) scopedRefs.delete(prior);
+  for (const prior of replacedRefs.keys())
+    if (prior !== snapshotId && replacedRefs.size > 8) replacedRefs.delete(prior);
+  for (const [key, id] of latestSnapshots) if (!snapshotRefs(id)) latestSnapshots.delete(key);
 }
 
 export async function captureScreenshot(

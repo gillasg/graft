@@ -571,11 +571,19 @@ var bu = Object.freeze({
     if (!target) throw Error('Use bu.use(attachedTarget) or browser.page(target) first');
     return browser.page(target).overlays.dismiss(options);
   },
+  // Hands the tab back to the user so the tidy-up never closes it (page.keep() for the last tab).
+  keepTab: (tab) => {
+    var target = tab === undefined || tab === null ? __lastTarget : __useTarget(tab);
+    if (!__isTargetKey(target)) throw Error('INVALID_TARGET: keepTab(tab) needs a tab from browser.tabs() or bu.use(tab) first');
+    return browser.page(target).keep();
+  },
   state: async (options = {}) => {
     var target = options.target || __lastTarget;
     if (!target) throw Error('Use bu.use(attachedTarget) or browser.page(target) first');
     var snapshot = Object.assign({}, options);
     delete snapshot.final; delete snapshot.max; delete snapshot.target;
+    // Diff-on-reread is the default: a second read of the same scope returns only what changed.
+    // {full: true} asks for the whole tree again.
     snapshot.pin = true;
     if (options.final) snapshot.delta = true;
     if (options.max !== undefined) snapshot.budget = options.max;
@@ -713,10 +721,10 @@ async function __labeledScreenshot(target) {
       labels.push([n.backendNodeId, Math.min(box[0],box[6]), Math.min(box[1],box[3])]);
     } catch {}
   }
-  var draw = '(()=>{var h=document.createElement("div");h.setAttribute("data-v-7f3a2c1e","labels");h.setAttribute("aria-hidden","true");h.style.cssText="position:fixed;inset:0;z-index:2147483646;pointer-events:none";for(var [id,x,y] of '+JSON.stringify(labels)+'){var b=document.createElement("b");b.textContent=id;b.style.cssText="position:fixed;left:"+Math.max(0,x)+"px;top:"+Math.max(0,y-14)+"px;font:600 11px/14px system-ui;padding:0 3px;background:#4f46e5;color:#fff;border-radius:3px;box-shadow:0 0 0 1px #fff";h.append(b)}document.documentElement.append(h)})()';
+  var draw = '(()=>{var KEY=Symbol.for("graft.own.labels");var old=globalThis[KEY];if(old)old.remove();var h=document.createElement("div");h.setAttribute("aria-hidden","true");h.style.cssText="position:fixed;inset:0;z-index:2147483646;pointer-events:none";for(var [id,x,y] of '+JSON.stringify(labels)+'){var b=document.createElement("b");b.textContent=id;b.style.cssText="position:fixed;left:"+Math.max(0,x)+"px;top:"+Math.max(0,y-14)+"px;font:600 11px/14px system-ui;padding:0 3px;background:#4f46e5;color:#fff;border-radius:3px;box-shadow:0 0 0 1px #fff";h.append(b)}document.documentElement.append(h);globalThis[KEY]=h})()';
   await __call({op:'evaluate',target,expression:draw,world:'isolated'});
   try { return await __step({op:'observe', target, kind:'screenshot'}); }
-  finally { await __call({op:'evaluate',target,expression:'document.querySelector("[data-v-7f3a2c1e=labels]")?.remove()',world:'isolated'}).catch(()=>{}); }
+  finally { await __call({op:'evaluate',target,expression:'(()=>{var KEY=Symbol.for("graft.own.labels");var h=globalThis[KEY];if(h)h.remove();globalThis[KEY]=null})()',world:'isolated'}).catch(()=>{}); }
 }
 var __probeCache = new Map();
 async function __fastProbe(target, url) {

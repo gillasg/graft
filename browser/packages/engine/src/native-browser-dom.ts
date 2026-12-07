@@ -60,9 +60,23 @@ export function nodeState(this: HTMLElement): {
   editable: boolean;
   file: boolean;
   textEntry: boolean;
+  disabled: boolean;
+  readonly: boolean;
+  ariaReadonly: boolean;
+  contentEditable: boolean | undefined;
 } {
   const box = this.getBoundingClientRect();
   const style = getComputedStyle(this);
+  const disabled = this.matches(":disabled");
+  const readonly = this.matches("[readonly]");
+  const ariaReadonly = this.getAttribute("aria-readonly") === "true";
+  const explicitEditable = this.getAttribute("contenteditable");
+  const contentEditable =
+    this.isContentEditable || explicitEditable === null
+      ? this.isContentEditable
+      : explicitEditable === "false"
+        ? false
+        : this.isContentEditable;
   return {
     visible:
       this.isConnected &&
@@ -72,7 +86,7 @@ export function nodeState(this: HTMLElement): {
       style.display !== "none",
     // aria-disabled is a hint the state still prints. Only a native disabled control or an
     // inert subtree refuses the click.
-    enabled: !this.matches(":disabled") && !this.closest("[inert]"),
+    enabled: !disabled && !this.closest("[inert]"),
     editable:
       this.matches("input:not([readonly]),textarea:not([readonly]),select") ||
       this.isContentEditable,
@@ -83,6 +97,10 @@ export function nodeState(this: HTMLElement): {
       this.matches(
         "textarea,input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=color]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=hidden])",
       ) || this.isContentEditable,
+    disabled,
+    readonly,
+    ariaReadonly,
+    contentEditable,
   };
 }
 

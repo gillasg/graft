@@ -46,7 +46,7 @@ globalThis.chrome = {
   tabGroups: { TAB_GROUP_ID_NONE: -1 },
 };
 
-const { closeChatTab, agentTabSummary, isClosing } =
+const { closeChatTab, agentTabSummary, isClosing, trackAgentTab } =
   await import("../dist/native-browser-tab-cleanup.js");
 const { recordReplacement } = await import("../dist/native-browser-replaced.js");
 
@@ -55,6 +55,7 @@ test("close detaches a grouped tab before remove and counts it", async () => {
   order.length = 0;
   detached = new Set();
   tabs.set(4, tab(4, { groupId: 9 }));
+  trackAgentTab(4, "chat-a");
   const result = await closeChatTab("chat-a", 4);
   assert.deepEqual(result, { closed: 4 });
   assert.equal(tabs.has(4), false);
@@ -76,6 +77,7 @@ test("a remove that leaves the tab is retried after another detach", async () =>
   order.length = 0;
   detached = new Set();
   tabs.set(6, tab(6));
+  trackAgentTab(6, "chat-b");
   let removes = 0;
   const original = chrome.tabs.remove;
   chrome.tabs.remove = async (id) => {
@@ -97,6 +99,7 @@ test("a remove that leaves the tab is retried after another detach", async () =>
 test("a close that never removes the tab throws and does not count", async () => {
   tabs.clear();
   tabs.set(8, tab(8));
+  trackAgentTab(8, "chat-c");
   const original = chrome.tabs.remove;
   chrome.tabs.remove = async () => undefined;
   try {
@@ -114,6 +117,7 @@ test("closing a replaced id closes the tab that replaced it", async () => {
   detached = new Set();
   recordReplacement(5, 9);
   tabs.set(9, tab(9));
+  trackAgentTab(5, "chat-d");
   const result = await closeChatTab("chat-d", 5);
   assert.deepEqual(result, { closed: 9 });
   assert.equal(tabs.has(9), false);
@@ -125,6 +129,7 @@ test("a tab is marked closing and still attached at the first remove, so its bef
   order.length = 0;
   detached = new Set();
   tabs.set(12, tab(12));
+  trackAgentTab(12, "chat-c");
   const original = chrome.tabs.remove;
   const seen = [];
   chrome.tabs.remove = async (id) => {
@@ -138,6 +143,7 @@ test("a tab is marked closing and still attached at the first remove, so its bef
     assert.ok(Date.now() - started < 1_000);
     assert.deepEqual(seen, [[true, false]]);
     tabs.set(13, tab(13));
+    trackAgentTab(13, "chat-c");
     assert.deepEqual(await closeChatTab("chat-c", 13), { closed: 13 });
   } finally {
     chrome.tabs.remove = original;
