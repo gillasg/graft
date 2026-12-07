@@ -1,0 +1,126 @@
+// Password-manager autofill, only when the user turns it on. A password manager's dropdown
+// (Proton Pass, 1Password, Bitwarden and the like) is another extension's frame anchored under
+// the username or password field; the engine normally removes such frames because they make
+// Chrome refuse debugger calls. With `allowPasswordManagerAutofill: true` it leaves them in
+// place and can click the first suggestion the same way a person would: a real click at the
+// menu's own position. Nothing reads a credential: the engine only learns that the field filled,
+// and the existing password lock keeps the value away from agent code.
+//
+// The classification is pure, so "is this menu anchored to the field, and which one" is
+// testable without a browser. Opt-in is one boolean, off by default; there is no per-site list.
+
+export const AUTOFILL_KEY = "graft-allow-password-manager-autofill";
+
+// Hosts that ship a browser password-manager menu as a page frame. Chrome's own autofill is not
+// a frame: it is browser UI the sign-in path already uses.
+const MANAGER_HOSTS: { provider: string; match: RegExp }[] = [
+  { provider: "proton-pass", match: /protonpass|proton-pass/i },
+  { provider: "1password", match: /1password|onepassword/i },
+  { provider: "bitwarden", match: /bitwarden/i },
+  { provider: "dashlane", match: /dashlane/i },
+  { provider: "keeper", match: /keepersecurity|keeper\./i },
+  { provider: "lastpass", match: /lastpass/i },
+  { provider: "roboform", match: /roboform/i },
+];
+
+export interface AutofillBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface AutofillCandidate extends AutofillBox {
+  url: string;
+}
+
+export interface AutofillPick {
+  provider: string;
+  x: number;
+  y: number;
+  /** How far the menu's top edge sits below the field's top edge, in CSS pixels. */
+  offset: number;
+}
+
+/** The password manager a frame belongs to, or undefined for anything else. */
+export function passwordManagerOf(url: string): string | undefined {
+  return MANAGER_HOSTS.find((host) => host.match.test(url))?.provider;
+}
+
+export function isPasswordManagerFrame(url: string): boolean {
+  return Boolean(passwordManagerOf(url));
+}
+
+/** The frame-url marks the page side uses to leave a manager's menu in place. */
+export const PASSWORD_MANAGER_MARKS: readonly string[] = MANAGER_HOSTS.map(
+  (host) => host.match.source,
+);
+
+/**
+ * The menu a person would click: a password manager's frame, visible, and anchored to the field
+ * (its top starts within a short distance below the field and its width overlaps the field).
+ * Several can exist (a pinned one, a stale one); the nearest anchored frame wins.
+ */
+export function pickAutofillMenu(
+  candidates: readonly AutofillCandidate[],
+  field: AutofillBox,
+  options: { maxOffset?: number } = {},
+): AutofillPick | undefined {
+  const maxOffset = options.maxOffset ?? 320;
+  const fieldRight = field.left + field.width;
+  const picks = candidates.flatMap((candidate) => {
+    const provider = passwordManagerOf(candidate.url);
+    if (!provider || candidate.width < 40 || candidate.height < 24) return [];
+    const offset = candidate.top - field.top;
+    if (offset < -12 || offset > maxOffset) return [];
+    const overlaps =
+      candidate.left < fieldRight + 40 && candidate.left + candidate.width > field.left - 40;
+    if (!overlaps) return [];
+    return [
+      {
+        provider,
+        x: candidate.left + candidate.width / 2,
+        y: candidate.top + candidate.height / 2,
+        offset,
+      },
+    ];
+  });
+  return picks.sort((a, b) => a.offset - b.offset)[0];
+}
+
+/**
+ * With a password field covered by a manager's menu, whether Graft may click the suggestion
+ * instead of waiting for the user. Off unless the user opted in.
+ */
+export function mayClickAutofill(
+  settings: { allowed: boolean },
+  menu: AutofillPick | undefined,
+): boolean {
+  return settings.allowed === true && Boolean(menu);
+}
+
+// Reads only geometry: the frame's URL, position and size. No frame's content is touched, so no
+// suggestion label or credential is ever read.
+const AUTOFILL_SCAN = `(() => {
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return {left: r.left, top: r.top, width: r.width, height: r.height};
+  };
+  const shown = (el) => {
+    const r = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+  };
+  const password = [...document.querySelectorAll("input[type=password]")].find(shown);
+  const user = [...document.querySelectorAll("input[type=email], input[autocomplete=username], input[name*=email i], input[name*=user i]")].find(shown);
+  const field = password || user;
+  const candidates = [...document.querySelectorAll("iframe, frame, object, embed")]
+    .map((el) => {
+      const url = String(el.getAttribute("src") || el.getAttribute("data") || "");
+      return url ? {...box(el), url} : undefined;
+    })
+    .filter(Boolean);
+  return {field: field ? box(field) : undefined, candidates};
+})()`;
+
+export { AUTOFILL_SCAN };

@@ -1,0 +1,81 @@
+// The runtime half of password-manager autofill: reads where a manager's menu sits, clicks it as
+// a person would, and never inspects what the menu says. Only reachable when the user turned
+// `allowPasswordManagerAutofill` on; with it off nothing here runs and the existing eviction of
+// another extension's frames stays exactly as it was.
+
+import { send } from "./cdp/send.js";
+import { evalIsolated } from "./cdp/isolated-world.js";
+import { withBrowserDebugger } from "./native-browser-session.js";
+import {
+  AUTOFILL_SCAN,
+  mayClickAutofill,
+  pickAutofillMenu,
+  type AutofillBox,
+  type AutofillPick,
+} from "./native-browser-autofill.js";
+import { engineConfig } from "./engine-config.js";
+
+/** Whether the user opted in to password-manager autofill in this browser profile. */
+export async function passwordManagerAutofillOn(): Promise<boolean> {
+  return engineConfig
+    .allowPasswordManagerAutofill()
+    .then((value) => value === true)
+    .catch(() => false);
+}
+
+/** The menu a person would click on this screen, or undefined when none is anchored. */
+export async function autofillMenuInTab(tabId: number): Promise<AutofillPick | undefined> {
+  return withBrowserDebugger(tabId, async (debuggee) => {
+    const value = (await evalIsolated<{ field?: AutofillBox; candidates?: unknown }>(debuggee, {
+      expression: AUTOFILL_SCAN,
+      returnByValue: true,
+    }).catch(() => undefined)) as
+      { result?: { value?: { field?: AutofillBox; candidates?: unknown } } } | undefined;
+    const scan = value?.result?.value;
+    if (!scan?.field) return undefined;
+    const candidates = Array.isArray(scan.candidates)
+      ? (scan.candidates as {
+          left: number;
+          top: number;
+          width: number;
+          height: number;
+          url: string;
+        }[])
+      : [];
+    return pickAutofillMenu(candidates, scan.field);
+  });
+}
+
+async function clickAt(tabId: number, point: { x: number; y: number }): Promise<void> {
+  await withBrowserDebugger(tabId, async (debuggee) => {
+    await send(
+      debuggee,
+      "Input.dispatchMouseEvent",
+      { type: "mouseMoved", ...point },
+      { label: "autofill" },
+    );
+    for (const type of ["mousePressed", "mouseReleased"] as const)
+      await send(
+        debuggee,
+        "Input.dispatchMouseEvent",
+        { type, ...point, button: "left", clickCount: 1 },
+        { label: "autofill" },
+      );
+  });
+}
+
+/**
+ * Clicks the first suggestion in the user's password-manager menu when it is anchored to the
+ * sign-in field. Returns what was clicked; a credential value is never read, only whether the
+ * field filled afterwards (the caller checks that with its own field scan).
+ */
+export async function pickAutofillSuggestion(
+  tabId: number,
+): Promise<{ clicked: boolean; provider?: string }> {
+  const allowed = await passwordManagerAutofillOn();
+  if (!allowed) return { clicked: false };
+  const menu = await autofillMenuInTab(tabId).catch(() => undefined);
+  if (!mayClickAutofill({ allowed }, menu) || !menu) return { clicked: false };
+  await clickAt(tabId, { x: menu.x, y: menu.y });
+  return { clicked: true, provider: menu.provider };
+}

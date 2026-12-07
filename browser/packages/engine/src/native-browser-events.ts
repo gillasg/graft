@@ -170,7 +170,9 @@ async function subscribe(
 
   if (
     !step.event ||
-    !/^(Page|Network|Runtime|DOM|Tracing)\.[A-Za-z]+$|^(popup|download)$/.test(step.event)
+    !/^(Page|Network|Runtime|DOM|Tracing)\.[A-Za-z]+$|^(popup|popup\.closed|popup\.returned|handoff|download)$/.test(
+      step.event,
+    )
   )
     throw new Error("UNSUPPORTED");
   if (step.event.startsWith("Runtime.") && debuggee.tabId !== undefined)

@@ -40,6 +40,7 @@ interface Page { // Playwright, verbatim, down to screenshot()
   waitForLoadState(s?: "load" | "domcontentloaded" | "networkidle"): Promise<void>;
   waitForResponse(u: string | RegExp): Promise<{ status: number; json(): Promise<unknown> }>;
   waitForEvent(e: "download" | "popup"): Promise<Download | Page>;
+  waitForEvent(e: "popup.closed" | "popup.returned" | "handoff"): Promise<Record<string, unknown>>;
   evaluate<R, A = undefined>(fn: (arg: A) => R, arg?: A): Promise<R>; // the page's own world
   screenshot(o?: { fullPage?: boolean; path?: string }): Promise<string>;
   state(o?: { query?: string; frames?: boolean }): Promise<string>; // Graft from here: numbered view

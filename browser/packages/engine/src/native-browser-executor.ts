@@ -128,6 +128,7 @@ import { guardPageCode, notePlantedScript } from "./native-browser-password-lock
 import { noteAgentClick } from "./native-browser-fedcm.js";
 import { dialogExpectResult, noteDialogActivity } from "./evidence/dialogs.js";
 import { annotateStep } from "./evidence/step-notes.js";
+import { sweepBlockedAction } from "./native-browser-sweeper-runtime.js";
 import type { BrowserIdentity } from "./native-worker-identity.js";
 
 type Capability = Extract<
@@ -641,7 +642,23 @@ async function dispatchStep(
     return step.kind === "semantic"
       ? observeSemantic(request, tab, revalidateTarget)
       : captureScreenshot(request, tab, revalidateTarget);
-  if (isPageAction(step)) return performAction({ ...request, step }, revalidateTarget);
+  if (isPageAction(step)) {
+    const action = { ...request, step };
+    try {
+      return await performAction(action, revalidateTarget);
+    } catch (error) {
+      // A cookie banner, promo or tour that stopped this action is closed once (reject or close
+      // only) and the action runs again, so the agent never spends a turn on the overlay. Any
+      // other failure is its own.
+      if (!coverBlocked(error)) throw error;
+      const swept = await sweepBlockedAction({
+        op: step.op,
+        ...("target" in step ? { target: step.target as { tabId?: number } } : {}),
+      }).catch(() => undefined);
+      if (!swept?.swept) throw error;
+      return performAction(action, revalidateTarget);
+    }
+  }
   if (isExtraStep(step)) return performExtra({ ...request, step }, revalidateTarget);
   throw new Error("UNSUPPORTED");
 }
@@ -676,6 +693,11 @@ async function revalidateTarget(request: BrowserExecutorRequest, tabId: number):
   const current = await refreshInventoryTab(tabId);
   if (!inventoryMatchesRequest(current, request)) throw new Error("TARGET_LOST");
   if (!(await isLivePage(tabId))) throw new Error("TARGET_LOST");
+}
+/** Whether a covering overlay stopped the action: a blocked or hidden control, never a wrong one. */
+function coverBlocked(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /TARGET_BLOCKED|TARGET_HIDDEN|covered by/i.test(message);
 }
 function activateClaim(request: BrowserExecutorRequest): void {
   if (!isTargetStep(request.step) || !request.claimGeneration || !request.claimId)

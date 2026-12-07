@@ -17,6 +17,14 @@ import {
 import { refreshInventoryTab } from "./native-inventory-client.js";
 import { browserSessionOwner } from "./native-browser-session.js";
 import { handoffAnswerType, protectTypedAnswer } from "./handoff-protected.js";
+import {
+  gateCleared,
+  gateNotification,
+  type GateSignals,
+  type HumanGate,
+} from "./native-browser-handoff-gates.js";
+import { gateInTab } from "./native-browser-handoff-gates-runtime.js";
+import { publishBrowserEvent } from "./native-browser-events.js";
 
 export { handoffFor };
 
@@ -232,16 +240,43 @@ async function waitOnUser(
   const notification = "graft-handoff-" + tabId;
   const seen = await userSees(tabId, tab.windowId);
   engineDebug("handoff", "visibility", { tab: tabId, seen });
+  // A passkey, an SMS-only code, a captcha or a final payment confirmation gets a structured
+  // payload (gate, site, target, what to do, auto-resume) beside the plain hand-off: it drives the
+  // notification and is published on the tab's event stream for a listener.
+  const detected = await gateInTab(tabId).catch(() => undefined);
+  const site = siteOfUrl(tab.url);
+  const gatePayload = detected
+    ? gateNotification(detected.gate, {
+        message,
+        ...(site ? { site } : {}),
+        ...(spotlight
+          ? {
+              target: {
+                x: Math.round(spotlight.x + spotlight.width / 2),
+                y: Math.round(spotlight.y + spotlight.height / 2),
+              },
+            }
+          : {}),
+      })
+    : undefined;
+  if (gatePayload) publishBrowserEvent(tabId, "handoff", gatePayload.event);
   if (!seen)
     void chrome.notifications
       .create(notification, {
         type: "basic",
         iconUrl: chrome.runtime.getURL(engineConfig.notificationIcon),
-        title: meta.kind === "cliff-edge" ? "Your go-ahead is needed" : "The agent needs you",
-        message,
+        title:
+          gatePayload?.title ??
+          (meta.kind === "cliff-edge" ? "Your go-ahead is needed" : "The agent needs you"),
+        message: gatePayload?.message ?? message,
+        ...(gatePayload?.contextMessage ? { contextMessage: gatePayload.contextMessage } : {}),
+        ...(gatePayload ? { priority: gatePayload.priority, buttons: gatePayload.buttons } : {}),
         requireInteraction: true,
       })
       .catch(() => undefined);
+  const gate = detected?.gate;
+  const firstSignals = detected?.signals;
+  let lastGateProbe = Date.now();
   const deadline = Date.now() + MAX_WAIT_MS;
   answers.delete(tabId);
   typed.delete(tabId);
@@ -276,6 +311,15 @@ async function waitOnUser(
       if (!handoffFor(tabId)) return "cancelled";
       if (!(await chrome.tabs.get(tabId).catch(() => undefined))) throw new Error("TARGET_LOST");
       // A password the user types here is kept (never shown to the agent) so it can be saved.
+      // A human-only gate resumes by itself the moment its markup and wording are gone (or the
+      // page moved on), so the user does not have to press Done after clearing it.
+      if (gate?.autoResume && firstSignals && Date.now() - lastGateProbe >= 1_800) {
+        lastGateProbe = Date.now();
+        const after = await gateInTab(tabId)
+          .then((detectedNow) => detectedNow?.signals)
+          .catch(() => undefined);
+        if (gateCleared(gate, firstSignals, after)) return "done";
+      }
       await noteUserLogin(tabId);
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
@@ -293,7 +337,7 @@ async function waitOnUser(
 }
 
 onEngineInstall(() => {
-  chrome.notifications.onClicked.addListener((id) => {
+  const focusHandoff = (id: string): void => {
     if (!id.startsWith("graft-handoff-")) return;
     const tabId = Number(id.slice("graft-handoff-".length));
     void chrome.tabs.get(tabId).then(
@@ -304,5 +348,17 @@ onEngineInstall(() => {
         ]),
       () => undefined,
     );
-  });
+  };
+  chrome.notifications.onClicked.addListener(focusHandoff);
+  // The "Focus tab" button: Chrome sends button clicks to their own listener, not onClicked.
+  if (chrome.notifications.onButtonClicked)
+    chrome.notifications.onButtonClicked.addListener((id) => focusHandoff(id));
 });
+
+function siteOfUrl(url: string | undefined): string | undefined {
+  try {
+    return new URL(url ?? "").hostname.replace(/^www\./, "") || undefined;
+  } catch {
+    return undefined;
+  }
+}

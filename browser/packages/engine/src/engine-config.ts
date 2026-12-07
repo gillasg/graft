@@ -41,6 +41,12 @@ export interface EngineConfig {
   privateNetwork: () => Promise<boolean>;
   privateNetworkPorts: () => Promise<number[]>;
   /**
+   * Whether Graft may click the first suggestion in the user's own password-manager menu
+   * (Proton Pass, 1Password, Bitwarden and the like) instead of removing it. Off by default; the
+   * engine setting `passwordManagerAutofill` writes the same storage key.
+   */
+  allowPasswordManagerAutofill: () => Promise<boolean>;
+  /**
    * Multiplier for CDP time limits. 1 is the table. Raise it on a slow machine; there is no
    * automatic read retry, because a retry would hit the single-flight rule and fail at once.
    */
@@ -83,6 +89,12 @@ export const engineConfig: EngineConfig = {
       ? ports.map(Number).filter((port) => Number.isInteger(port) && port > 0)
       : [3000, 5173, 8080];
   },
+  allowPasswordManagerAutofill: async () =>
+    (
+      (await chrome.storage.local
+        .get("graft-allow-password-manager-autofill")
+        .catch(() => ({}))) as Record<string, unknown>
+    )["graft-allow-password-manager-autofill"] === true,
   defaultSpace: () => "tabs",
   cdpLimitFactor: 1,
 };

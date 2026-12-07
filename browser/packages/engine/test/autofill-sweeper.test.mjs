@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  AUTOFILL_KEY,
+  isPasswordManagerFrame,
+  mayClickAutofill,
+  passwordManagerOf,
+  pickAutofillMenu,
+} from "../dist/native-browser-autofill.js";
+import {
+  chooseSweepControl,
+  controlIntent,
+  obstructionKind,
+  sweepDecision,
+} from "../dist/native-browser-sweeper.js";
+
+const field = { left: 100, top: 200, width: 300, height: 40 };
+const menu = (url, overrides = {}) => ({
+  url,
+  left: 100,
+  top: 250,
+  width: 300,
+  height: 120,
+  ...overrides,
+});
+
+test("password-manager frames are recognised by provider", () => {
+  assert.equal(
+    isPasswordManagerFrame("chrome-extension://abc/"),
+    false,
+    "an unknown extension is not a known manager",
+  );
+  assert.equal(passwordManagerOf("https://1password.com/autofill?frame=1"), "1password");
+  assert.equal(passwordManagerOf("https://cdn.protonpass.me/menu"), "proton-pass");
+  assert.equal(passwordManagerOf("https://example.com/"), undefined);
+});
+
+test("only a visible menu anchored to the field is picked, and the nearest wins", () => {
+  assert.equal(pickAutofillMenu([menu("https://bitwarden.com/x")], field)?.provider, "bitwarden");
+  // Too far below the field.
+  assert.equal(pickAutofillMenu([menu("https://bitwarden.com/x", { top: 900 })], field), undefined);
+  // Beside the field, not under it.
+  assert.equal(
+    pickAutofillMenu([menu("https://bitwarden.com/x", { left: 900 })], field),
+    undefined,
+  );
+  // Hidden.
+  assert.equal(
+    pickAutofillMenu([menu("https://bitwarden.com/x", { width: 10, height: 10 })], field),
+    undefined,
+  );
+  const near = pickAutofillMenu(
+    [menu("https://1password.com/x", { top: 400 }), menu("https://bitwarden.com/x", { top: 260 })],
+    field,
+  );
+  assert.equal(near?.provider, "bitwarden");
+  assert.equal(near?.y, 260 + 60);
+});
+
+test("the answer is clicked only when the user opted in", () => {
+  const anchored = pickAutofillMenu([menu("https://bitwarden.com/x", { top: 250 })], field);
+  assert.equal(mayClickAutofill({ allowed: false }, anchored), false);
+  assert.equal(mayClickAutofill({ allowed: true }, anchored), true);
+  assert.equal(mayClickAutofill({ allowed: true }, undefined), false);
+  assert.equal(AUTOFILL_KEY, "graft-allow-password-manager-autofill");
+});
+
+test("a button's label says what clicking it would do; purchases are never a target", () => {
+  assert.equal(controlIntent("Reject all"), "reject");
+  assert.equal(controlIntent("Only necessary"), "reject");
+  assert.equal(controlIntent("Close"), "close");
+  assert.equal(controlIntent("Got it"), "close");
+  assert.equal(controlIntent("Accept all"), "accept");
+  assert.equal(controlIntent("Buy now"), "other");
+  assert.equal(controlIntent("Delete account"), "other");
+  assert.equal(controlIntent(""), "other");
+});
+
+test("the overlay's wording picks its kind", () => {
+  assert.equal(obstructionKind("We use cookies for analytics"), "cookie");
+  assert.equal(obstructionKind("Get 20% off your first order"), "modal");
+  assert.equal(obstructionKind("Take a tour of the new dashboard"), "onboarding");
+  assert.equal(obstructionKind("Your order has shipped"), undefined);
+});
+
+test("a reject beats a close, and an accept-only notice is left alone", () => {
+  const choice = chooseSweepControl([
+    { label: "Accept all", x: 1, y: 2 },
+    { label: "Close", x: 3, y: 4 },
+    { label: "Reject all", x: 5, y: 6 },
+  ]);
+  assert.equal(choice?.intent, "reject");
+  assert.equal(choice?.control.x, 5);
+  assert.equal(chooseSweepControl([{ label: "Accept all", x: 1, y: 2 }]), undefined);
+  assert.equal(chooseSweepControl([{ label: "Buy now", x: 1, y: 2 }]), undefined);
+});
+
+test("a sweep happens only when on, covering, and closable", () => {
+  const controls = [{ label: "Reject all", x: 5, y: 6 }];
+  assert.equal(
+    sweepDecision({ enabled: false, kind: "cookie", covering: true, controls, text: "cookies" })
+      .sweep,
+    false,
+  );
+  assert.equal(
+    sweepDecision({ enabled: true, kind: "cookie", covering: false, controls, text: "cookies" })
+      .sweep,
+    false,
+  );
+  assert.equal(
+    sweepDecision({ enabled: true, covering: true, controls, text: "cookies" }).sweep,
+    false,
+  );
+  assert.equal(
+    sweepDecision({ enabled: true, kind: "cookie", covering: true, controls, text: "cookies" })
+      .sweep,
+    true,
+  );
+  assert.equal(
+    sweepDecision({
+      enabled: true,
+      kind: "cookie",
+      covering: true,
+      controls: [{ label: "Accept", x: 1, y: 2 }],
+      text: "cookies",
+    }).sweep,
+    false,
+  );
+});
