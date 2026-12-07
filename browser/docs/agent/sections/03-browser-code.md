@@ -6,9 +6,8 @@ Globals: `browser`, `page`, `bu`, `siteMapper`, `google`, `skills`, `artifact`, 
 
 ```js
 const page = await browser.openTab("https://shop.example");
-await bu.state(); // host/path · title, then [id] role "name" under its row or dialog
 await page.click("Load details"); // a bu id, f3:e2, t7:e12, an exact visible name, or CSS
-await page.locator("input[name=q]").fill("lamp");
+await page.locator("input[name=q]").fill("lamp"); // actions return the new page state
 await page.getByRole("button", { name: "Search" }).click();
 const rows = await page.list("tr"); // every row, scrolling lists that draw lazily
 await page.hold("#confirm", { ms: 1500 }); // hold-to-confirm, long-press menu, hold-to-record
@@ -70,7 +69,7 @@ await page.hold("#confirm", { ms: 1500 }); // hold-to-confirm, long-press menu, 
 - When you know a dialog is coming, set it first with `await page.dialog.expect("dismiss")`, `page.dialog.expect("accept")` or `page.dialog.expect("the text")`.
 - `page` is Playwright-style (`goto`, `locator`, `getByRole`, `getByText`, `getByLabel`, `$$eval`,
   `keyboard.press`, `waitForSelector`). There is no `page.playwright`. `help('playwright')`.
-- After a cell with actions the new page state prints automatically; never add blind sleeps (one right
+- An action returns the new page state, which prints after the cell; never add blind sleeps (one right
   after an action ends when the page settles; `await sleep(ms)` waits at most 60s, `page.waitForTimeout(ms)` paces on purpose). A missing
   control is retried while the page is still changing and is `TARGET_NOT_FOUND` once the page has been
   quiet, so do not sleep for it to appear. A site

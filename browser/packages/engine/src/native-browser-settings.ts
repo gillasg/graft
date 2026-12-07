@@ -9,6 +9,8 @@ import {
   applyHumanLikeInput,
   humanLikeInputOn,
 } from "./native-browser-human-input.js";
+import { AUTOFILL_KEY } from "./native-browser-autofill.js";
+import { SWEEPER_KEY } from "./native-browser-sweeper.js";
 
 // browser.settings(): read or change how agents look and run in this browser, when the user asks
 // ("always use split view", "close idle tabs after half an hour"). Presentation and run settings
@@ -94,4 +96,18 @@ registerSetting("cursor", {
   values: ["shown", "hidden"],
   read: async () => ((await stored(HIDE_CURSOR_KEY, false)()) === true ? "hidden" : "shown"),
   write: (value) => chrome.storage.local.set({ [HIDE_CURSOR_KEY]: value === "hidden" }),
+});
+registerSetting("passwordManagerAutofill", {
+  about:
+    "Let Graft click the first suggestion in your own password-manager menu (Proton Pass, 1Password, Bitwarden) on a sign-in form. Off unless you turn it on; it never reads a password",
+  values: [true, false],
+  read: stored(AUTOFILL_KEY, false),
+  write: store(AUTOFILL_KEY),
+});
+registerSetting("overlaySweeper", {
+  about:
+    "Before acting, close a cookie banner, promo modal or onboarding tooltip that covers the page (reject and close buttons only). On by default",
+  values: [true, false],
+  read: stored(SWEEPER_KEY, true),
+  write: store(SWEEPER_KEY),
 });

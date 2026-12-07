@@ -545,7 +545,9 @@ export async function fillCodeOnPage(
     agentInboxCode(ask, fields.url, since, waitMs).then((code) =>
       code ? { code, from: "inbox" } : undefined,
     ),
-    waitForInboxCode(site, { since, waitMs }),
+    waitForInboxCode(site, { since, waitMs }).then((found) =>
+      found.code ? { code: found.code, from: found.from } : undefined,
+    ),
   ]);
   if (!found) return { filled: false, reason: "NO_CODE" };
   await typeCode(tabId, found.code, fields.codeBoxes ?? 0);
