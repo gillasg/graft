@@ -288,16 +288,16 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500,
-          "description": "For a list ability: rows per page; the answer is {items, next_cursor, has_more}."
+          "description": "For a list ability: rows per page; answers {items, next_cursor, has_more}."
         },
         "cursor": {
           "type": "string",
           "maxLength": 4000,
-          "description": "For a list ability: next_cursor from the previous page, exactly as returned."
+          "description": "For a list ability: next_cursor from the last page, as returned."
         },
         "test": {
           "type": "boolean",
-          "description": "For ability: run its stored test cases instead."
+          "description": "For ability: run its saved tests instead."
         },
         "grep": {
           "oneOf": [

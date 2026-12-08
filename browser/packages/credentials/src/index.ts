@@ -2,6 +2,8 @@ import { hostOf } from "./match.js";
 import { KeychainUnavailable, OsKeychain, type SecretStore } from "./keychain/index.js";
 import { AgentVault, isAuthMethod, type AuthMethod, type VaultMethod } from "./vault.js";
 import { AgentInbox } from "./inbox/service.js";
+import { VaultGrants } from "./grants.js";
+import { changePasswordUrl } from "./password-rotation.js";
 import {
   ChallengeMethodMemory,
   isChallengeMethod,
@@ -13,6 +15,8 @@ export * from "./keychain/index.js";
 export * from "./totp.js";
 export * from "./vault.js";
 export * from "./challenge-methods.js";
+export * from "./grants.js";
+export * from "./password-rotation.js";
 export * from "./inbox/index.js";
 
 // What the browser engine asks the machine for while it signs the agent in. The engine sends the
@@ -26,7 +30,9 @@ export * from "./inbox/index.js";
 export const AGENT_PASSWORD_MANAGER = "Agent Accounts";
 
 export type CredentialRequest =
-  | { credential: "login"; url: string; account?: string }
+  | { credential: "login"; url: string; account?: string; turn?: string }
+  /** Where the site lets a signed-in user change the password (`/.well-known/change-password`). */
+  | { credential: "change-password-url"; url: string }
   | { credential: "totp"; url: string; id: string }
   | {
       credential: "save";
@@ -53,7 +59,7 @@ export type CredentialRequest =
   | { credential: "challenge-method"; url: string }
   | { credential: "save-challenge-method"; url: string; method: ChallengeMethod };
 
-export type CredentialError = "KEYCHAIN_UNAVAILABLE" | "NO_SAVED_LOGIN";
+export type CredentialError = "KEYCHAIN_UNAVAILABLE" | "NO_SAVED_LOGIN" | "GRANT_REFUSED";
 
 export interface LoginAnswer {
   provider: string | null;
@@ -73,6 +79,7 @@ const KINDS = new Set([
   "save-method",
   "challenge-method",
   "save-challenge-method",
+  "change-password-url",
 ]);
 
 export function isCredentialRequest(value: unknown): value is CredentialRequest {
@@ -130,8 +137,10 @@ export async function handleCredentialRequest(
       };
     case "save-challenge-method":
       return saveChallenge(directory, request, browser);
+    case "change-password-url":
+      return { url: await changePasswordUrl(request.url).catch(() => null) };
     default:
-      return loginAnswer(vault, secrets, request, browser);
+      return loginAnswer(vault, secrets, request, browser, new VaultGrants(directory));
   }
 }
 
@@ -140,9 +149,20 @@ async function loginAnswer(
   secrets: SecretStore,
   request: Extract<CredentialRequest, { credential: "login" }>,
   browser: string | undefined,
+  grants: VaultGrants,
 ): Promise<LoginAnswer> {
   try {
     const logins = await vault.logins(browser, request.url, request.account);
+    if (logins.length) {
+      const grant = await grants.release(hostOf(request.url) ?? request.url, request.turn);
+      if (!grant.ok)
+        return {
+          provider: AGENT_PASSWORD_MANAGER,
+          error: "GRANT_REFUSED",
+          detail: `Agent Accounts refused this release (${grant.reason}).`,
+          logins: [],
+        };
+    }
     // No keychain at all is its own answer: the user is told why, not just "no login".
     const status = logins.length ? undefined : await secrets.status();
     if (status && !status.available) throw new KeychainUnavailable(status.detail);

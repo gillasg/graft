@@ -113,8 +113,19 @@ export async function availableModels(models: Models): Promise<ModelSummary[]> {
   });
 }
 
+/** Decision (classifier) models from every connected provider, for `classify()`. */
+export async function availableDecisionModels(models: Models): Promise<ModelSummary[]> {
+  const available = await models.getAvailableOfType("classifier").catch(() => []);
+  return available.map((model) => ({
+    provider: model.provider,
+    id: model.id,
+    name: model.name,
+    reasoning: false,
+  }));
+}
+
 /**
- * The model Pi starts each provider on (Pi 1.6.0's per-provider defaults), so a first sign-in
+ * The model Pi starts each provider on (Pi 1.8.0's per-provider defaults), so a first sign-in
  * lands on the same model the Pi CLI would pick. Providers not listed use their first model.
  */
 export const PROVIDER_DEFAULT_MODELS: Readonly<Record<string, string>> = {

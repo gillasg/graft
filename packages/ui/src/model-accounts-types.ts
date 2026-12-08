@@ -26,6 +26,8 @@ export interface ModelAccountsState {
   providers: readonly ModelProvider[];
   models: readonly { provider: string; id: string; name: string }[];
   defaultModel?: { provider: string; model: string };
+  decisionModels?: readonly { provider: string; id: string; name: string }[];
+  decisionModel?: { provider: string; model: string };
 }
 
 /** One sign-in in progress, as the page renders it. */
@@ -61,6 +63,7 @@ export interface ModelAccountsProps {
   onCloseFlow(): void;
   onSignOut(provider: ModelProvider): void;
   onDefaultModel(choice: { provider: string; model: string } | undefined): void;
+  onDecisionModel?(choice: { provider: string; model: string } | undefined): void;
   onOpenUrl(url: string): void;
   /**
    * Leaves the Models page for work: back to the chat that asked for a model, or a new chat.

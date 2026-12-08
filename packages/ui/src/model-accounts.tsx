@@ -67,6 +67,9 @@ function AccountLists(props: ModelAccountsProps & { state: ModelAccountsState })
       {props.state.models.length > 0 && (
         <DefaultModel state={props.state} onDefaultModel={props.onDefaultModel} />
       )}
+      {props.onDecisionModel && (props.state.decisionModels?.length ?? 0) > 0 && (
+        <DecisionModel state={props.state} onDecisionModel={props.onDecisionModel} />
+      )}
       <Subscriptions providers={props.state.providers} onStart={props.onStart} />
       <ApiKeys providers={props.state.providers} onStart={props.onStart} />
     </>
@@ -133,6 +136,8 @@ function ConnectedRow({
   );
 }
 
+type Choice = { provider: string; model: string } | undefined;
+
 function DefaultModel({
   state,
   onDefaultModel,
@@ -140,44 +145,83 @@ function DefaultModel({
   state: ModelAccountsState;
   onDefaultModel: ModelAccountsProps["onDefaultModel"];
 }): ReactElement {
-  const names = new Map(state.providers.map((provider) => [provider.id, provider.name]));
-  const groups = new Map<string, { id: string; name: string }[]>();
-  for (const model of state.models)
-    groups.set(model.provider, [...(groups.get(model.provider) ?? []), model]);
-  const chosen = state.defaultModel
-    ? `${state.defaultModel.provider}/${state.defaultModel.model}`
-    : "";
   return (
     <section className="graft-page-section" aria-labelledby="models-default">
       <h2 id="models-default">Default model</h2>
-      <label className="graft-field-row">
-        <span>Used when nothing else is chosen: other extensions, the CLI and helpers.</span>
-        <select
-          className="graft-select"
-          value={chosen}
-          onChange={(event) => {
-            const value = event.target.value;
-            const slash = value.indexOf("/");
-            onDefaultModel(
-              value
-                ? { provider: value.slice(0, slash), model: value.slice(slash + 1) }
-                : undefined,
-            );
-          }}
-        >
-          <option value="">Let each app choose</option>
-          {[...groups].map(([provider, models]) => (
-            <optgroup key={provider} label={names.get(provider) ?? provider}>
-              {models.map((model) => (
-                <option key={model.id} value={`${provider}/${model.id}`}>
-                  {model.name}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-      </label>
+      <ModelSelect
+        label="Used when nothing else is chosen: other extensions, the CLI and helpers."
+        empty="Let each app choose"
+        providers={state.providers}
+        models={state.models}
+        chosen={state.defaultModel}
+        onChoose={onDefaultModel}
+      />
     </section>
+  );
+}
+
+/** The model for quick yes/no, choice and score checks (`graft decide`, sweeps, watcher gates). */
+function DecisionModel({
+  state,
+  onDecisionModel,
+}: {
+  state: ModelAccountsState;
+  onDecisionModel: (choice: Choice) => void;
+}): ReactElement {
+  return (
+    <section className="graft-page-section" aria-labelledby="models-decision">
+      <h2 id="models-decision">Decision model</h2>
+      <ModelSelect
+        label="Answers quick yes/no, pick-one and score checks for sweeps, watchers and graft decide."
+        empty="Pick the best connected one"
+        providers={state.providers}
+        models={state.decisionModels ?? []}
+        chosen={state.decisionModel}
+        onChoose={onDecisionModel}
+      />
+    </section>
+  );
+}
+
+function ModelSelect(props: {
+  label: string;
+  empty: string;
+  providers: ModelAccountsState["providers"];
+  models: ModelAccountsState["models"];
+  chosen: Choice;
+  onChoose: (choice: Choice) => void;
+}): ReactElement {
+  const names = new Map(props.providers.map((provider) => [provider.id, provider.name]));
+  const groups = new Map<string, { id: string; name: string }[]>();
+  for (const model of props.models)
+    groups.set(model.provider, [...(groups.get(model.provider) ?? []), model]);
+  const chosen = props.chosen ? `${props.chosen.provider}/${props.chosen.model}` : "";
+  return (
+    <label className="graft-field-row">
+      <span>{props.label}</span>
+      <select
+        className="graft-select"
+        value={chosen}
+        onChange={(event) => {
+          const value = event.target.value;
+          const slash = value.indexOf("/");
+          props.onChoose(
+            value ? { provider: value.slice(0, slash), model: value.slice(slash + 1) } : undefined,
+          );
+        }}
+      >
+        <option value="">{props.empty}</option>
+        {[...groups].map(([provider, models]) => (
+          <optgroup key={provider} label={names.get(provider) ?? provider}>
+            {models.map((model) => (
+              <option key={model.id} value={`${provider}/${model.id}`}>
+                {model.name}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </label>
   );
 }
 

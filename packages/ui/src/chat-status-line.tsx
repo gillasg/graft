@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import {
   formatSpend,
   spendFor,
+  USD_TO_INR,
   type ModelPrice,
   type Spend,
   type TokenUsage,
@@ -33,9 +34,22 @@ export function transcriptUsage(rows: readonly TranscriptRow[]): TokenUsage {
 
 export function transcriptSpend(rows: readonly TranscriptRow[], model: ChatModel): Spend {
   const usage = transcriptUsage(rows);
+  const side = sideSpendUsd(rows);
   if (!usage.input && !usage.output && !usage.cacheRead && !usage.cacheWrite)
-    return { usd: 0, inr: 0, priced: false };
-  return spendFor(model?.provider, model?.id, usage);
+    return side ? spendForUsd(side) : { usd: 0, inr: 0, priced: false };
+  const turns = spendFor(model?.provider, model?.id, usage);
+  return side ? { ...spendForUsd(turns.usd + side), priced: turns.priced } : turns;
+}
+
+/** Decision checks and subagents the chat ran, recorded beside its turns (`pi.appendUsage`). */
+function sideSpendUsd(rows: readonly TranscriptRow[]): number {
+  let total = 0;
+  for (const row of rows) if (row.kind === "entry") total += row.entry.sideSpendUsd ?? 0;
+  return total;
+}
+
+function spendForUsd(usd: number): Spend {
+  return { usd, inr: usd * USD_TO_INR, priced: true };
 }
 
 /** `0s`, `12s`, `1m 12s`: how long the run has worked, in words a person reads. */

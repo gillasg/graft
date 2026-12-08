@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { loopbackHosts, loopbackRefusal } from "../loopback-guard.js";
 import { handleApi } from "./api.js";
 import { HttpError, sameToken, sendJson } from "./http.js";
 import { LoginError, LoginService, type ModelAccountOptions } from "./service.js";
@@ -32,12 +33,14 @@ export async function startLoginServer(options: ModelAccountOptions = {}): Promi
   const presence = presenceTracker(() => events.emit("closed"));
   const context = { service, presence: presence.change, done: () => events.emit("done") };
   let origin = "";
+  let hosts = new Set<string>();
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     void route(request, response).catch((error: unknown) => fail(response, error));
   });
   async function route(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", origin);
-    checkHost(request, origin);
+    const refused = loopbackRefusal(request, hosts);
+    if (refused) throw new HttpError(refused.status === 421 ? 403 : refused.status, refused.error);
     if (!url.pathname.startsWith("/api/")) throw new HttpError(404, "Not found");
     const crossOrigin = checkOrigin(request, response);
     if (request.method === "OPTIONS" && crossOrigin) return void response.writeHead(204).end();
@@ -52,6 +55,7 @@ export async function startLoginServer(options: ModelAccountOptions = {}): Promi
   });
   const port = (server.address() as AddressInfo).port;
   origin = `http://127.0.0.1:${port}`;
+  hosts = loopbackHosts(port);
   return {
     url: `${origin}/#token=${token}`,
     origin,
@@ -65,14 +69,6 @@ export async function startLoginServer(options: ModelAccountOptions = {}): Promi
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
-}
-
-/** Only this machine, by name: blocks other sites reaching the server through DNS rebinding. */
-function checkHost(request: IncomingMessage, origin: string): void {
-  const port = new URL(origin).port;
-  const host = request.headers.host ?? "";
-  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
-    throw new HttpError(403, "Unexpected host");
 }
 
 /** Extension pages get CORS headers; other web pages are refused. */

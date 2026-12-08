@@ -225,6 +225,14 @@ export class ChatService {
     this.pi.completeText
       ? this.pi.completeText(system, messages, choice)
       : modelComplete(this.pi.modelAgentDirectory, system, messages);
+  /** One closed-set decision with the decision model (`graft decide`). */
+  modelClassify = (context: {
+    state: Record<string, unknown>;
+    questions: Record<string, Record<string, unknown>>;
+  }): Promise<Record<string, unknown>> => {
+    if (!this.pi.classifyDecision) throw new Error("Graft's decision model is not available");
+    return this.pi.classifyDecision(context);
+  };
   /** One tool-calling completion with the user's default model, for the CLI's AI commands. */
   modelCompleteTools = (context: {
     systemPrompt: string;

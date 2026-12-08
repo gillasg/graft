@@ -7,6 +7,7 @@ import { COMMANDS as BROWSERKIT_COMMANDS } from "browserkit/dist/commands/index.
 import { flag, has, type Args } from "browserkit/dist/args.js";
 import type { Command } from "browserkit/dist/usage.js";
 import { blockedCommands } from "./blocked.js";
+import { decideCommands } from "./decide-cmd.js";
 import { browsersCommands } from "./browsers.js";
 import { speedLine } from "./speed.js";
 import { converseCommands } from "./converse-commands.js";
@@ -647,6 +648,7 @@ export function graftCommands(host: DaemonHost): Command[] {
     ...browserCommands(host),
     ...providerCommands(host),
     ...blockedCommands(host),
+    ...decideCommands(host),
   ])
     overrides.set(command.name, command);
   overrides.set("signin", signinCommandSpec);

@@ -47,6 +47,7 @@ export class HomeModelAccounts {
       onCloseFlow: () => this.closeFlow(),
       onSignOut: (provider) => void this.signOut(provider),
       onDefaultModel: (choice) => void this.call("default-model", choice ?? {}),
+      onDecisionModel: (choice) => void this.call("decision-model", choice ?? {}),
       onOpenUrl: (url) => void chrome.tabs.create({ url }),
       onStartChat: () => void this.startChat(),
       startChatLabel: this.returnTo() === undefined ? "Start chatting" : "Return to Graft",

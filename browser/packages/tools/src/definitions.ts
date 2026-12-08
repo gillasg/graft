@@ -350,7 +350,7 @@ export type SiteMapperToolInput = {
   /** ability (lists): rows per page, and next_cursor from the previous page. */
   limit?: number;
   cursor?: string;
-  /** ability: run its stored test cases instead. */
+  /** ability: run its saved tests instead. */
   test?: boolean;
   files?: string[];
   key?: string;
@@ -448,15 +448,14 @@ const siteMapperParameters: JsonObjectSchema = {
       type: "integer",
       minimum: 1,
       maximum: 500,
-      description:
-        "For a list ability: rows per page; the answer is {items, next_cursor, has_more}.",
+      description: "For a list ability: rows per page; answers {items, next_cursor, has_more}.",
     },
     cursor: {
       type: "string",
       maxLength: 4000,
-      description: "For a list ability: next_cursor from the previous page, exactly as returned.",
+      description: "For a list ability: next_cursor from the last page, as returned.",
     },
-    test: { type: "boolean", description: "For ability: run its stored test cases instead." },
+    test: { type: "boolean", description: "For ability: run its saved tests instead." },
     grep: {
       oneOf: [{ type: "string" }, { type: "array", items: { type: "string" }, maxItems: 20 }],
       description: "For code: a string or regex to match in chunks and manifests.",
