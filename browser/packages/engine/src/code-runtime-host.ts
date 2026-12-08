@@ -70,6 +70,7 @@ import { engineDebug } from "./native-debug-log.js";
 import { presentBrowserTask, presentsBrowserTask } from "./native-browser-layout.js";
 import { engineConfig } from "./engine-config.js";
 import { agentTabSummary, keepStepsTabs, unusedAgentTabs } from "./native-browser-tab-cleanup.js";
+import { closedTabsNote } from "./native-browser-tab-ownership.js";
 import { setOwnerTitle } from "./native-browser-owner.js";
 import type { BrowserIdentity } from "./native-worker-identity.js";
 import { uploadPaths } from "./code-upload-paths.js";
@@ -270,10 +271,11 @@ function finalize(cell: Cell, result: CellOutcome): void {
           ...popupsUnused.map((tab) => `${tab.tabId} ${tab.url}`),
         ].join(", ")}); page.close() or browser.closeTab() closes them.`
       : "";
+  const closedNote = closedTabsNote(cell.run.chatId, cell.startedAt ?? 0);
   send(cell.socket, {
     kind: "browser.code.result",
     cellId: cell.run.cellId,
-    output: ((result.output ?? "") + note + writesOf(cell, used)).slice(0, 1_000_000),
+    output: ((result.output ?? "") + note + closedNote + writesOf(cell, used)).slice(0, 1_000_000),
     ...cellPayload(result),
     ...(result.error ? { error: result.error.slice(0, 20000) } : {}),
     ...(result.reset ? { reset: true } : {}),

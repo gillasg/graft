@@ -1,5 +1,10 @@
 ## Reading pages
 
+**Rereading is a diff.** The first `bu.state()` of a scope is the full tree; reading the same
+scope again returns only what changed, so a look after a click stays short. `{full: true}` asks for
+the whole tree again. A scoped read (`selector`, `root`, `interactive`) keeps its ids apart from the
+full tree's: it never retires the full read's ids, and a failed read leaves them working.
+
 **Browsing: `page.glance()`.** It returns `{url, title, text, controls, scroll}` for what is on
 screen now, in under a second: no settle wait, no "Show more" clicks, no walk of the whole page.
 Links come back without ad redirects and tracking parameters. Use it (or `bu.state()`) between

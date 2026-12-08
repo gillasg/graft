@@ -318,7 +318,8 @@ function appendClickables(
     used.add(hit.backendNodeId);
     nodes.push({
       axId: `click-${hit.backendNodeId}`,
-      role: "clickable",
+      role:
+        hit.kind === "canvas" ? "canvas" : hit.kind === "scrollable" ? "scrollable" : "clickable",
       name: clip(hit.text, 80),
       backendNodeId: hit.backendNodeId,
       clickable: true,

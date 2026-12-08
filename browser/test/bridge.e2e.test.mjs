@@ -425,7 +425,7 @@ bridgeSuite(
       },
     );
 
-    await t.test("closeTab closes any tab, including the user's", async () => {
+    await t.test("closeTab closes its own tabs and only detaches from the user's", async () => {
       const created = await worker("Runtime.evaluate", {
         expression: `chrome.tabs.create({ url: ${JSON.stringify(siteUrl + "?user-tab")}, active: false }).then((tab) => tab.id)`,
         awaitPromise: true,
@@ -448,17 +448,20 @@ bridgeSuite(
             }
             return false;
           })();
-          const userError = await browser.closeTab(${userTabId}).then(() => null, (error) => String(error.message || error));
+          const userResult = await browser.closeTab(${userTabId}).then((value) => value, (error) => String(error.message || error));
           const userStill = (await browser.tabs()).some((tab) => tab.id === ${userTabId});
-          console.log("CLOSE " + JSON.stringify({ mineId, mineIds, userMine, result, gone, userError, userStill }));`);
+          console.log("CLOSE " + JSON.stringify({ mineId, mineIds, userMine, result, gone, userResult, userStill }));`);
       assert.match(closed.stdout, /CLOSE /, closed.stdout);
       const value = JSON.parse(/CLOSE (.*)/.exec(closed.stdout)[1]);
       assert.ok(value.mineIds.length >= 1, closed.stdout);
       assert.equal(value.userMine, false, closed.stdout);
       assert.deepEqual(value.result, { closed: value.mineId }, closed.stdout);
       assert.equal(value.gone, true, closed.stdout);
-      assert.equal(value.userError, null, closed.stdout);
-      assert.equal(value.userStill, false, closed.stdout);
+      // A tab the user already had is borrowed: closeTab detaches from it and never closes it.
+      assert.deepEqual(value.userResult.closed, 0, closed.stdout);
+      assert.equal(value.userResult.detached, true, closed.stdout);
+      assert.match(value.userResult.note, /borrowed/, closed.stdout);
+      assert.equal(value.userStill, true, closed.stdout);
 
       const splitSupport = await worker("Runtime.evaluate", {
         expression: "typeof chrome.tabs.createSplit",

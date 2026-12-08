@@ -73,18 +73,15 @@ import { controlOrSessionStep } from "./native-browser-extra-session.js";
 import { refusedCdp } from "./native-browser-guards.js";
 import {
   executeInteraction,
-  interactFrame,
   focusNode,
   pressKey,
   prepareElement,
   performAction,
 } from "./native-browser-input.js";
+import { interactFrame } from "./native-browser-frame-input.js";
 import { refreshInventoryTab, currentInventoryTabs } from "./native-inventory-client.js";
-import {
-  createSemanticNodes,
-  captureScreenshot,
-  observeSemantic,
-} from "./native-browser-observation.js";
+import { captureScreenshot, observeSemantic } from "./native-browser-observation.js";
+import { createSemanticNodes } from "./observe/semantic-nodes.js";
 import {
   type AxNode,
   sameTarget,

@@ -1,5 +1,7 @@
 // Visible text and non-semantic clickables share one evaluate. Clickables are capped and
 // timed so a huge page cannot stall the snapshot; the accessibility tree still comes back.
+// Graft's own overlays are excluded without relying on an attribute: they are the engine's
+// full-viewport fixed layers and anything marked on the element object with the own-node Symbol.
 import { isContextGone, withContextRetry } from "../cdp/context-retry.js";
 import { send } from "../cdp/send.js";
 import {
@@ -47,6 +49,7 @@ export async function resolveClickables(
       backendNodeId: id,
       text: hit.text.slice(0, 80),
       ...(hit.offscreen ? { offscreen: true } : {}),
+      ...(hit.kind ? { kind: hit.kind } : {}),
     });
   }
   return resolved;
@@ -99,15 +102,25 @@ function scanExpression(): string {
     scanRoot,
     noteOffscreen,
     clickableOf,
+    clickableText,
+    accessibleName,
+    pseudoText,
+    ownsText,
+    canvasLabel,
+    ownOverlayHost,
+    ownMarked,
     armed,
+    isScrollable,
     outsideViewport,
+    rendered,
+    clippedAway,
     axRole,
     cssPath,
     stepOf,
   ]
     .map((fn) => fn.toString())
     .join("\n");
-  return `(() => {\n${helpers}\nlet text = ""; let extra = { clickables: [], offscreen: [] }; try { text = ${text}; } catch (e) {}\ntry { extra = ${extra}; } catch (e) {}\nreturn { text: text, clickables: extra.clickables || [], offscreen: extra.offscreen || [] };\n})()`;
+  return `(() => {\n${helpers}\nvar OWN_MARKER = Symbol.for('graft.own.node');\nlet text = ""; let extra = { clickables: [], offscreen: [] }; try { text = ${text}; } catch (e) {}\ntry { extra = ${extra}; } catch (e) {}\nreturn { text: text, clickables: extra.clickables || [], offscreen: extra.offscreen || [] };\n})()`;
 }
 
 function asScan(value: unknown): PageScan {
@@ -131,7 +144,11 @@ function asHit(value: unknown): ClickableHit[] {
   const text = record.text.replace(/\s+/g, " ").trim().slice(0, 80);
   const selector = record.selector.slice(0, 300);
   if (!text || !selector) return [];
-  return [{ text, selector, offscreen: record.offscreen === true }];
+  const kind =
+    record.kind === "scrollable" || record.kind === "canvas"
+      ? (record.kind as "scrollable" | "canvas")
+      : undefined;
+  return [{ text, selector, offscreen: record.offscreen === true, ...(kind ? { kind } : {}) }];
 }
 
 async function backendIdsFor(
@@ -214,6 +231,8 @@ function collectVisibleText(): string {
   const roots: (Document | ShadowRoot)[] = [document];
   const lines: { text: string; region: number }[] = [];
   const visible = new WeakMap<Element, boolean>();
+  const pseudoChecked = new WeakSet<Element>();
+  let pseudoBudget = 400;
   let length = 0;
   for (let index = 0; index < roots.length && length < 20000; index++) {
     const root = roots[index];
@@ -221,7 +240,18 @@ function collectVisibleText(): string {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node && length < 20000; node = walker.nextNode()) {
       if (node.nodeType === Node.ELEMENT_NODE) {
-        pushRoot(node as Element, roots);
+        const element = node as Element;
+        pushRoot(element, roots);
+        // An icon, a separator or a heading whose only words come from CSS ::before/::after.
+        if (pseudoBudget > 0 && !pseudoChecked.has(element) && !element.textContent?.trim()) {
+          pseudoChecked.add(element);
+          const pseudo = pseudoText(element);
+          if (pseudo) {
+            pseudoBudget -= 1;
+            lines.push({ text: pseudo, region: textRegion(element.parentElement) });
+            length += pseudo.length + 1;
+          }
+        }
         continue;
       }
       const text = visibleLine(node, visible);
@@ -239,6 +269,7 @@ function collectVisibleText(): string {
     .slice(0, 20000);
 }
 
+/** Open shadow roots and same-process frames join the one walk: light and shadow read as one page. */
 function pushRoot(element: Element, roots: (Document | ShadowRoot)[]): void {
   if (element.shadowRoot) roots.push(element.shadowRoot);
   if (element instanceof HTMLIFrameElement && element.contentDocument)
@@ -258,13 +289,49 @@ function textRegion(element: Element | null): number {
 function visibleLine(node: Node, visible: WeakMap<Element, boolean>): string {
   let element = node.parentElement;
   const text = node.textContent?.replace(/\s+/g, " ").trim();
-  if (!element || !text || element.closest("script,style,noscript,[data-v-7f3a2c1e]")) return "";
+  if (!element || !text || element.closest("script,style,noscript")) return "";
   while (element.parentElement && getComputedStyle(element).display === "contents")
     element = element.parentElement;
-  if (!visible.has(element)) {
-    visible.set(element, element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
-  }
+  if (ownOverlayHost(element) || ownMarked(element)) return "";
+  if (!visible.has(element)) visible.set(element, rendered(element));
   return visible.get(element) ? text : "";
+}
+
+/**
+ * True when the element paints: a box, or (display:contents / a wrapper whose children paint)
+ * a visible child. A zero-size leaf is checked against every clipping ancestor, so a box with no
+ * area inside `overflow:hidden|clip` is not read as page text.
+ */
+function rendered(element: Element): boolean {
+  const style = getComputedStyle(element);
+  if (style.visibility === "hidden" || style.display === "none" || Number(style.opacity) < 0.05)
+    return false;
+  const box = element.getBoundingClientRect();
+  if (box.width > 0 && box.height > 0) return true;
+  if (
+    [...element.children].some((child) => {
+      const rect = child.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    })
+  )
+    return true;
+  return !clippedAway(element);
+}
+
+/** A zero-area box whose point falls outside a scrolling/clipping ancestor paints nothing. */
+function clippedAway(element: Element): boolean {
+  const box = element.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  const y = box.top + box.height / 2;
+  let node: Element | null = element.parentElement;
+  for (let depth = 0; node && depth < 24; depth++, node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (!/hidden|clip/.test(style.overflow + style.overflowX + style.overflowY)) continue;
+    const clip = node.getBoundingClientRect();
+    if (clip.width <= 0 || clip.height <= 0) return true;
+    if (x < clip.left || x > clip.right || y < clip.top || y > clip.bottom) return true;
+  }
+  return false;
 }
 
 function collectClickables(options: {
@@ -273,10 +340,10 @@ function collectClickables(options: {
   ms: number;
   nodeLimit: number;
 }): {
-  clickables: { text: string; selector: string; offscreen: boolean }[];
+  clickables: { text: string; selector: string; offscreen: boolean; kind?: string }[];
   offscreen: string[];
 } {
-  const clickables: { text: string; selector: string; offscreen: boolean }[] = [];
+  const clickables: { text: string; selector: string; offscreen: boolean; kind?: string }[] = [];
   const offscreen: string[] = [];
   if (!options.clickables || document.getElementsByTagName("*").length > options.nodeLimit) {
     return { clickables, offscreen };
@@ -296,7 +363,7 @@ function scanRoot(
   options: { cap: number; ms: number },
   started: number,
   taken: Element[],
-  clickables: { text: string; selector: string; offscreen: boolean }[],
+  clickables: { text: string; selector: string; offscreen: boolean; kind?: string }[],
   offscreen: string[],
 ): void {
   if (!root) return;
@@ -312,37 +379,146 @@ function scanRoot(
 function noteOffscreen(el: Element, offscreen: string[]): void {
   if (offscreen.length >= 80) return;
   const role = axRole(el);
-  const name = (el.getAttribute("aria-label") || el.textContent || "").replace(/\s+/g, " ").trim();
+  const name = accessibleName(el).slice(0, 80);
   if (!role || !name || !outsideViewport(el)) return;
-  offscreen.push(`${role}|${name.slice(0, 80)}`);
+  offscreen.push(`${role}|${name}`);
 }
 
 function clickableOf(
   el: Element,
   taken: Element[],
-): { text: string; selector: string; offscreen: boolean } | null {
-  if (taken.some((node) => node.contains(el)) || !armed(el)) return null;
-  const text = (el.getAttribute("aria-label") || (el as HTMLElement).innerText || "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 80);
+): { text: string; selector: string; offscreen: boolean; kind?: string } | null {
+  if (taken.some((node) => node.contains(el))) return null;
+  // A scrolling panel and a canvas are actable like a control even without a role.
+  if (isScrollable(el) || el.tagName === "CANVAS") {
+    if (!rendered(el) || ownOverlayHost(el) || ownMarked(el)) return null;
+    if (!outsideViewport(el) && !armed(el) && el.tagName !== "CANVAS") return null;
+    const text =
+      clickableText(el) || (el.tagName === "CANVAS" ? canvasLabel(el) : "scrolling panel");
+    if (!text) return null;
+    taken.push(el);
+    return {
+      text,
+      selector: cssPath(el),
+      offscreen: outsideViewport(el),
+      kind: el.tagName === "CANVAS" ? "canvas" : "scrollable",
+    };
+  }
+  if (!armed(el)) return null;
+  const text = clickableText(el);
   if (!text) return null;
   taken.push(el);
   return { text, selector: cssPath(el), offscreen: outsideViewport(el) };
 }
 
+/** What a person reads on a control: its label, its contents, then any CSS pseudo text. */
+function clickableText(el: Element): string {
+  const own = (el.getAttribute("aria-label") || (el as HTMLElement).innerText || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (own) return own.slice(0, 80);
+  return accessibleName(el).slice(0, 80);
+}
+
+/** A canvas has no words of its own: its box is what the agent needs to aim at. */
+function canvasLabel(el: Element): string {
+  const box = el.getBoundingClientRect();
+  return `canvas ${Math.round(box.width)}x${Math.round(box.height)}`;
+}
+
+/**
+ * The accessible name, as far as a scan can tell: aria-labelledby (following aria-owns too),
+ * aria-label, the element's own text, text pulled in by aria-owns, and CSS ::before/::after.
+ */
+function accessibleName(el: Element): string {
+  const ids = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean);
+  const named = ids
+    .map((id) => el.ownerDocument.getElementById(id))
+    .filter((target): target is HTMLElement => Boolean(target))
+    .map((target) => target.innerText || target.textContent || "")
+    .join(" ");
+  const owned = ownsText(el);
+  const own =
+    el.getAttribute("aria-label") || named || (el as HTMLElement).innerText || el.textContent || "";
+  const pseudo = pseudoText(el);
+  return [own, owned, pseudo]
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 200);
+}
+
+/** aria-owns adds elements elsewhere in the document to this control's name. */
+function ownsText(el: Element): string {
+  const owned = (el.getAttribute("aria-owns") ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((id) => el.ownerDocument.getElementById(id))
+    .filter((target): target is HTMLElement => Boolean(target))
+    .map((target) => target.innerText || target.textContent || "");
+  return owned.join(" ");
+}
+
+/** Text a control draws with ::before/::after (an icon font, a toggle's "On"/"Off"). */
+function pseudoText(el: Element): string {
+  const parts: string[] = [];
+  for (const pseudo of ["::before", "::after"] as const) {
+    let content = "";
+    try {
+      content = getComputedStyle(el, pseudo).content ?? "";
+    } catch {
+      content = "";
+    }
+    const quoted = /^["'](.*)["']$/.exec(content.trim());
+    if (quoted && quoted[1] && quoted[1] !== "none") parts.push(quoted[1]);
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Graft's own full-viewport fixed layer: pointer-events off and above every page element. New
+ * overlays carry no attribute at all; the extension's cursor host is still found the same way.
+ */
+function ownOverlayHost(el: Element): boolean {
+  const node = el as HTMLElement;
+  const style = node.style;
+  if (!style) return false;
+  if (style.position === "fixed" && style.pointerEvents === "none") {
+    const z = Number(style.zIndex);
+    if (Number.isFinite(z) && z >= 2147483640) return true;
+  }
+  return false;
+}
+
+/** The element object carries the engine's own-node Symbol (never written to the DOM). */
+function ownMarked(el: Element): boolean {
+  return Boolean((el as unknown as Record<symbol, unknown>)[Symbol.for("graft.own.node")]);
+}
+
 function armed(el: Element): boolean {
   const selector =
     "a,button,input,select,textarea,summary,[role='button'],[role='link'],[role='textbox'],[role='checkbox'],[role='radio'],[role='switch'],[role='tab'],[role='menuitem'],[role='combobox']";
-  if (el.tagName === "BODY" || el.tagName === "HTML" || el.closest("[data-v-7f3a2c1e]"))
-    return false;
+  if (el.tagName === "BODY" || el.tagName === "HTML") return false;
+  if (ownOverlayHost(el) || ownMarked(el)) return false;
   if (el.matches(selector) || el.parentElement?.closest(selector)) return false;
   const style = getComputedStyle(el);
   const box = el.getBoundingClientRect();
   if (box.width < 8 || box.height < 8) return false;
   if (box.width > innerWidth * 0.9 && box.height > innerHeight * 0.5) return false;
   const handler = (el as HTMLElement).onclick;
-  return style.cursor === "pointer" || el.hasAttribute("onclick") || typeof handler === "function";
+  if (typeof handler === "function" || el.hasAttribute("onclick")) return true;
+  if (style.cursor !== "pointer") return false;
+  // A card with cursor:pointer hands that to every child; only the outermost one is the action.
+  return el.parentElement ? getComputedStyle(el.parentElement).cursor !== "pointer" : true;
+}
+
+/** A panel that scrolls on its own: its content changes when it is scrolled, so it is actable. */
+function isScrollable(el: Element): boolean {
+  const style = getComputedStyle(el);
+  if (!/auto|scroll|overlay/.test(style.overflow + style.overflowX + style.overflowY)) return false;
+  const box = el.getBoundingClientRect();
+  if (box.width < 24 || box.height < 24) return false;
+  return el.scrollHeight > box.height + 4 || el.scrollWidth > box.width + 4;
 }
 
 function outsideViewport(el: Element): boolean {
@@ -360,6 +536,7 @@ function axRole(el: Element): string {
   if (el.tagName === "BUTTON") return "button";
   if (el.tagName === "SELECT") return "combobox";
   if (el.tagName === "TEXTAREA") return "textbox";
+  if (el.tagName === "CANVAS") return "canvas";
   if (el.tagName !== "INPUT") return "";
   const type = el instanceof HTMLInputElement ? el.type : "";
   if (type === "checkbox") return "checkbox";

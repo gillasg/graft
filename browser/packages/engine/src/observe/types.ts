@@ -66,12 +66,15 @@ export interface ClickableHit {
   text: string;
   selector: string;
   offscreen: boolean;
+  /** A plain control, a panel that scrolls on its own, or a canvas. */
+  kind?: "clickable" | "scrollable" | "canvas";
 }
 
 export interface ResolvedClickable {
   backendNodeId: number;
   text: string;
   offscreen?: boolean;
+  kind?: "clickable" | "scrollable" | "canvas";
 }
 
 export interface PageScan {

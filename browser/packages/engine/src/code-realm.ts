@@ -15,6 +15,7 @@ import {
 import { realmRuntimeSource } from "./code-realm-source.js";
 import { clearRealmTimers, createRealmContext, type RealmTimers } from "./code-realm-globals.js";
 import { encodeBytes, formatValue, portable } from "./code-realm-values.js";
+import { hotLoopMessage, isHotLoopTimeout, SYNC_HOT_LOOP_MS } from "./code-realm-guard.js";
 
 /** What a realm posts to its host: the same messages the sandbox page posted to its parent. */
 export type RealmPost = (message: Record<string, unknown>) => void;
@@ -45,6 +46,10 @@ export class CodeRealm {
   private asynchronousError: string | undefined;
   private stopped = false;
   private keep = false;
+  /** A hot loop can leave the context's microtasks running; a poisoned realm is dropped. */
+  private poisoned = false;
+  /** The synchronous budget the cell that is running was given, for its timeout message. */
+  private syncBudgetMs = SYNC_HOT_LOOP_MS;
   /** Counts cells; a cell abandoned after its deadline cannot post into a later one. */
   private generation = 0;
   private disposed = false;
@@ -56,6 +61,11 @@ export class CodeRealm {
     this.install();
     realmRuntimeSource((source) => this.evaluate(source));
     this.runtimeGlobals = new Set(Object.getOwnPropertyNames(this.scope));
+  }
+
+  /** True once the realm was dropped (a hot loop, a reset): the host makes a new one. */
+  get closed(): boolean {
+    return this.disposed;
   }
 
   /** True when a promise belongs to this realm (its rejection is this realm's async error). */
@@ -149,6 +159,8 @@ export class CodeRealm {
       globalThis.console = Object.freeze({ log, info: log, warn: log, error: log, debug: log });
       globalThis.__encodeBytes = call('encodeBytes');
       globalThis.__repl = call('repl');
+      // Drops the variables this chat's cells left behind, without restarting the runtime.
+      globalThis.resetRepl = call('resetRepl');
       var post = call('call');
       globalThis.__call = function (request) {
         return new Promise(function (resolve, reject) {
@@ -162,8 +174,34 @@ export class CodeRealm {
       if (name === "print") return print(...args);
       if (name === "encodeBytes") return encodeBytes(args[0]);
       if (name === "repl") return toReplScript(String(args[0]));
+      if (name === "resetRepl") return this.resetRepl();
       return this.call(args[0], args[1] as Waiter["resolve"], args[2] as Waiter["reject"]);
     });
+  }
+
+  /**
+   * Forgets the chat's own globals (a reset of the REPL's variables), keeping the runtime's own
+   * helpers and the last delivered value cleared, so the next cell starts like a first one.
+   */
+  resetRepl(): void {
+    if (this.disposed) return;
+    // A cell's top-level `var` is a non-configurable global, so it is emptied rather than deleted:
+    // the name stays, its value (and a function's body) does not.
+    for (const name of Object.getOwnPropertyNames(this.scope))
+      if (!this.runtimeGlobals.has(name)) {
+        try {
+          this.scope[name] = undefined;
+        } catch {
+          // A read-only name the runtime made stays; there are none among cell values.
+        }
+      }
+    try {
+      this.evaluate(
+        "try { globalThis.__hasDelivered = false; globalThis.__deliveryValue = undefined; } catch (e) {}",
+      );
+    } catch {
+      // A realm that cannot clear its delivery flag still runs the next cell.
+    }
   }
 
   private call(request: unknown, resolve: Waiter["resolve"], reject: Waiter["reject"]): void {
@@ -188,10 +226,21 @@ export class CodeRealm {
     try {
       value = await this.evaluateCell(message, code);
     } catch (caught) {
-      error = withHint(this.scope, nameModelCodeError(asError(caught)), messageOf(caught), code);
+      if (isHotLoopTimeout(caught)) {
+        // A synchronous loop the cell cannot catch: drop this realm, so the next cell is clean.
+        this.poisoned = true;
+        error = hotLoopMessage(this.syncBudgetMs);
+      } else {
+        error = withHint(this.scope, nameModelCodeError(asError(caught)), messageOf(caught), code);
+      }
     }
     // Abandoned after its deadline: a later cell owns the realm now.
     if (generation !== this.generation) return;
+    if (this.poisoned) {
+      this.send({ kind: "done", cellId: this.cellId, output: this.output, error, reset: true });
+      this.dispose();
+      return;
+    }
     // A deadline keeps the realm and returns what the cell had built. A reset posts nothing.
     if (this.stopped) {
       if (this.keep) this.postPartial();
@@ -223,7 +272,11 @@ export class CodeRealm {
     const syncMs = Number(message.timeoutMs) > 0 ? Number(message.timeoutMs) : CELL_SYNC_MS;
     // Long helpers (page.list) end their own loops a few seconds before the cell's deadline.
     this.evaluate(`globalThis.__cellEndsAt = ${Date.now() + syncMs};`);
-    let value = await this.evaluate(toReplScript(code), "graft-cell.js", syncMs);
+    // The cell's synchronous stretch is bounded on its own: minutes of waiting on pages are fine,
+    // two seconds of a spinning loop are not. The vm stops it, and the realm is replaced.
+    const source = toReplScript(code);
+    this.syncBudgetMs = Math.min(syncMs, SYNC_HOT_LOOP_MS);
+    let value = await this.evaluate(source, "graft-cell.js", this.syncBudgetMs);
     const delivered = this.evaluate("__hasDelivered ? {value: __deliveryValue} : null") as {
       value: unknown;
     } | null;

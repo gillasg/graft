@@ -33,8 +33,10 @@ export function attachClickables(
     const ref = `e${next}`;
     next += 1;
     const name = hit.text.slice(0, 80);
-    semantic.refs.set(ref, { backendNodeId: hit.backendNodeId, role: "clickable", name });
-    semantic.nodes.push({ ref, backendNodeId: hit.backendNodeId, role: "clickable", name });
+    const role =
+      hit.kind === "canvas" ? "canvas" : hit.kind === "scrollable" ? "scrollable" : "clickable";
+    semantic.refs.set(ref, { backendNodeId: hit.backendNodeId, role, name });
+    semantic.nodes.push({ ref, backendNodeId: hit.backendNodeId, role, name });
     used.add(hit.backendNodeId);
   }
 }

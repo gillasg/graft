@@ -10,7 +10,11 @@ import {
   refreshInventoryTab,
 } from "./native-inventory-client.js";
 import { browserSessionHolder } from "./native-browser-session.js";
-import { ensureAgentTabsRestored, mineTabIds } from "./native-browser-tab-cleanup.js";
+import {
+  ensureAgentTabsRestored,
+  borrowAgentTab,
+  mineTabIds,
+} from "./native-browser-tab-cleanup.js";
 import { drivablePage, sameTarget } from "./native-browser-common.js";
 import { controlOf } from "./native-browser-control.js";
 import { handoffFor } from "./native-browser-handoff-state.js";
@@ -88,6 +92,7 @@ async function refreshActiveTabs(): Promise<void> {
 export function attachTab(target: BrowserTargetKey): BrowserExecutorResult {
   const tab = currentInventoryTabs().find((known) => sameTarget(known.target, target));
   if (!tab || !drivablePage(tab.url)) throw new Error("TARGET_LOST");
+  borrowAgentTab(tab.target.tabId);
   return BrowserExecutorResultSchema.parse({ kind: "tab", tab });
 }
 

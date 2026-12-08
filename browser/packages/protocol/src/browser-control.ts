@@ -92,6 +92,10 @@ export const BrowserStepSchema = z.discriminatedUnion("op", [
       delta: z.boolean().optional(),
       /** Remember this snapshot as the baseline a later delta compares against. */
       pin: z.boolean().optional(),
+      /** Read the whole tree even when this scope was read before (diff-on-reread is the default). */
+      full: z.boolean().optional(),
+      /** An engine lookup on the agent's behalf: it does not count as the agent's read of a scope. */
+      lookup: z.boolean().optional(),
       /** Open a collapsed nav or footer. `all` opens every collapsed landmark. */
       expand: z
         .array(z.enum(["nav", "footer", "all"]))
@@ -248,6 +252,8 @@ const SemanticObservationSchema = z
     text: z.string().max(20000).optional(),
     /** Snapshot v2 text. The node list is unchanged and still addresses every id. */
     view: z.string().max(40_000).optional(),
+    /** Refs whose node was replaced in place this read (a remount): the id still works. */
+    replacedRefs: z.array(z.string().max(40)).max(220).optional(),
     diff: z
       .object({
         added: z.array(z.number().int()),

@@ -2,6 +2,16 @@
 // must hit, and the fallback of activating the node in the DOM. They are passed to onNode, so they
 // run in the page and must stay self-contained.
 
+export interface PointerTarget {
+  x: number;
+  y: number;
+  hit: boolean;
+  /** Set when the target is only reachable through a DOM activation (hidden control). */
+  activate?: boolean;
+  /** What sits at the click point when it is not the target or its label. */
+  blockedBy?: string;
+}
+
 // Names what sits on top of the target, so the agent acts in the open dialog or closes the
 // overlay instead of retrying the covered control.
 function coveringElement(this: HTMLElement): string {
@@ -52,33 +62,93 @@ function scrollNearest(this: HTMLElement): void {
   this.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
-function hitPoint(this: HTMLElement) {
-  const box = this.getBoundingClientRect();
+function hitPoint(this: HTMLElement): PointerTarget {
+  // Self-contained (it is serialised into the page): the real target, the top element at a
+  // point, and a row's best child are local helpers.
+  function pointerTarget(element: HTMLElement): HTMLElement {
+    const wrapper = element.matches(
+      "mat-checkbox,mat-radio-button,mat-slide-toggle,[role=switch],[role=checkbox],[role=radio]",
+    )
+      ? (element.querySelector(
+          "input[type=checkbox],input[type=radio],button[role=switch],[role=switch]",
+        ) as HTMLElement | null)
+      : null;
+    if (wrapper && wrapper !== element) return wrapper;
+    if (element.matches("li,[role=menuitem],[role=option],[role=treeitem],[role=tab]")) {
+      const best = bestChild(element);
+      if (best) return best;
+    }
+    const ownHandler =
+      element.hasAttribute("onclick") ||
+      typeof (element as HTMLElement).onclick === "function" ||
+      Boolean(element.getAttribute("role")) ||
+      element.tabIndex >= 0;
+    const ancestor = ownHandler
+      ? null
+      : (element.parentElement?.closest(
+          "a[href],button,[role=button],[role=link]",
+        ) as HTMLElement | null);
+    return ancestor ?? element;
+  }
+  function bestChild(row: HTMLElement): HTMLElement | null {
+    let best: HTMLElement | null = null;
+    let area = 0;
+    for (const child of row.querySelectorAll<HTMLElement>(
+      "a[href],button,[role=button],[role=link]",
+    )) {
+      const rect = child.getBoundingClientRect();
+      if (rect.width < 8 || rect.height < 8) continue;
+      if (getComputedStyle(child).visibility === "hidden") continue;
+      const size = rect.width * rect.height;
+      if (size > area) {
+        best = child;
+        area = size;
+      }
+    }
+    return best;
+  }
+  function describeAt(hit: Element): string {
+    const words = (
+      hit.getAttribute("aria-label") ||
+      hit.getAttribute("placeholder") ||
+      (hit as HTMLElement).innerText ||
+      hit.textContent ||
+      ""
+    )
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 60);
+    const role = hit.getAttribute("role") || hit.tagName.toLowerCase();
+    return words ? `${role} "${words}"` : role;
+  }
+  const target = pointerTarget(this);
+  const box = target.getBoundingClientRect();
   const left = Math.max(0, box.left),
     top = Math.max(0, box.top);
   const right = Math.min(innerWidth, box.right),
     bottom = Math.min(innerHeight, box.bottom);
   const x = (left + right) / 2,
     y = (top + bottom) / 2;
-  const root = this.getRootNode() as Document | ShadowRoot;
+  const root = target.getRootNode() as Document | ShadowRoot;
   const hit = root.elementFromPoint(x, y);
   const covered = right > left && bottom > top && !!hit;
-  const direct = covered && (hit === this || this.contains(hit));
+  const direct = covered && (hit === target || target.contains(hit));
   // Coordinates stay in this frame; the engine adds each owner iframe's box when it sends Input
   // on the root session (frameElement is null inside a cross-origin frame).
-  if (!covered || direct || !ancestorOf(hit, this)) return { x, y, hit: direct };
+  if (!covered || direct || !ancestorOf(hit, target)) return { x, y, hit: direct };
+  const blockedBy = hit ? describeAt(hit) : undefined;
   // The target sits inside the element that is hit but cannot be hit itself (hidden or
   // pointer-events:none control): use its label if that is reachable, else activate it in the DOM.
-  const label = labelOf(this);
+  const label = labelOf(target);
   const lbox = label?.getBoundingClientRect();
   const lx = lbox ? lbox.left + lbox.width / 2 : 0,
     ly = lbox ? lbox.top + lbox.height / 2 : 0;
   const lhit =
     label && lbox && lbox.width > 0 && lbox.height > 0 ? root.elementFromPoint(lx, ly) : null;
   if (label && lhit && (lhit === label || label.contains(lhit))) return { x: lx, y: ly, hit: true };
-  return { x, y, hit: true, activate: true };
-  function ancestorOf(other: Element | null, target: Element): boolean {
-    let node: Node | null = target;
+  return { x, y, hit: true, activate: true, ...(blockedBy ? { blockedBy } : {}) };
+  function ancestorOf(other: Element | null, inside: Element): boolean {
+    let node: Node | null = inside;
     while (node && other) {
       if (node === other) return true;
       const parent: Node | null = node.parentNode;
@@ -86,32 +156,92 @@ function hitPoint(this: HTMLElement) {
     }
     return false;
   }
-  function labelOf(target: HTMLElement): HTMLElement | null {
-    const labels = (target as HTMLInputElement).labels;
+  function labelOf(inside: HTMLElement): HTMLElement | null {
+    const labels = (inside as HTMLInputElement).labels;
     if (labels?.length) return labels[0] as HTMLElement;
-    const wrapping = target.closest("label");
+    const wrapping = inside.closest("label");
     if (wrapping) return wrapping;
-    const ref = target.getAttribute("aria-labelledby")?.split(" ")[0];
+    const ref = inside.getAttribute("aria-labelledby")?.split(" ")[0];
     return ref ? (root.getElementById?.(ref) ?? null) : null;
   }
 }
 
 // Page-side: the point to click for an element in a frame. A target inside the element that is hit
 // (hidden or pointer-events:none control) is clicked through its label, else activated in the DOM.
-// aria-disabled is a hint. A throw here is reported as STALE_REF, so a real refusal is a field.
+// aria-disabled is a hint; what covers the point is reported as data so the engine can name it.
 function framePoint(this: HTMLElement): {
   x: number;
   y: number;
   activated?: boolean;
   disabled?: boolean;
   file?: boolean;
+  blockedBy?: string;
+  reason?: "moving" | "covered";
 } {
+  function pointerTarget(element: HTMLElement): HTMLElement {
+    const wrapper = element.matches(
+      "mat-checkbox,mat-radio-button,mat-slide-toggle,[role=switch],[role=checkbox],[role=radio]",
+    )
+      ? (element.querySelector(
+          "input[type=checkbox],input[type=radio],button[role=switch],[role=switch]",
+        ) as HTMLElement | null)
+      : null;
+    if (wrapper && wrapper !== element) return wrapper;
+    if (element.matches("li,[role=menuitem],[role=option],[role=treeitem],[role=tab]")) {
+      const best = bestChild(element);
+      if (best) return best;
+    }
+    const ownHandler =
+      element.hasAttribute("onclick") ||
+      typeof (element as HTMLElement).onclick === "function" ||
+      Boolean(element.getAttribute("role")) ||
+      element.tabIndex >= 0;
+    const ancestor = ownHandler
+      ? null
+      : (element.parentElement?.closest(
+          "a[href],button,[role=button],[role=link]",
+        ) as HTMLElement | null);
+    return ancestor ?? element;
+  }
+  function bestChild(row: HTMLElement): HTMLElement | null {
+    let best: HTMLElement | null = null;
+    let area = 0;
+    for (const child of row.querySelectorAll<HTMLElement>(
+      "a[href],button,[role=button],[role=link]",
+    )) {
+      const rect = child.getBoundingClientRect();
+      if (rect.width < 8 || rect.height < 8) continue;
+      if (getComputedStyle(child).visibility === "hidden") continue;
+      const size = rect.width * rect.height;
+      if (size > area) {
+        best = child;
+        area = size;
+      }
+    }
+    return best;
+  }
+  function describeAt(hit: Element): string {
+    const words = (
+      hit.getAttribute("aria-label") ||
+      hit.getAttribute("placeholder") ||
+      (hit as HTMLElement).innerText ||
+      hit.textContent ||
+      ""
+    )
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 60);
+    const role = hit.getAttribute("role") || hit.tagName.toLowerCase();
+    return words ? `${role} "${words}"` : role;
+  }
   if (this.matches('input[type="file"]')) return { x: 0, y: 0, file: true };
-  this.scrollIntoView({ block: "center", inline: "center" });
-  const box = this.getBoundingClientRect();
-  if (!box.width || !box.height || this.matches(":disabled")) return { x: 0, y: 0, disabled: true };
+  const target = pointerTarget(this);
+  target.scrollIntoView({ block: "center", inline: "center" });
+  const box = target.getBoundingClientRect();
+  if (!box.width || !box.height || target.matches(":disabled"))
+    return { x: 0, y: 0, disabled: true };
   const at = (x: number, y: number) => {
-    let hit = this.ownerDocument.elementFromPoint(x, y);
+    let hit = target.ownerDocument.elementFromPoint(x, y);
     while (hit?.shadowRoot) {
       const next = hit.shadowRoot.elementFromPoint(x, y);
       if (!next || next === hit) break;
@@ -122,13 +252,13 @@ function framePoint(this: HTMLElement): {
   const x = box.left + box.width / 2,
     y = box.top + box.height / 2;
   const hit = at(x, y);
-  if (hit === this || (hit && this.contains(hit))) return { x, y };
+  if (hit === target || (hit && target.contains(hit))) return { x, y };
   let ancestor = false;
-  for (let node: Node | null = this; node && hit; node = node.parentNode)
+  for (let node: Node | null = target; node && hit; node = node.parentNode)
     if (node === hit) ancestor = true;
-  if (!ancestor) throw Error("TARGET_BLOCKED");
+  if (!ancestor) return { x, y, reason: "covered", ...(hit ? { blockedBy: describeAt(hit) } : {}) };
   const label =
-    (this as unknown as HTMLInputElement).labels?.[0] ?? this.closest("label") ?? undefined;
+    (target as unknown as HTMLInputElement).labels?.[0] ?? target.closest("label") ?? undefined;
   const lbox = label?.getBoundingClientRect();
   if (label && lbox && lbox.width && lbox.height) {
     const lx = lbox.left + lbox.width / 2,
@@ -136,8 +266,15 @@ function framePoint(this: HTMLElement): {
     const lhit = at(lx, ly);
     if (lhit && (lhit === label || label.contains(lhit))) return { x: lx, y: ly };
   }
-  this.click();
+  target.click();
   return { x, y, activated: true };
 }
 
-export { coveringElement, activateNode, scrollNearest, hitPoint, framePoint };
+/** A `javascript:` link's code, when this element (or an ancestor link) is one. */
+function javascriptHref(this: HTMLElement): string | null {
+  const anchor = this.closest("a[href]") as HTMLAnchorElement | null;
+  const href = anchor?.getAttribute("href") ?? null;
+  return href && /^javascript:/i.test(href.trim()) ? href : null;
+}
+
+export { coveringElement, activateNode, scrollNearest, hitPoint, framePoint, javascriptHref };

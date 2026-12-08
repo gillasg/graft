@@ -3,8 +3,17 @@ import type { BrowserElementTarget } from "@browserkit/protocol";
 import { nodeState, onNode } from "./native-browser-dom.js";
 import { coveringElement, hitPoint, scrollNearest } from "./native-browser-input-page.js";
 import { pageStillChanging } from "./native-browser-navigation.js";
-import { browserObservationRefs } from "./native-browser-observation.js";
+import { snapshotRefs } from "./native-browser-observation.js";
 import { hiddenTargetError } from "./native-browser-reveal.js";
+import {
+  disabledError,
+  elementMovingError,
+  editabilityOf,
+  notEditableError,
+  obscuredAtPointError,
+  obscuredByElementError,
+  pageChangedError,
+} from "./observe/actionability-errors.js";
 import {
   foreignLoginHost,
   foreignLoginMessage,
@@ -41,12 +50,25 @@ export async function actionablePoint(
     editable: boolean;
     file: boolean;
     textEntry?: boolean;
+    disabled?: boolean;
+    readonly?: boolean;
+    ariaReadonly?: boolean;
+    contentEditable?: boolean | "inherit";
   }>(debuggee, id, nodeState);
   // Before any pointer event: a click here would open the OS file dialog.
   if (state.file) throw new Error("FILE_INPUT");
   if (!state.visible) throw await hiddenTargetError(debuggee, id);
-  if (!state.enabled) throw new Error("TARGET_DISABLED");
-  if (editable && !state.editable) throw new Error("NOT_EDITABLE");
+  if (!state.enabled) throw disabledError();
+  if (editable && !state.editable) {
+    const facts = editabilityOf({
+      disabled: state.disabled === true,
+      readonly: state.readonly === true,
+      ariaReadonly: state.ariaReadonly === true,
+      contentEditable: state.contentEditable ?? "inherit",
+      takesTyping: state.textEntry,
+    });
+    throw notEditableError(facts.reason ?? "not-editable");
+  }
   // A fill focuses the control programmatically, so it needs no stable click point; it still
   // checks once that nothing covers the control, which is the only part of the pointer test a
   // fill needs. The 50 ms stability loop stays for clicks.
@@ -61,12 +83,21 @@ export async function actionablePoint(
     return { x: point.x, y: point.y };
   }
   let prior: Point | undefined;
+  let unhit = 0;
   for (let attempt = 0; attempt < 12; attempt++) {
-    const current = await onNode<Point & { hit: boolean }>(debuggee, id, hitPoint);
+    const current = await onNode<Point & { hit: boolean; blockedBy?: string }>(
+      debuggee,
+      id,
+      hitPoint,
+    );
     const stable = prior && Math.abs(current.x - prior.x) < 1 && Math.abs(current.y - prior.y) < 1;
     if (stable && current.hit)
       return { x: current.x, y: current.y, ...(current.activate ? { activate: true } : {}) };
+    // A point that has not moved but is not the target: something steady is in front of it.
+    if (stable && !current.hit) unhit++;
+    else unhit = 0;
     prior = current;
+    if (unhit >= 3) break;
     if (deadline !== undefined && Date.now() >= deadline) break;
     const wait = deadline !== undefined ? Math.min(50, Math.max(0, deadline - Date.now())) : 50;
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
@@ -74,7 +105,13 @@ export async function actionablePoint(
   const cleared = await waitOutBlankCover(debuggee, id, deadline);
   if (cleared) return cleared;
   const cover = await onNode<string>(debuggee, id, coveringElement).catch(() => "");
-  throw cover ? new BrowserActionError("TARGET_BLOCKED", cover) : new Error("TARGET_BLOCKED");
+  const blockedBy = await onNode<{ hit: boolean; blockedBy?: string }>(debuggee, id, hitPoint)
+    .then((point) => point.blockedBy)
+    .catch(() => undefined);
+  if (blockedBy) throw obscuredAtPointError(blockedBy);
+  if (cover) throw obscuredByElementError(cover);
+  // It never settled at one point: an animation, a carousel or a scroll is moving it.
+  throw elementMovingError();
 }
 
 /** A cover with no name: a backdrop or loading screen that a page drops a moment later. */
@@ -115,9 +152,9 @@ export function relocateRef(
   element: BrowserElementTarget,
   error: unknown,
 ): BrowserElementTarget | undefined {
-  if (element.kind !== "ref" || !(error instanceof Error) || error.message !== "STALE_REF")
-    return undefined;
-  const prior = browserObservationRefs.refs.get(element.snapshotId)?.get(element.ref);
+  if (element.kind !== "ref" || !(error instanceof Error)) return undefined;
+  if (error.message !== "STALE_REF") return undefined;
+  const prior = snapshotRefs(element.snapshotId)?.get(element.ref);
   if (!prior?.role || !prior.name) return undefined;
   return { kind: "locator", role: prior.role, name: prior.name, exact: true };
 }
@@ -142,7 +179,14 @@ export async function holdMissingTarget(
 }
 
 export function retryablePreparation(error: Error, element: BrowserElementTarget): boolean {
-  if (["TARGET_NOT_FOUND", "TARGET_HIDDEN", "TARGET_BLOCKED"].includes(error.message)) return true;
+  // A cover (a toast, a fading backdrop, a banner that is closing) clears on its own far more
+  // often than it stays: retrying preparation is what "the press waits for the button" means.
+  if (
+    ["TARGET_NOT_FOUND", "TARGET_HIDDEN", "TARGET_BLOCKED", "ELEMENT_OBSCURED"].includes(
+      error.message,
+    )
+  )
+    return true;
   return (
     element.kind !== "ref" &&
     (error.message === "STALE_REF" ||

@@ -24,7 +24,7 @@ to another site: nothing was filled; tell the user you will not sign in there an
 code sent by email or text: `await bu.fillCode()`; when the user named an inbox page or one is
 open, read the code or link there yourself in its own tab (`{newTab: true}`), re-reading until the
 mail arrives. Ask only for what no page or profile holds, as your final answer (what is done, what
-is missing), not by waiting in `bu.handoff` or `ask_user`. `TARGET_BLOCKED` names what
-covers the control: act inside that dialog or close it. If something seems missing, scroll, search
+is missing), not by waiting in `bu.handoff` or `ask_user`. `ELEMENT_OBSCURED` names what
+covers the control (a covering dialog lists its fields): act inside that dialog or close it. If something seems missing, scroll, search
 the page or try another URL before concluding it is not there. Never repeat a failing action more
 than twice; change strategy.

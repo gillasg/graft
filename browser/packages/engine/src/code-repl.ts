@@ -1,4 +1,5 @@
 import { parse, type Node, type Pattern } from "acorn";
+import { ensureAsyncCellSource } from "./code-realm-guard.js";
 
 /**
  * REPL semantics for a browser_code cell evaluated with indirect eval: top-level bindings
@@ -14,8 +15,9 @@ export function toReplScript(code: string): string {
       allowReturnOutsideFunction: true,
     }) as unknown as { body: Node[] };
   } catch {
-    // Let evaluation report the syntax error with its native message.
-    return `(async () => {${code}\n})()`;
+    // Let evaluation report the syntax error with its native message, inside the async wrapper a
+    // cell always runs in (so a bare top-level `return` and top-level `await` still work).
+    return ensureAsyncCellSource(code);
   }
   const names = new Set<string>();
   const functions: string[] = [];

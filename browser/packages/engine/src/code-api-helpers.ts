@@ -100,3 +100,24 @@ globalThis.fetch = async function (input, init) {
   return new Response(none ? null : body, {status, headers});
 };
 `;
+
+/**
+ * One drag call for both shapes: page.drag(x, y, toX, toY) as it always was, and page.drag({path:
+ * [{x, y}, …], steps}) for a curved slider, a drawing or a route around a drop zone. Coordinates
+ * are viewport pixels; the engine presses at the first point and releases at the last.
+ */
+export const browserDragHelper = `
+function __drag(target, xOrOptions, y, toX, toY) {
+  var given = typeof xOrOptions === 'object' && xOrOptions ? xOrOptions : {x: xOrOptions, y, toX, toY};
+  var path = Array.isArray(given.path)
+    ? given.path.map((p) => ({x: Number(p && p.x), y: Number(p && p.y)})).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)).slice(0, 64)
+    : null;
+  if (path && path.length < 2) throw Error('INVALID_TARGET: drag({path}) needs at least two {x, y} points');
+  var from = path ? path[0] : {x: Number(given.x), y: Number(given.y)};
+  var to = path ? path[path.length - 1] : {x: Number(given.toX), y: Number(given.toY)};
+  if (![from.x, from.y, to.x, to.y].every((n) => Number.isFinite(n))) throw Error('INVALID_TARGET: drag needs x, y, toX and toY (or a path)');
+  return __step(Object.assign({op:'pointer',target,action:'drag',x:from.x,y:from.y,toX:to.x,toY:to.y},
+    path ? {path} : {},
+    given.steps !== undefined ? {steps: Math.max(1, Math.min(200, Math.floor(Number(given.steps)) || 20))} : {}));
+}
+`;

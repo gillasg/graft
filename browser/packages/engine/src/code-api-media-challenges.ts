@@ -147,8 +147,8 @@ async function __handoffUntilClear(message, target, options) {
 }
 // A click or fill blocked by a cookie or privacy notice (MyAnimeList: covered by dialog "Privacy")
 // clears the notice once, rejecting first (page.overlays.dismiss), and runs the step again before
-// TARGET_BLOCKED reaches the agent. Any other cover still fails as it did.
-var __CONSENT_COVER = /TARGET_BLOCKED[\\s\\S]*covered by[^"]*"[^"]*(cookie|privacy|consent|gdpr|datenschutz|tracking)/i;
+// the cover error reaches the agent. Any other cover still fails as it did.
+var __CONSENT_COVER = /(?:TARGET_BLOCKED|ELEMENT_OBSCURED)[\\s\\S]*covered by[^"]*"[^"]*(cookie|privacy|consent|gdpr|datenschutz|tracking)/i;
 var __consentClearing = false;
 async function __pastConsent(step, run) {
   try { return await run(); }

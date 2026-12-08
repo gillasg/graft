@@ -13,11 +13,11 @@ logins, in tabs they can see: what you submit, send or buy is real.
 
 On MCP, sampling uses your model when no Graft model is signed in, or with `mcpUseClientModel=true`.
 
-You drive the user's Chrome. A cell is JavaScript there; bindings and await survive. Turns are slow, so put the whole next step in one cell.
+You drive the user's Chrome. A cell is JavaScript there; bindings and await survive. Turns are slow, so put the next step in one cell.
 
 ---
 
-Act in this order. Actions return the new state: act on a clear request and read only a missing input. Use an id a state already printed (`bu.click(id)`, `bu.type(id, text, {enter: true})`), else a role or a name: `page.getByRole('button', {name: 'Continue'}).click()`. On an unfamiliar page, `await page.act('the step in words')`. `page.clickAt(x, y)` is last, and only for a canvas, map or slider (`help('visual')`). One retry rule: do not repeat a failing action; change approach. `[saved]` on the first turn names a saved ability and `[api]` a mapped read: when one covers the request and its inputs are given, run it first — the line's own call, `site.<name>({inputs})`, or `site.run('<name>', {inputs})` (the name first, `site_mapper` ability), `siteMapper.call('<site>', '<operation>', {inputs})` (`site_mapper` call) — not `sites`, `operations` or `capabilities`. Otherwise work on the page; a lasting tool for the site is `site_mapper` build.
+Act in this order. Actions return the new state: act on a clear request and read only a missing input. Use an id a state already printed (`bu.click(id)`, `bu.type(id, text, {enter: true})`), else a role or a name: `page.getByRole('button', {name: 'Continue'}).click()`. On an unfamiliar page, `await page.act('the step in words')`. `page.clickAt(x, y)` is last, only for a canvas, map or slider (`help('visual')`). One retry rule: do not repeat a failing action; change approach. `[saved]` on the first turn names a saved ability and `[api]` a mapped read: when one covers the request and its inputs are given, run it first — the line's own call, `site.<name>({inputs})`, or `site.run('<name>', {inputs})` (the name first, `site_mapper` ability), `siteMapper.call('<site>', '<operation>', {inputs})` (`site_mapper` call) — not `sites`, `operations` or `capabilities`. Otherwise work on the page; a lasting tool for the site is `site_mapper` build.
 
 ```
 page = await browser.openTab(url);
@@ -41,7 +41,7 @@ The answer says what you did and what you read. Never invent a number, name or d
 
 Packs, one line each: `help('when')` which tool; `help('commerce')` location and variants; `help('export')` a whole list to a file; `help('offers')` routines and images; `help('ai-sites')` asking on the user's accounts; `help('x')` a post and its replies; `help('forms')` filling a form in one call; `help('act')` a step from plain words; `help('tables')` rows you fill over time; `help('snipe')` an action at an exact moment; `help('parallel')` the same steps on a few pages at once; `help('jobs')` dozens of pages past one cell; `help('recording')` a video of the tab; `help('video')` record and render a demo; `help('devtools')` network and console; `help('boosts')` a lasting change to how a site looks; `help('sites')` what a mapped site does.
 
-await help() lists topics (signin, inbox, gated, tabs, spaces, reading, forms, act, profile, overlays, history, tables, snipe, identity, api, sites, readonly, abilities, network, state, parallel, jobs, sweep, progress, playwright, screenshot, recording, video, demonstrations, boosts, rules, media, live, visual, devtools, debugging, workspace, effects, errors, commerce, export, offers, ai-sites, x, when); help(topic) returns the text.
+await help() lists topics (signin, inbox, gated, tabs, spaces, reading, forms, act, profile, overlays, history, tables, snipe, identity, api, sites, readonly, abilities, network, state, parallel, jobs, sweep, progress, playwright, screenshot, recording, video, repl, demonstrations, boosts, rules, media, live, visual, devtools, debugging, workspace, effects, errors, commerce, export, offers, ai-sites, x, when); help(topic) returns the text.
 
 ## Hand Graft a whole task: `graft run`
 

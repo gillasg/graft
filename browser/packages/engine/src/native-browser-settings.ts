@@ -75,9 +75,10 @@ registerSetting("tabGroups", {
   },
 });
 registerSetting("idleTabMinutes", {
-  about: "Close agent tabs nobody touched for this many minutes (0: never)",
-  values: [10, 30, 60, 0],
-  read: stored(IDLE_TAB_MINUTES_KEY, 10),
+  about:
+    "Close agent tabs nobody touched for this many minutes (0: never). Tabs you already had open are never closed, only let go",
+  values: [15, 30, 60, 0, 10],
+  read: stored(IDLE_TAB_MINUTES_KEY, 15),
   write: store(IDLE_TAB_MINUTES_KEY),
 });
 registerSetting("humanLikeInput", {

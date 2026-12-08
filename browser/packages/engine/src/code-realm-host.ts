@@ -131,10 +131,11 @@ export class RealmHost {
 
   private realm(chatId: string): Realm {
     const existing = this.realms.get(chatId);
-    if (existing) {
+    if (existing && !existing.realm.closed) {
       existing.usedAt = Date.now();
       return existing;
     }
+    if (existing) this.realms.delete(chatId);
     const created: Realm = { realm: undefined as unknown as CodeRealm, usedAt: Date.now() };
     created.realm = this.makeRealm((message) => this.fromRealm(created.realm, message));
     this.realms.set(chatId, created);
@@ -144,10 +145,11 @@ export class RealmHost {
 
   private jobRealm(jobId: string, chatId: string): JobRealm {
     const existing = this.jobRealms.get(jobId);
-    if (existing) {
+    if (existing && !existing.realm.closed) {
       existing.usedAt = Date.now();
       return existing;
     }
+    if (existing) this.jobRealms.delete(jobId);
     const now = Date.now();
     const created: JobRealm = {
       realm: undefined as unknown as CodeRealm,
@@ -274,6 +276,7 @@ export class RealmHost {
       value: message.value,
       output: message.output,
       error: message.error,
+      ...(message.reset === true ? { reset: true } : {}),
       ...(Array.isArray(message.screenshots) ? { screenshots: message.screenshots } : {}),
     });
   }

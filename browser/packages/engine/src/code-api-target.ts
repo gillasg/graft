@@ -22,8 +22,10 @@ function __normName(value) { return String(value ?? '').replace(/\\s+/g, ' ').tr
 function __nodeRef(node) { return node.frame || !node.backendNodeId ? node.ref : node.backendNodeId; }
 function __nodeLine(node) { return '[' + __nodeRef(node) + '] ' + node.role + ' ' + JSON.stringify(__normName(node.name)); }
 // The page's controls as the engine sees them now (frames and closed shadow roots included).
+// lookup: this is the engine resolving a locator, not the agent's read of the page, so it leaves
+// the agent's full-read baseline alone.
 async function __targetNodes(target) {
-  await bu.state({target}).catch(() => '');
+  await bu.state({target, lookup: true}).catch(() => '');
   var state = __states.get(__key(target));
   return state && Array.isArray(state.nodes) ? state.nodes : [];
 }

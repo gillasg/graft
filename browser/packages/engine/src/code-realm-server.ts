@@ -3,6 +3,7 @@
 // process. Every browser effect a cell asks for goes back over the same socket as a realm event,
 // and the extension answers it exactly as it answered the offscreen sandbox before.
 import { Worker } from "node:worker_threads";
+import { realmResourceLimits } from "./code-realm-guard.js";
 import { REALM_EVENT, REALM_EVENT_REPLY, REALM_OP, REALM_OP_REPLY } from "./code-realm-frames.js";
 
 /** The socket the extension is connected on (a ws WebSocket). */
@@ -11,7 +12,7 @@ export interface RealmSocket {
   send(text: string): void;
 }
 const OPEN = 1;
-const WORKER_HEAP_MB = 4096;
+/** A realm worker's heap: a runaway script fails at 128 MB instead of taking the daemon with it. */
 type Frame = Record<string, unknown>;
 
 export class BrowserRealmServer {
@@ -113,7 +114,7 @@ export class BrowserRealmServer {
     if (this.worker) return this.worker;
     const worker = new Worker(this.workerUrl, {
       env: {},
-      resourceLimits: { maxOldGenerationSizeMb: WORKER_HEAP_MB },
+      resourceLimits: realmResourceLimits(),
     });
     worker.on("message", (message: Frame) => this.fromWorker(worker, message));
     worker.on("error", (error: Error) =>

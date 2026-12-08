@@ -76,10 +76,11 @@ import { childHandlerPoint } from "./native-browser-child-click.js";
 import {
   activateNode,
   coveringElement,
-  framePoint,
   hitPoint,
+  javascriptHref,
   scrollNearest,
 } from "./native-browser-input-page.js";
+import { disabledError, obscuredAtPointError } from "./observe/actionability-errors.js";
 import {
   viewportFingerprint,
   primeBrowserSettle,
@@ -92,6 +93,7 @@ import { refreshInventoryTab } from "./native-inventory-client.js";
 import { scrollWithFeedback } from "./native-browser-scroll.js";
 import { hiddenTargetError } from "./native-browser-reveal.js";
 import { send } from "./cdp/send.js";
+export { interactFrame } from "./native-browser-frame-input.js";
 import { armIfProtected } from "./native-browser-challenge-page.js";
 import { dispatchPointer } from "./native-browser-pointer.js";
 import { KEY_CODES, KEY_MASKS } from "./native-browser-keys.js";
@@ -407,8 +409,13 @@ export async function prepareElement(
         target = relocated;
         continue;
       }
-      // A cover that stays is answered fast with what covers it; an animating one gets two tries.
-      if (error instanceof Error && error.message === "TARGET_BLOCKED" && ++blocked > 2)
+      // A cover that stays is answered fast with what covers it; an animating or transient one
+      // gets two more tries before the step gives up on it.
+      if (
+        error instanceof Error &&
+        (error.message === "TARGET_BLOCKED" || error.message === "ELEMENT_OBSCURED") &&
+        ++blocked > 2
+      )
         throw error;
       if (
         Date.now() + 200 >= deadline ||
@@ -463,71 +470,6 @@ export async function clickScreenshotPoint(
     pointerPress(request.step),
   );
 }
-export async function interactFrame(
-  debuggee: chrome.debugger.Debuggee,
-  frameId: string,
-  selector: string | number,
-  value?: string,
-): Promise<unknown> {
-  const objectId = await resolveFrameObject(debuggee, frameId, selector);
-  try {
-    const node = (await send(
-      debuggee,
-      "DOM.describeNode",
-      { objectId },
-      {
-        label: "interactFrame",
-      },
-    )) as { node: { backendNodeId: number } };
-    if (value !== undefined) {
-      await fillNode(debuggee, node.node.backendNodeId, value);
-      return { filled: true };
-    }
-    const point = await onNode<{
-      x: number;
-      y: number;
-      activated?: boolean;
-      disabled?: boolean;
-      file?: boolean;
-    }>(debuggee, node.node.backendNodeId, framePoint);
-    if (point.file) throw new Error("FILE_INPUT");
-    if (point.disabled) throw new Error("TARGET_DISABLED");
-    if (point.activated) return { clicked: true, activated: "dom" };
-    // Input is sent to this frame's renderer session; same-process frames need the owner offset.
-    const offset = await frameOffset(debuggee, frameId);
-    await clickAt(debuggee, point.x + offset.x, point.y + offset.y);
-    return { clicked: true };
-  } finally {
-    await send(debuggee, "Runtime.releaseObject", { objectId }, { label: "interactFrame" }).catch(
-      () => undefined,
-    );
-  }
-}
-async function frameOffset(
-  debuggee: chrome.debugger.Debuggee,
-  frameId: string,
-): Promise<{ x: number; y: number }> {
-  const tree = (await send(debuggee, "Page.getFrameTree", undefined, { label: "frameOffset" })) as {
-    frameTree: { frame: { id: string } };
-  };
-  if (tree.frameTree.frame.id === frameId) return { x: 0, y: 0 };
-  const owner = (await send(
-    debuggee,
-    "DOM.getFrameOwner",
-    { frameId },
-    {
-      label: "frameOffset",
-    },
-  )) as { backendNodeId: number };
-  const box = (await send(
-    debuggee,
-    "DOM.getBoxModel",
-    { backendNodeId: owner.backendNodeId },
-    { label: "frameOffset" },
-  )) as { model: { content: number[] } };
-  return { x: box.model.content[0] ?? 0, y: box.model.content[1] ?? 0 };
-}
-
 function caused(receipt: ReturnType<typeof takeReceipt>): boolean {
   return Boolean(
     receipt.dialog ||
@@ -675,6 +617,36 @@ export async function performAction(
   }
 }
 
+/**
+ * Runs a `javascript:` link's own code in the page's world, with the user gesture a click carries.
+ * DevTools evaluation is not page script, so a strict `script-src` does not block it; a refusal or
+ * a thrown expression answers false and the pointer click still runs.
+ */
+async function runJavascriptHref(
+  debuggee: chrome.debugger.Debuggee,
+  href: string,
+): Promise<boolean> {
+  const code = href.replace(/^javascript:/i, "").trim();
+  if (!code) return false;
+  let expression = code;
+  try {
+    expression = decodeURIComponent(code);
+  } catch {
+    expression = code;
+  }
+  try {
+    const result = (await send(
+      debuggee,
+      "Runtime.evaluate",
+      { expression, userGesture: true, awaitPromise: false, returnByValue: true },
+      { label: "runJavascriptHref", ms: 5_000 },
+    )) as { exceptionDetails?: unknown };
+    return !result?.exceptionDetails;
+  } catch {
+    return false;
+  }
+}
+
 function actionLabel(step: BrowserStep): string {
   const element = "element" in step ? step.element : undefined;
   const key = "key" in step ? step.key : undefined;
@@ -726,6 +698,17 @@ async function dispatchAction(
   const { node, point: box, frame, top } = await prepare();
   if (request.step.op === "click" || request.step.op === "fill" || request.step.op === "paste")
     await refuseForeignLoginForm(frame, node.backendNodeId);
+  // A `<a href="javascript:…">` submit link runs its code in the page's world. On a page with a
+  // strict CSP the synthetic click is refused before the code runs, so the link is triggered the
+  // way the page would: its own expression, evaluated once, with the click's user gesture.
+  if (request.step.op === "click") {
+    const href = await onNode<string | null>(frame, node.backendNodeId, javascriptHref).catch(
+      () => null,
+    );
+    if (href && (await runJavascriptHref(frame, href))) {
+      return { nodeId: node.backendNodeId, frame };
+    }
+  }
   const measured = await measureBox(frame, node.backendNodeId);
   noteActionTiming(debuggee.tabId, {
     box: measured
