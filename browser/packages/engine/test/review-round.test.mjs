@@ -339,7 +339,11 @@ test("attach arms the diagnostics buffer and does not enable Network", async () 
   assert.equal(diagnosticsArmed(70), false);
   armDiagnostics(70);
   notePageConsole(70, "log", "armed");
-  assert.deepEqual(readDiagnostics(70).console, [{ level: "log", text: "armed" }]);
+  assert.deepEqual(
+    readDiagnostics(70).console.map(({ level, text }) => ({ level, text })),
+    [{ level: "log", text: "armed" }],
+  );
+  assert.equal(typeof readDiagnostics(70).console[0].at, "number");
   assert.equal(methods("Network.enable").length, 0);
 
   await ensureBrowserAttachment(71, "chat");

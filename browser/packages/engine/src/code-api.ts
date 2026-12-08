@@ -5,6 +5,7 @@ import {
   browserInputFieldHelpers,
 } from "./code-api-helpers.js";
 import { SOFT_BLOCK_SOURCE } from "./portal-challenge.js";
+import { browserConsoleApi } from "./code-api-console.js";
 
 export { browserFetchCompat };
 
@@ -14,6 +15,7 @@ export const browserCodeApi = `
 ${browserEmulationShims}
 ${browserDragHelper}
 ${SOFT_BLOCK_SOURCE}
+${browserConsoleApi}
 // What the engine's strict step schema accepts of a locator; filters and regexes resolve in the page.
 function __wire(element) {
   var keys = element.kind === 'locator' ? ['kind','role','name','exact','scope'] : element.kind === 'query' ? ['kind','by','value','exact','scope'] : null;
@@ -527,18 +529,9 @@ var browser = Object.freeze({
       try { host = new URL(hit.url).hostname; } catch (error) {}
       return {host, address: hit.remoteIPAddress, url: hit.url};
     },
-    // Console capture is off until asked for: the Runtime domain is detectable. Reading with
-    // console() turns it on for this tab; console.start()/stop()/state() control it directly.
-    console: (() => {
-      var read = async (options = {}) => {
-        var entries = (await __step({op:"diagnostics", target, clear: !!options.clear})).data.console || [];
-        return options.errors ? entries.filter((entry) => /error|exception/i.test(entry.level || '')) : entries;
-      };
-      read.start = async () => (await __step({op:"console", target, action:"start"})).data;
-      read.stop = async () => (await __step({op:"console", target, action:"stop"})).data;
-      read.state = async () => (await __step({op:"console", target, action:"status"})).data;
-      return read;
-    })(),
+    // A rolling 1,000-entry console ring for this tab (code-api-console.ts).
+    console: __pageConsole(target),
+    fileChooser: __pageFileChooser(target),
     // Reports what this page can tell about being driven. Diagnostic only: nothing is hidden.
     stealthCheck: async () => {
       var probe = (await __step({op:"evaluate", target, expression:__anonymous('(' + __stealthProbe.toString() + ')()')})).data.value;

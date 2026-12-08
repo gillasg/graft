@@ -1,3 +1,4 @@
+import { pushConsole, type ConsoleEntry } from "./native-browser-console-ring.js";
 import type { BrowserExecutorRequest, BrowserTargetKey } from "@browserkit/protocol";
 import { send } from "./cdp/send.js";
 import { onEngineInstall } from "./native-engine-install.js";
@@ -229,7 +230,7 @@ function drainEvents(entry: Subscription): EventItem[] {
 }
 
 interface Diagnostics {
-  console: { level: string; text: string }[];
+  console: ConsoleEntry[];
   network: { url: string; status?: number; error?: string }[];
 }
 const buffers = new Map<number, Diagnostics>();
@@ -288,8 +289,7 @@ export function readDiagnostics(tabId: number, clear = false): Diagnostics {
 export function notePageConsole(tabId: number, level: string, text: string): void {
   const buffer = buffers.get(tabId);
   if (!buffer) return;
-  buffer.console.push({ level, text: text.slice(0, 1000) });
-  if (buffer.console.length > 80) buffer.console.shift();
+  pushConsole(buffer.console, level, text);
 }
 
 export function forgetDiagnostics(tabId: number): void {
@@ -320,21 +320,15 @@ function captureConsole(
   if (method === "Runtime.exceptionThrown") {
     const details = params.exceptionDetails as
       { text?: string; exception?: { description?: string } } | undefined;
-    buffer.console.push({
-      level: "error",
-      text: String(details?.exception?.description ?? details?.text).slice(0, 1000),
-    });
-  } else {
-    const args = params.args as { value?: unknown; description?: string }[] | undefined;
-    buffer.console.push({
-      level: String(params.type),
-      text: (args ?? [])
-        .map((arg) => String(arg.value ?? arg.description ?? ""))
-        .join(" ")
-        .slice(0, 1000),
-    });
+    pushConsole(buffer.console, "error", String(details?.exception?.description ?? details?.text));
+    return;
   }
-  if (buffer.console.length > 80) buffer.console.shift();
+  const args = params.args as { value?: unknown; description?: string }[] | undefined;
+  pushConsole(
+    buffer.console,
+    String(params.type),
+    (args ?? []).map((arg) => String(arg.value ?? arg.description ?? "")).join(" "),
+  );
 }
 function captureNetwork(
   tabId: number,

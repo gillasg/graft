@@ -1,5 +1,6 @@
 import type { PiBrowserContextRecord } from "@graft/domain";
 import { hostsNamed, matchAbilities, siteCapabilities } from "@browserkit/tools/site-to-api";
+import { autoInjectPacks } from "@browserkit/engine/help-auto-inject";
 import { buildFirstTurn, hostOf, type FirstTurnInput } from "./first-turn.js";
 
 /** Cursor and orb captures (the page, or text selected on it) are the tab the user is on. */
@@ -49,6 +50,10 @@ export async function liveFirstTurn(
         }
       : {}),
     ...(routeDraft ? { routeDraft } : {}),
+    packs: autoInjectPacks(
+      prompt,
+      records.map((record) => record.url),
+    ),
   };
   return buildFirstTurn(input);
 }
