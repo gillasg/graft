@@ -57,7 +57,7 @@ const after = String(await p.state());
 const dom = await p.evaluate(() => ({title: document.title, closedClicked: !!window.closedClicked, closed: window._closed.querySelector("input").value}));
 const read = await p.read();
 console.log("TARGETS " + JSON.stringify({card, pay, byName, shared, typed, located, paid, miss, closedClick, closedFill, dom,
-  cardFilled: after.includes("4242424242424242"), paidShown: /"Paid"/.test(after),
+  cardFilled: after.includes("[card removed]") && !after.includes("4242424242424242"), paidShown: /"Paid"/.test(after),
   frameText: read.text.includes("XO_WIDGET_TEXT"), frameLine: /\\[frame: Pay widget\\]/.test(read.text), markdown: read.text.startsWith(read.markdown)}));
 `;
 
