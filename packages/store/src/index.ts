@@ -6,3 +6,7 @@ export { SqliteProjectStore } from "./sqlite-project-store.js";
 export { SqliteSiteScriptStore } from "./sqlite-site-script-store.js";
 
 export { SqliteChangeSetsStore, type ChangeSetEntries } from "./sqlite-change-sets-store.js";
+
+export { SqliteEventLog, StaleEpochError, type EventRecord } from "./sqlite-event-log.js";
+
+export { maintainDatabase, tuneDatabase, type HygieneReport } from "./sqlite-hygiene.js";

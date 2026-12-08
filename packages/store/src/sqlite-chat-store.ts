@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { maintainDatabase, tuneDatabase } from "./sqlite-hygiene.js";
 import {
   type ActivationId,
   type ChatId,
@@ -31,9 +32,8 @@ export function openChatStore(
   const appData = resolve(dataDirectory);
   mkdirSync(appData, { recursive: true });
   const database = new Database(join(appData, "graft.sqlite"));
-  database.pragma("journal_mode = WAL");
+  tuneDatabase(database);
   database.pragma("foreign_keys = ON");
-  database.pragma("busy_timeout = 5000");
   migrate(database);
   return Object.assign(new SqliteChatStore(database), new SqliteProductStore(database));
 }
@@ -332,7 +332,10 @@ class SqliteChatStore implements ChatStore, ThreadCoordinationStore {
   }
 
   close(): void {
-    if (this.database.open) this.database.close();
+    if (!this.database.open) return;
+    // Leave a truncated WAL behind; a VACUUM waits for the periodic upkeep, never shutdown.
+    maintainDatabase(this.database, { vacuumShare: 1.1, optimize: false });
+    this.database.close();
   }
 
   private requireChat(chatId: ChatId): ChatRecord {

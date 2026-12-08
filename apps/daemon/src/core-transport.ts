@@ -21,8 +21,8 @@ import { watchClientSocket } from "./client-liveness.js";
 import { relayAgentSettings } from "./agent-settings.js";
 import { handleCoreFilm } from "./film-relay.js";
 import { handleCoreLive, liveViewCall, liveViews } from "./live-view-route.js";
-import { useChangeSets, useLiveViews } from "@graft/pi-adapter";
-import { SqliteChangeSetsStore } from "@graft/store";
+import { useChangeSets, useDecisions, useLiveViews } from "@graft/pi-adapter";
+import { SqliteChangeSetsStore, SqliteEventLog } from "@graft/store";
 import { handleBlockedSites } from "./core-blocked-sites.js";
 import { handleWaitingMessage } from "./core-waiting.js";
 import { handleBrowsers, handleChatPin, pin } from "./core-browsers.js";
@@ -47,6 +47,32 @@ export async function startCoreTransport(
   useLiveViews(liveViewCall);
   const changeSets = new SqliteChangeSetsStore(directory);
   useChangeSets(changeSets);
+  // The append-only event log: this daemon's epoch fences out any older owner's late writes.
+  const events = new SqliteEventLog(directory);
+  const record = (kind: string, body: unknown) => {
+    try {
+      events.append(kind, body);
+    } catch {
+      // A fenced (replaced) daemon stops logging; its work is ending anyway.
+    }
+  };
+  record("core.start", { pid: process.pid, epoch: events.epoch });
+  // browser.decide() and sweep `judge` from chats, jobs and watcher checks: the decision model,
+  // each call written to the spend ledger by the adapter.
+  useDecisions(async (context, owner) => {
+    const result = await service.modelClassify(context);
+    record("decision", { owner, provider: result.provider, model: result.model });
+    return result;
+  });
+  // SQLite upkeep every 6 h: checkpoint, optimize, prune, vacuum when a quarter is free.
+  const hygiene = setInterval(
+    () => {
+      events.maintain();
+      changeSets.maintain();
+    },
+    6 * 60 * 60 * 1000,
+  );
+  hygiene.unref();
   const server = new WebSocketServer({
     host: "127.0.0.1",
     port: 0,
@@ -86,7 +112,11 @@ export async function startCoreTransport(
       // Viewers belong to this daemon: they close with it.
       await liveViews.closeAll();
       useChangeSets(undefined);
+      useDecisions(undefined);
+      clearInterval(hygiene);
+      record("core.stop", { pid: process.pid });
       changeSets.close();
+      events.close();
       for (const socket of server.clients) socket.terminate();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
