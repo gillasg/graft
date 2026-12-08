@@ -139,7 +139,7 @@ test(
       });
 
       await t.test("every input step reports a closed effect with its evidence", async () => {
-        const state = await run("await bu.state()");
+        const state = await run("await bu.state({full: true})");
         const id = (name) => {
           const found = new RegExp(`\\[(\\d+)\\] button "${name}"`).exec(state.output);
           assert.ok(found, `${name} is listed:\n${state.output.slice(0, 800)}`);
@@ -185,7 +185,10 @@ test(
           "await new Promise((r) => setTimeout(r, 50)); [typeof document, await page.evaluate(() => [...document.documentElement.children].some((n) => n.style.zIndex === '2147483647' && n.style.contain === 'strict'))]",
         );
         assert.deepEqual(result.value, ["undefined", true]);
-        assert.doesNotMatch((await run("await bu.state()")).output, /graft-agent-cursor/);
+        assert.doesNotMatch(
+          (await run("await bu.state({full: true})")).output,
+          /graft-agent-cursor/,
+        );
         const globals = await run(
           "await page.evaluate(() => Object.getOwnPropertyNames(window).filter((name) => /^(__graft|__browserkit|__ux|browserkit-)/.test(name)))",
         );
@@ -195,7 +198,7 @@ test(
       await t.test("labeled screenshots place ids on the elements and clean up", async () => {
         const result = await run(`
           await page.evaluate(() => { document.body.style.height = '3000px'; scrollTo(0, 400); });
-          const id = /\\[(\\d+)\\] button "Go"/.exec(await bu.state()).at(1);
+          const id = /\\[(\\d+)\\] button "Go"/.exec(await bu.state({full: true})).at(1);
           const box = (await page.cdp('DOM.getBoxModel', { backendNodeId: Number(id) })).model.border;
           const rect = await page.evaluate(() => document.querySelector('button').getBoundingClientRect().top);
           const shot = await page.screenshot({ labels: true });

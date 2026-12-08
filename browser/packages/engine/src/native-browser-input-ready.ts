@@ -179,7 +179,14 @@ export async function holdMissingTarget(
 }
 
 export function retryablePreparation(error: Error, element: BrowserElementTarget): boolean {
-  if (["TARGET_NOT_FOUND", "TARGET_HIDDEN", "TARGET_BLOCKED"].includes(error.message)) return true;
+  // A cover (a toast, a fading backdrop, a banner that is closing) clears on its own far more
+  // often than it stays: retrying preparation is what "the press waits for the button" means.
+  if (
+    ["TARGET_NOT_FOUND", "TARGET_HIDDEN", "TARGET_BLOCKED", "ELEMENT_OBSCURED"].includes(
+      error.message,
+    )
+  )
+    return true;
   return (
     element.kind !== "ref" &&
     (error.message === "STALE_REF" ||

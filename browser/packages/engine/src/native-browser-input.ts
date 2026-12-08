@@ -409,8 +409,13 @@ export async function prepareElement(
         target = relocated;
         continue;
       }
-      // A cover that stays is answered fast with what covers it; an animating one gets two tries.
-      if (error instanceof Error && error.message === "TARGET_BLOCKED" && ++blocked > 2)
+      // A cover that stays is answered fast with what covers it; an animating or transient one
+      // gets two more tries before the step gives up on it.
+      if (
+        error instanceof Error &&
+        (error.message === "TARGET_BLOCKED" || error.message === "ELEMENT_OBSCURED") &&
+        ++blocked > 2
+      )
         throw error;
       if (
         Date.now() + 200 >= deadline ||

@@ -596,7 +596,8 @@ var bu = Object.freeze({
     // Text the user selected on the page ("the post I selected"); never a field's own selection.
     var picked = await browser.page(target).evaluate(__pageSelection).catch(() => '');
     if (picked) text = 'The user has selected: ' + JSON.stringify(picked) + String.fromCharCode(10) + text;
-    console.log(text);
+    // An engine lookup (resolving a locator) is not the agent reading: no printout.
+    if (!snapshot.lookup) console.log(text);
     return text;
   },
   click: (id) => browser.page(__lastTarget).click(__element(__lastTarget, id)),

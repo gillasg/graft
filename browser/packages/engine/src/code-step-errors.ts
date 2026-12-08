@@ -8,8 +8,15 @@ import {
 import { currentInventoryTabs } from "./native-inventory-client.js";
 
 // TARGET_LOST and STALE_REF are the errors an agent sees most when a user closes or moves a tab.
-// Name the tab, its URL and the step so the next attempt can use a live one.
-const TAB_ERRORS = new Set(["TARGET_LOST", "STALE_REF", "TARGET_NOT_FOUND", "TARGET_BLOCKED"]);
+// Name the tab, its URL and the step so the next attempt can use a live one. ELEMENT_OBSCURED is
+// the covered-element failure TARGET_BLOCKED used to be; it keeps the same tab and step context.
+const TAB_ERRORS = new Set([
+  "TARGET_LOST",
+  "STALE_REF",
+  "TARGET_NOT_FOUND",
+  "TARGET_BLOCKED",
+  "ELEMENT_OBSCURED",
+]);
 
 export async function stepFailure(step: BrowserStep, error: unknown): Promise<unknown> {
   const code = errorCode(error);

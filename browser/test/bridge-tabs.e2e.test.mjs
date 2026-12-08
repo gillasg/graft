@@ -377,7 +377,7 @@ bridgeSuite(
         assert.equal(result.downloads, true);
         assert.match(
           result.blocked,
-          /TARGET_BLOCKED: covered by dialog "Enter your origin"; its fields: "Where else."/,
+          /ELEMENT_OBSCURED: Obscured by another element: covered by dialog "Enter your origin"; its fields: "Where else."/,
         );
         assert.equal(result.ancestorHit, "clicked");
         assert.equal(result.innerChecked, true);

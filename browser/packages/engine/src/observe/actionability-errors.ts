@@ -22,7 +22,9 @@ export function obscuredAtPointError(what: string): BrowserActionError {
 
 /** Another element is in front of the target everywhere, not just at the click point. */
 export function obscuredByElementError(cover: string): BrowserActionError {
-  const what = cover.split("; ")[0]?.trim() || "another element";
+  // Keep the cover's own detail — a dialog's name and its fields — and drop only its closing
+  // advice, which this message gives better.
+  const what = cover.split("; act inside it")[0]?.trim() || cover.trim() || "another element";
   return new BrowserActionError(
     "ELEMENT_OBSCURED",
     `Obscured by another element: ${what}. Act inside it (bu.state() lists its ids) or close it first; {force: true} skips this check.`,

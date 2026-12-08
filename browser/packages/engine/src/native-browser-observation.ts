@@ -212,7 +212,10 @@ async function semanticResult(
   }
   readEpochs.set(key, current.documentEpoch);
   const seen = readScopes.get(key) ?? new Set<string>();
-  const autoDiff = shouldDiffOnReread(step, seen);
+  // A read the engine makes on its own behalf (resolving a locator's role and name) is not the
+  // agent's read of this page: it must not turn the agent's first full read into a diff.
+  const lookup = step?.lookup === true;
+  const autoDiff = !lookup && shouldDiffOnReread(step, seen);
   const priorSnapshotId = latestSnapshots.get(key);
   const priorRefs = priorSnapshotId ? snapshotRefs(priorSnapshotId) : undefined;
   const visible = filterVisibleTextNodes(scoped, captured.text);
@@ -232,7 +235,11 @@ async function semanticResult(
     const pinKey = `${targetIdentity(target)}:${current.documentEpoch}`;
     const baseline = baselineFor(fullNodes, semantic.nodes, step);
     const delta = changedIds(pinKey, baseline, Boolean(step?.delta) || autoDiff);
-    rememberNodes(pinKey, baseline, Boolean(step?.pin) || Boolean(step?.delta) || autoDiff);
+    rememberNodes(
+      pinKey,
+      baseline,
+      !lookup && (Boolean(step?.pin) || Boolean(step?.delta) || autoDiff),
+    );
     for (const ref of semantic.refs.values()) ref.documentEpoch = current.documentEpoch;
     // A scoped read stays apart: it never retires the full tree's refs, and only becomes the
     // target's latest read when nothing else has been read yet.
@@ -245,14 +252,14 @@ async function semanticResult(
     }
     if (semantic.replaced.size) replacedRefs.set(snapshotId, semantic.replaced);
     signatures.set(scopeIndexKey, semantic.signatures);
-    readScopes.set(key, new Set([...seen, scopeKey]));
+    if (!lookup) readScopes.set(key, new Set([...seen, scopeKey]));
     registerSnapshot(key, snapshotId, semantic.refs);
     trimOldRefs(snapshotId);
-    // Diffs are a property of the tab's document, not of a chat's refs.
-    const diff =
-      step?.diff || autoDiff
-        ? compareTree(targetIdentity(target), current.documentEpoch, semantic.nodes)
-        : undefined;
+    // An explicit {diff: true} is the terse id summary. An automatic reread diffs through the
+    // delta view instead: the changed lines themselves, marked, are what the agent can act on.
+    const diff = step?.diff
+      ? compareTree(targetIdentity(target), current.documentEpoch, semantic.nodes)
+      : undefined;
     const url = tab.url ?? current.url;
     const hints = await loadSnapshotHints(target.tabId, {
       ax: scoped,

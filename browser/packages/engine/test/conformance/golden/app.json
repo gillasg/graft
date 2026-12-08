@@ -61,7 +61,7 @@
       "step": "click-covered",
       "kind": "err",
       "result": {
-        "error": "TARGET_BLOCKED: covered by div \"\"; act inside it (bu.state() shows its ids) or close it first tab <TAB> (PRIMARY/app) while the agent tried click"
+        "error": "ELEMENT_OBSCURED: Obscured by another element: covered by div \"\". Act inside it (bu.state() lists its ids) or close it first; {force: true} skips this check. tab <TAB> (PRIMARY/app) while the agent tried click"
       }
     },
     {

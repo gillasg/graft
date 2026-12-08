@@ -101,7 +101,7 @@ export const scenarios = [
       await r.err(
         "click-covered",
         `await page.click("#covered-btn", {timeout: 20000})`,
-        /^TARGET_BLOCKED/,
+        /^ELEMENT_OBSCURED/,
       );
       r.check("click-covered-fast", Date.now() - coveredAt < 10000);
       await r.ok("fill-remount", `await page.fill("#live", "abc"); await page.inputValue("#live")`);

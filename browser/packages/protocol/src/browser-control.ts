@@ -94,6 +94,8 @@ export const BrowserStepSchema = z.discriminatedUnion("op", [
       pin: z.boolean().optional(),
       /** Read the whole tree even when this scope was read before (diff-on-reread is the default). */
       full: z.boolean().optional(),
+      /** An engine lookup on the agent's behalf: it does not count as the agent's read of a scope. */
+      lookup: z.boolean().optional(),
       /** Open a collapsed nav or footer. `all` opens every collapsed landmark. */
       expand: z
         .array(z.enum(["nav", "footer", "all"]))

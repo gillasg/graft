@@ -148,7 +148,7 @@ const cases = [
       );
       await assert.rejects(
         api.actionablePoint(debuggee, input.backendNodeId, true),
-        /NOT_EDITABLE/,
+        /TARGET_READONLY/,
       );
       await evaluate(
         "document.querySelector('#q').readOnly=false;document.body.insertAdjacentHTML('beforeend','<div id=overlay style=\"position:fixed;inset:0;z-index:1000;background:black\"></div>')",

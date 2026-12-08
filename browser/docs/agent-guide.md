@@ -108,7 +108,7 @@ It runs a real Google search with the user's cookies, region and language, so re
 - **Check the date.** Before any task with a date or relative time ("tomorrow", "this week"), run `new Date().toString()`: it is the user's real local date and time zone.
 - **Autocomplete fields** (airports, cities, addresses): type, wait for the suggestions, then click the matching option.
 - **Read each form field back** after filling it, before moving to the next.
-- **`TARGET_BLOCKED`** means something covers the control, and the error names it. Act inside that dialog or close it.
+- **`ELEMENT_OBSCURED`** means something covers the control, and the error names it and a covering dialog's fields. Act inside that dialog or close it.
 - **Errors are not a block.** Before leaving a site, try at least two other ways of using it: its own search URL or parameters, the keyboard, the dialog that opened, screenshots, or its JSON APIs. Only a bot wall, an access-denied page or a sign-in wall justifies falling back early.
 - **Do the whole task yourself.** Hand off only for what only the user can do: their password, a 2FA code or a payment.
 - **Clear obstacles first:** pop-ups, cookie banners, and delivery, location or pincode prompts. Use what the page already tells you, and state assumptions in the answer.
