@@ -18,6 +18,8 @@ export interface SweepOptions extends JobOptions {
   evidence: boolean;
   /** Source of an optional (page, item) function, run after the capture. */
   each?: string;
+  /** A yes/no question the decision model answers per loaded page (its title, URL and text). */
+  judge?: string;
   /** Outcomes that a checkpoint resume re-runs. */
   retry?: string[];
 }
@@ -62,6 +64,9 @@ export function sweepOptions(value: unknown): SweepOptions {
     evidence: options.evidence === true,
     ...(typeof options.each === "string" && options.each.trim()
       ? { each: options.each.slice(0, 200_000) }
+      : {}),
+    ...(typeof options.judge === "string" && options.judge.trim()
+      ? { judge: options.judge.trim().slice(0, 2_000) }
       : {}),
     ...(retry.length ? { retry } : {}),
   };
@@ -141,8 +146,13 @@ export function sweepCode(spec: {
       }
       let extra = null;
       if (options.each) extra = await (globalThis.__realmEval || (0, eval))('(' + options.each + ')')(tab, item);
+      let verdict = null;
+      if (options.judge && ready && ready.state === 'ready') {
+        const text = evidence ? evidence.text : await tab.evaluate(() => document.body ? document.body.innerText.slice(0, 1200) : '').catch(() => '');
+        verdict = await browser.decide(options.judge, {about: {url: finalUrl, title, text}}).catch((error) => ({error: String(error && error.message || error).slice(0, 200)}));
+      }
       const judged = judgeOutcome({readiness: ready && ready.state, found: options.capture !== 'media' && !!ready && ready.state === 'ready', captured: captured.length + (media && media.masters && media.masters.length ? 1 : 0), gate: gate && gate.gate, gateClicked: !!(gate && gate.clicked), challenge: ready && ready.state === 'challenge', requestedUrl: url, finalUrl});
-      return {url, finalUrl, title, outcome: judged.outcome, reason: judged.reason, readiness: ready && ready.state, gate, playClicked, captured: captured.length, media, evidence, extra, ms: Date.now() - started};
+      return {url, finalUrl, title, outcome: judged.outcome, reason: judged.reason, readiness: ready && ready.state, gate, playClicked, captured: captured.length, media, evidence, extra, ...(verdict ? {verdict} : {}), ms: Date.now() - started};
     } catch (error) {
       return {url, outcome: 'error', reason: String(error && error.message || error).slice(0, 300), gate, playClicked, captured: captured.length, ms: Date.now() - started};
     }

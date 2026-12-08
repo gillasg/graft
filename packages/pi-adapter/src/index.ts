@@ -39,6 +39,8 @@ export {
   type SiteRulesAnswer,
   type SiteRulesProvider,
   useLiveViews,
+  useDecisions,
+  decisionRequest,
   useChangeSets,
   changeSetsRequest,
   type ChangeSetsStore,

@@ -1,14 +1,14 @@
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { tuneDatabase } from "./sqlite-hygiene.js";
 import type { ProjectRecord } from "@graft/domain";
 export class SqliteProjectStore {
   private readonly database: Database.Database;
   constructor(directory: string) {
     mkdirSync(directory, { recursive: true });
     this.database = new Database(join(directory, "piper-projects.sqlite"));
-    this.database.pragma("journal_mode = WAL");
-    this.database.pragma("busy_timeout = 5000");
+    tuneDatabase(this.database);
     this.database.exec(
       "CREATE TABLE IF NOT EXISTS projects (project_id TEXT PRIMARY KEY, record TEXT NOT NULL)",
     );

@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto";
-import { createServer, connect } from "node:net";
-import { existsSync } from "node:fs";
-import { mkdir, unlink } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
   graftDataDirectory,
@@ -11,9 +9,13 @@ import {
 } from "@graft/location";
 import { createProductionRuntime } from "./production-runtime.js";
 import { startCoreTransport } from "./core-transport.js";
+import { clearOwner, serveOwner, type OwnerOptions } from "./core-owner.js";
 import { startSessionKeepalive, type SessionKeepalive } from "./session-keepalive.js";
 
-export async function acquireCoreLock(directory: string): Promise<() => Promise<void>> {
+export async function acquireCoreLock(
+  directory: string,
+  options: OwnerOptions = {},
+): Promise<() => Promise<void>> {
   const fix = "Set GRAFT_DATA_DIR to a directory you own with mode 700.";
   if (process.platform === "win32") await mkdir(directory, { recursive: true });
   else await ensurePrivateDir(directory, { fix });
@@ -22,65 +24,22 @@ export async function acquireCoreLock(directory: string): Promise<() => Promise<
     process.platform === "win32"
       ? "\\\\.\\pipe\\graft-core-owner-" + identity
       : join(directory, "core-owner.sock");
-  if (process.platform !== "win32") await claimCoreSocket(address, fix);
-  const server = createServer((socket) => socket.destroy());
-  await new Promise<void>((resolveReady, reject) => {
-    server.once("error", reject);
-    server.listen(address, () => {
-      server.off("error", reject);
-      resolveReady();
-    });
-  });
+  if (process.platform !== "win32") {
+    // A foreign socket is refused before connect.
+    const problem = foreignSocket(address);
+    if (problem) throw new UntrustedDirError(address, problem, fix);
+  }
+  await clearOwner(directory, address, options);
+  const stop = await serveOwner(address, options);
   return async () => {
-    // On Unix, closing the server removes its own socket path; a second daemon that binds the
-    // path afterwards must keep it. Do not unlink here: the window after close is exactly when a
-    // new owner can appear.
-    await new Promise<void>((resolveClosed) => server.close(() => resolveClosed()));
+    await stop();
   };
-}
-
-/** A foreign socket is refused before connect. A dead file is removed. A live owner blocks the start. */
-async function claimCoreSocket(address: string, fix: string): Promise<void> {
-  const problem = foreignSocket(address);
-  if (problem) throw new UntrustedDirError(address, problem, fix);
-  await clearStaleCoreSocket(address);
-}
-
-/** A socket that refuses connections is a dead daemon's leftover; a live one is the single owner. */
-async function clearStaleCoreSocket(address: string): Promise<void> {
-  if (!existsSync(address)) return;
-  if (await acceptsConnections(address))
-    throw Object.assign(
-      new Error("Another Graft core already owns the data directory (EADDRINUSE)."),
-      { code: "EADDRINUSE" },
-    );
-  await unlink(address).catch(() => undefined);
-}
-
-function acceptsConnections(address: string): Promise<boolean> {
-  return new Promise((resolveConnected) => {
-    const socket = connect(address);
-    const timer = setTimeout(() => {
-      socket.destroy();
-      resolveConnected(false);
-    }, 500);
-    timer.unref?.();
-    socket.once("connect", () => {
-      clearTimeout(timer);
-      socket.destroy();
-      resolveConnected(true);
-    });
-    socket.once("error", () => {
-      clearTimeout(timer);
-      socket.destroy();
-      resolveConnected(false);
-    });
-  });
 }
 
 export async function startStandaloneCore(): Promise<void> {
   const directory = resolve(process.env.GRAFT_CORE_DATA_DIR ?? graftDataDirectory());
-  const unlock = await acquireCoreLock(directory);
+  let stopNow: (() => void) | undefined;
+  const unlock = await acquireCoreLock(directory, { onYield: () => stopNow?.() });
   let runtime: ReturnType<typeof createProductionRuntime> | undefined;
   let core: Awaited<ReturnType<typeof startCoreTransport>> | undefined;
   let keepalive: SessionKeepalive | undefined;
@@ -105,6 +64,7 @@ export async function startStandaloneCore(): Promise<void> {
     runtime.warm();
     keepalive = await startSessionKeepalive(directory);
     await new Promise<void>((resolveStop) => {
+      stopNow = resolveStop;
       process.once("SIGINT", resolveStop);
       process.once("SIGTERM", resolveStop);
     });

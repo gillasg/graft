@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { maintainDatabase, tuneDatabase } from "./sqlite-hygiene.js";
 
 /** One stored set of browser.changes(): [key, item] pairs, as the last check saw them. */
 export type ChangeSetEntries = Array<[string, unknown]>;
@@ -14,7 +15,7 @@ export class SqliteChangeSetsStore {
   constructor(directory: string) {
     mkdirSync(directory, { recursive: true });
     this.database = new Database(join(directory, "graft-change-sets.sqlite"));
-    this.database.pragma("journal_mode = WAL");
+    tuneDatabase(this.database);
     this.database.exec(
       "CREATE TABLE IF NOT EXISTS change_sets (owner TEXT NOT NULL, name TEXT NOT NULL, entries TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (owner, name))",
     );
@@ -40,7 +41,13 @@ export class SqliteChangeSetsStore {
   deleteOwner(owner: string): void {
     this.database.prepare("DELETE FROM change_sets WHERE owner = ?").run(owner);
   }
+  /** Checkpoint, optimize and (when worth it) vacuum. */
+  maintain(): ReturnType<typeof maintainDatabase> {
+    return maintainDatabase(this.database);
+  }
   close(): void {
+    if (!this.database.open) return;
+    maintainDatabase(this.database, { vacuumShare: 1.1, optimize: false });
     this.database.close();
   }
 }

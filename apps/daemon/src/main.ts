@@ -68,7 +68,15 @@ async function runManagedDaemon(): Promise<void> {
   // moving is never mistaken for a hang.
   const phase = (name: string) => writeReply(`GRAFT_DAEMON_PHASE ${name}\n`);
   phase("lock");
-  const unlock = await acquireCoreLock(dataDirectory);
+  // A newer build asking to take over ends the supervisor loop below, which shuts down cleanly.
+  let yielded = false;
+  let stopInput: (() => void) | undefined;
+  const unlock = await acquireCoreLock(dataDirectory, {
+    onYield: () => {
+      yielded = true;
+      stopInput?.();
+    },
+  });
   let runtime: ReturnType<typeof createProductionRuntime> | undefined;
   let transport: Awaited<ReturnType<typeof startNativeTransport>> | undefined;
   let coreTransport: Awaited<ReturnType<typeof startCoreTransport>> | undefined;
@@ -100,6 +108,8 @@ async function runManagedDaemon(): Promise<void> {
     writeReply("GRAFT_DAEMON_READY\n");
     runtime.warm();
     input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+    stopInput = () => input?.close();
+    if (yielded) input.close();
     for await (const line of input) {
       if (line === "shutdown") break;
       writeReply(`${await handleSupervisorLine(line, transport, runtime.browserControl)}\n`);

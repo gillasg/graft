@@ -44,6 +44,35 @@ function liveViewRequest(request: unknown): Promise<unknown> | undefined {
   return liveViews(value as { liveView: string } & Record<string, unknown>);
 }
 
+type Decisions = (
+  context: { state: Record<string, unknown>; questions: Record<string, Record<string, unknown>> },
+  owner: string,
+) => Promise<unknown>;
+let decisions: Decisions | undefined;
+
+/** The daemon's decision model, for browser.decide() and sweep `judge` from any browser code. */
+export function useDecisions(handler: Decisions | undefined): void {
+  decisions = handler;
+}
+
+/** `{decide: questions, about}` from browser.decide(), answered for `owner`. Else undefined. */
+export function decisionRequest(request: unknown, owner: string): Promise<unknown> | undefined {
+  const value = request as { decide?: unknown; about?: unknown } | null;
+  if (!value?.decide || typeof value.decide !== "object" || Array.isArray(value.decide))
+    return undefined;
+  if (!decisions)
+    return Promise.reject(new Error("UNSUPPORTED: the decision model runs in the Graft daemon"));
+  const about = value.about;
+  const state =
+    about && typeof about === "object" && !Array.isArray(about)
+      ? (about as Record<string, unknown>)
+      : {};
+  return decisions(
+    { state, questions: value.decide as Record<string, Record<string, unknown>> },
+    owner,
+  );
+}
+
 /** Where browser.changes() keeps its sets: the daemon's SQLite store. */
 export interface ChangeSetsStore {
   get(owner: string, name: string): Array<[string, unknown]> | undefined;
@@ -89,6 +118,7 @@ export function createGraftHostHandler(
     extra: (request, context) =>
       liveViewRequest(request) ??
       changeSetsRequest(request, `chat:${context.scope}`) ??
+      decisionRequest(request, context.scope) ??
       extra?.(request, context),
     ...(options.model ? { model: options.model } : {}),
   });
