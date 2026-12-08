@@ -189,10 +189,9 @@ jobs:
           checks=(
             "pnpm --dir browser run format:check"
             "pnpm --dir browser run lint"
-            "pnpm --dir browser run typecheck"
+            "pnpm --dir browser run typecheck && pnpm typecheck"
             "pnpm format:check"
             "pnpm lint"
-            "pnpm typecheck"
             "pnpm agent-text:check"
             "pnpm test:artifact-gate"
           )
