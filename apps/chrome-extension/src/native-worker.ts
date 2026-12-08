@@ -12,10 +12,13 @@ import { installEngineListeners } from "@browserkit/engine/native-engine-install
 import {
   AGENT_IN_FRONT_KEY,
   HIDE_AGENT_CURSOR_KEY,
+  NOTIFICATION_EVENTS_KEY,
   RECORD_AGENT_TABS_KEY,
   readAgentFlag,
 } from "./agent-tab-view.js";
 import { handleOpenChatMessage } from "./native-worker-open-chat.js";
+import { installWebNotifications } from "./page-tools/web-notifications-worker.js";
+import { installPageTools } from "./page-tools/page-tools-worker.js";
 import { installOrb } from "./orb/orb-worker.js";
 import { askInPanel, installOmnibox } from "./omnibox.js";
 import { installSiteAnswers } from "./orb/orb-site.js";
@@ -139,6 +142,13 @@ registerSetting("cursor", {
   read: async () => ((await readAgentFlag(HIDE_AGENT_CURSOR_KEY)) ? "hidden" : "shown"),
   write: (value) => chrome.storage.local.set({ [HIDE_AGENT_CURSOR_KEY]: value === "hidden" }),
 });
+registerSetting("notificationEvents", {
+  about:
+    "Send the notifications web pages show to Graft's event log (graft events, notification routines)",
+  values: [true, false],
+  read: () => readAgentFlag(NOTIFICATION_EVENTS_KEY),
+  write: (value) => chrome.storage.local.set({ [NOTIFICATION_EVENTS_KEY]: value === true }),
+});
 // The worker's own handler is registered before anything else starts: one surface that fails
 // to install must not leave the extension unable to answer a page at all.
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) =>
@@ -198,6 +208,8 @@ attempt(
 );
 attempt("context menus", () => installNativeBrowserContextMenus(() => ensureInventoryExecutor()));
 attempt("orb", () => installOrb());
+attempt("page tools", () => installPageTools(() => ensureInventoryExecutor()));
+attempt("notification events", () => installWebNotifications());
 attempt("omnibox", () => installOmnibox());
 attempt("site answers", () => installSiteAnswers());
 attempt("browse learning", () => installBrowseLearning());

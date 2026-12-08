@@ -22,6 +22,11 @@ import {
 import { isLive, liveCheckCode, siteHost } from "./routine-listen.js";
 import { countBusyRoutines } from "./daemon-activity.js";
 import { deliverRoutineWebhook } from "./routine-webhook.js";
+import {
+  isNotificationRoutine,
+  notificationMatches,
+  type WebNotification,
+} from "./web-notifications.js";
 
 const TICK_MS = 10_000;
 const MAX_RUNS_PER_TICK = 32;
@@ -47,15 +52,27 @@ export class RoutineScheduler {
         () => this.runCheck(routine, `listen:${randomUUID()}`, LISTEN_TIMEOUT_MS),
       ),
     failed: (routine, error) => this.onCheck?.(routine, { met: false, error }),
-    heard: (routine, value) => {
-      // Keep the value for the next check, but never stack a second run on one already open:
-      // a condition that stays true for a few passes must not start a run per pass.
-      this.heard.set(routine.routineId, value);
-      if (this.store.listOpenRoutineRuns().some((run) => run.routineId === routine.routineId))
-        return;
-      this.runNow(routine.routineId);
-    },
+    heard: (routine, value) => this.hear(routine, value),
   });
+
+  /** Keep what was heard for the next check, but never stack a run on one already open. */
+  private hear(routine: RoutineRecord, value: unknown): void {
+    this.heard.set(routine.routineId, value);
+    if (this.store.listOpenRoutineRuns().some((run) => run.routineId === routine.routineId)) return;
+    this.runNow(routine.routineId);
+  }
+
+  /** A web notification was shown: wake every `listen: {type: "notification"}` routine it matches. */
+  notify(notification: WebNotification): number {
+    if (!this.started) return 0;
+    let woke = 0;
+    for (const routine of this.store.listRoutines())
+      if (notificationMatches(routine, notification)) {
+        this.hear(routine, notification);
+        woke += 1;
+      }
+    return woke;
+  }
 
   constructor(
     private readonly store: GraftProductStore,
@@ -246,7 +263,8 @@ export class RoutineScheduler {
     routine: RoutineRecord,
     run: RoutineRunRecord,
   ): Promise<string | undefined> {
-    if (!routine.check && !routine.checkShell) return routine.instruction;
+    if (!routine.check && !routine.checkShell && !isNotificationRoutine(routine))
+      return routine.instruction;
     const check = await this.watcherCheck(routine, run);
     this.onCheck?.(routine, check);
     if (!check.met) {
@@ -269,6 +287,10 @@ export class RoutineScheduler {
     routine: RoutineRecord,
     run: RoutineRunRecord,
   ): Promise<{ met: boolean; value?: unknown; error?: string; reason?: string }> {
+    if (isNotificationRoutine(routine)) {
+      const heard = this.takeHeard(routine.routineId);
+      return heard.met ? heard : { met: false, reason: "no notification since the last slot" };
+    }
     if (!isLive(routine)) return this.runCheck(routine, run.runId);
     const heard = this.takeHeard(routine.routineId);
     if (heard.met) return heard;

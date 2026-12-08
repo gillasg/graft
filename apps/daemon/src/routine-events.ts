@@ -10,7 +10,7 @@ type FiredRoutine = Pick<
 
 /** What fired: a response listener, a webhook routine, or a plain watcher check. */
 export function routineEventKind(routine: FiredRoutine): GraftEventKind {
-  if (isLive(routine)) return "listener";
+  if (isLive(routine) || routine.listen?.type === "notification") return "listener";
   return routine.webhook?.url ? "webhook" : "watcher";
 }
 

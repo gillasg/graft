@@ -33,6 +33,12 @@ const STREAMS: { name: string; kind?: GraftEventKind; description: string }[] = 
     description:
       "A routine or chat is waiting on the user (a sign-in, a check): ping them once; it resumes when solved.",
   },
+  {
+    name: "graft/notification.received",
+    kind: "notification",
+    description:
+      "A web page showed a browser notification (mail, chat, alerts) while notification events are on.",
+  },
 ];
 const PAYLOAD_SCHEMA = {
   type: "object",
@@ -223,8 +229,8 @@ function toEvent(name: string, record: GraftEventRecord): Json {
 function matches(query: Subscription, record: GraftEventRecord): boolean {
   const kind = STREAMS.find((stream) => stream.name === query.name)?.kind;
   if (kind && record.kind !== kind) return false;
-  // Routine firings only: a hand-off has its own stream.
-  if (!kind && record.kind === "handoff") return false;
+  // Routine firings only: hand-offs and notifications have their own streams.
+  if (!kind && (record.kind === "handoff" || record.kind === "notification")) return false;
   if (query.filter.routineId && record.routineId !== query.filter.routineId) return false;
   return !query.filter.site || record.site === query.filter.site;
 }

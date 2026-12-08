@@ -1,13 +1,25 @@
 import type { ReactElement } from "react";
-import { developerModeKey, useAgentFlag } from "./agent-tab-view.js";
+import { developerModeKey, notificationEventsKey, useAgentFlag } from "./agent-tab-view.js";
 import { SettingsGroup, SwitchRow, ValueRow } from "./settings-list.js";
 
-// Advanced: the one place for internals. Developer mode and the CLI.
+// Advanced: the one place for internals. Notification events, developer mode and the CLI.
 
 export function AdvancedSettings(): ReactElement {
   const [developer, setDeveloper] = useAgentFlag(developerModeKey);
+  const [notifications, setNotifications] = useAgentFlag(notificationEventsKey);
   return (
     <div className="settings-groups">
+      <SettingsGroup
+        title="Events"
+        footer="Stays on this computer. Routines that listen for notifications wake the moment one arrives, with no polling."
+      >
+        <SwitchRow
+          label="Notification events"
+          detail="Send the notifications web pages show (mail, chat, alerts) to graft events --stream."
+          checked={notifications}
+          onChange={setNotifications}
+        />
+      </SettingsGroup>
       <SettingsGroup title="Developer">
         <SwitchRow
           label="Developer mode"

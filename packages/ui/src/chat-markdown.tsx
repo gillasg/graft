@@ -5,6 +5,7 @@ import { useState, type ReactElement, type ReactNode, isValidElement } from "rea
 import Markdown, { type Components } from "react-markdown";
 import { copyTextToClipboard } from "./clipboard.js";
 import { IMAGE_PATH, WorkspaceImage } from "./tool-images.js";
+import { VisualizeBlock } from "./visualize-block.js";
 
 const baseComponents: Components = {
   a: ({ children, href }) =>
@@ -135,6 +136,7 @@ function MarkdownCodeBlock({ children }: { children?: ReactNode }): ReactElement
   const text = codeText(children);
   const className = codeClassName(children);
   const language = className?.match(/(?:^|\s)language-([\w+-]+)/)?.[1];
+  if (language === "visualize") return <VisualizeBlock source={text} />;
   const copy = async (): Promise<void> => {
     try {
       await copyTextToClipboard(text);

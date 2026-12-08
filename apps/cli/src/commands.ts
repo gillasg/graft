@@ -8,6 +8,7 @@ import { flag, has, type Args } from "browserkit/dist/args.js";
 import type { Command } from "browserkit/dist/usage.js";
 import { blockedCommands } from "./blocked.js";
 import { decideCommands } from "./decide-cmd.js";
+import { eventsCommand } from "./events-cmd.js";
 import { browsersCommands } from "./browsers.js";
 import { speedLine } from "./speed.js";
 import { converseCommands } from "./converse-commands.js";
@@ -695,6 +696,7 @@ browserkit, rebuilds Graft, updates the native host and waits for the extension 
     ...browsersCommands(host),
     fetchCommand(host),
     liveCommand(host),
+    eventsCommand(),
   ];
   // A command Graft defines itself replaces browserkit's; help lists each name once.
   const taken = new Set(own.map((command) => command.name));

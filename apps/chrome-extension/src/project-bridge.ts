@@ -64,3 +64,10 @@ window.addEventListener("graft.context-picker", (event) => {
       : { kind: "graft.native.capture-page", tabId: detail.tabId };
   void chrome.runtime.sendMessage(message).then(detail.resolve, detail.reject);
 });
+
+window.addEventListener("graft.page-tool", (event) => {
+  const detail = (event as CustomEvent).detail;
+  void chrome.runtime
+    .sendMessage({ kind: "graft.native.page-tool", tool: detail.tool })
+    .then(detail.resolve, detail.reject);
+});

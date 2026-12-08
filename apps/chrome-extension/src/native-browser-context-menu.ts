@@ -14,6 +14,17 @@ import { isPageScopeAllowed } from "./native-worker-tabs.js";
 
 const MENU_ADD_CONTEXT = "graft.add-page-context";
 
+/** Extra page tools (React pick, translate, area capture) add their menu items and clicks here. */
+interface ExtraMenus {
+  items: chrome.contextMenus.CreateProperties[];
+  click(info: chrome.contextMenus.OnClickData, tab: chrome.tabs.Tab): boolean;
+}
+let extraMenus: ExtraMenus | undefined;
+export function setExtraContextMenus(menus: ExtraMenus): void {
+  extraMenus = menus;
+  registerMenus();
+}
+
 export function installNativeBrowserContextMenus(ensureExecutor: () => Promise<unknown>): void {
   chrome.contextMenus.onClicked.addListener((info, tab) =>
     handleContextMenuClick(info, tab, ensureExecutor),
@@ -28,6 +39,7 @@ function handleContextMenuClick(
   tab: chrome.tabs.Tab | undefined,
   ensureExecutor: () => Promise<unknown>,
 ): void {
+  if (tab && extraMenus?.click(info, tab)) return;
   if (!isContextMenuClick(info, tab)) return;
   if (tab.windowId !== undefined && isSafePageUrl(info.pageUrl ?? tab.url ?? ""))
     void chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => undefined);
@@ -113,7 +125,42 @@ function registerMenus(): void {
       title: "Add to Graft Chat",
       contexts: ["page", "selection"],
     });
+    for (const item of extraMenus?.items ?? []) chrome.contextMenus.create(item);
   });
+}
+
+/**
+ * Page context for a tab, ready to hand to the side panel: the selection (or other text, such as
+ * a picked component) when given, with an optional prompt that sends at once.
+ */
+export async function handTabContext(
+  tab: chrome.tabs.Tab,
+  ensureExecutor: () => Promise<unknown>,
+  text?: string,
+  autoPrompt?: string,
+): Promise<boolean> {
+  if (tab.id === undefined || tab.windowId === undefined || tab.windowId < 0) return false;
+  await ensureExecutor();
+  const source = await sourceForTab(tab.id);
+  const context = createContextRecord(
+    {
+      menuItemId: MENU_ADD_CONTEXT,
+      editable: false,
+      ...(tab.url ? { pageUrl: tab.url } : {}),
+      ...(text ? { selectionText: text } : {}),
+    },
+    tab,
+    source?.target,
+  );
+  if (!context) return false;
+  const handoff = BrowserContextHandoffSchema.parse({
+    invocationId: crypto.randomUUID(),
+    windowId: tab.windowId,
+    context,
+    ...(autoPrompt ? { autoPrompt } : {}),
+  });
+  await chrome.storage.session.set({ [handoffKey(handoff.invocationId)]: handoff });
+  return true;
 }
 
 function isSafePageUrl(value: string): boolean {

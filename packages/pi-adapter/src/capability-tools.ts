@@ -181,8 +181,8 @@ function createRoutineTools(
         "Check variables persist between runs (declare them: let seen = false). " +
         "A tell-me-when-it-opens check tests that today's text ('opens at', 'sold out', the old price) is gone, not for wording you guess. " +
         "For a tell-me-when on a site the user keeps open, set listen: {url: '<part of the response URL>', type?: 'json'} beside the schedule: the check gets `response` (its `body` is that response, parsed when JSON) on each matching load, with no extra requests; the timer runs when no such tab is open. " +
-        "When the user wants it kept to particular sites ('only example.com'), pass sites: ['example.com']: " +
-        "its own runs then use those sites and no others. " +
+        "On a web notification (mail, chat): listen: {url: '<site or *>', type: 'notification'}, no check. " +
+        "To keep its runs to particular sites ('only example.com'), pass sites: ['example.com']. " +
         'For instant triggers, start the check with "use listen"; and make it wait: it then runs continuously ' +
         "(each run up to a minute) and wakes you the moment it returns something truthy, e.g. " +
         "\"use listen\"; const p = await browser.openTab(url); await p.waitForChange('.inbox', {timeoutMs: 55000}) " +

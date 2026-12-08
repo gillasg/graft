@@ -8,6 +8,7 @@ import { siteMapperRequest } from "@graft/pi-adapter";
 import type { BrowserControlService } from "./browser-control-service.js";
 import type { ChatService } from "./chat-service.js";
 import { answerSiteRequest } from "./site-requests.js";
+import { deliverNotification } from "./web-notifications.js";
 
 // Requests other extensions send through Graft's browser extension (which only passes on ones the
 // user allowed): a completion with the user's model, or a task that starts a chat (watching a
@@ -86,6 +87,8 @@ async function answer(request: CompanionRequest, deps: Deps): Promise<unknown> {
   if (request.request === "siteMapper") return callSiteMapper(data);
   // Graft's own extension never forwards this kind from other extensions.
   if (request.request === "site") return answerSiteRequest(data);
+  // So is a web notification: the extension only sends ones its own content script saw.
+  if (request.request === "notification") return deliverNotification(data);
   if (typeof data.url !== "string" && request.request === "watch")
     throw new Error("A watch needs the page address");
   if (request.request === "watch")

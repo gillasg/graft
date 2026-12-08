@@ -7,7 +7,10 @@ export const HIDE_AGENT_CURSOR_KEY = "graftHideAgentCursor";
 export const RECORD_AGENT_TABS_KEY = "graftRecordAgentTabs";
 /** Same key the engine reads. Off until Settings or `graft settings` stores true. */
 export const HUMAN_LIKE_INPUT_KEY = "graftHumanLikeInput";
+/** Web notifications into Graft's event log (`graft events`, `on: notification` routines). */
+export const NOTIFICATION_EVENTS_KEY = "graftNotificationEvents";
 const FLAGS = [
+  NOTIFICATION_EVENTS_KEY,
   AGENT_IN_FRONT_KEY,
   HIDE_AGENT_CURSOR_KEY,
   RECORD_AGENT_TABS_KEY,

@@ -34,9 +34,12 @@ function listenType(value: unknown): string {
   return value.trim();
 }
 
-/** A routine is live when it carries a listen filter. */
+/**
+ * A routine is live when it carries a listen filter for responses. A `type: "notification"`
+ * filter is not: it wakes from web notifications the extension reports, with no browser loop.
+ */
 export function isLive(routine: Pick<RoutineRecord, "listen">): boolean {
-  return Boolean(routine.listen && routine.listen.url);
+  return Boolean(routine.listen && routine.listen.url && routine.listen.type !== "notification");
 }
 
 /** URL matching is a substring: the same test the engine's page.waitForResponse applies. */
