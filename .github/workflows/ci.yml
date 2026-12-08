@@ -101,10 +101,7 @@ jobs:
           unit='[{"os":"ubuntu-latest","suite":"root","split":""}]'
           e2e="$(lane ubuntu-latest linux64 chrome-linux64/chrome 11 two)"
           if [ "$browser" = "true" ]; then
-            unit='[{"os":"ubuntu-latest","suite":"browser","split":"1/2"},
-                   {"os":"ubuntu-latest","suite":"browser","split":"2/2"},
-                   {"os":"ubuntu-latest","suite":"root","split":"1/2"},
-                   {"os":"ubuntu-latest","suite":"root","split":"2/2"}]'
+            unit='[{"os":"ubuntu-latest","suite":"browser","split":"1/2"},{"os":"ubuntu-latest","suite":"browser","split":"2/2"},{"os":"ubuntu-latest","suite":"root","split":"1/2"},{"os":"ubuntu-latest","suite":"root","split":"2/2"}]'
           fi
           if [ "$FULL" = "true" ]; then
             unit="$(jq -c '. + [{"os":"windows-latest","suite":"browser","split":""},{"os":"windows-latest","suite":"root","split":""},{"os":"macos-26","suite":"all","split":""}]' <<< "$unit")"
