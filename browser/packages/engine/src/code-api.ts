@@ -406,6 +406,11 @@ var browser = Object.freeze({
     search: (text = "", options = {}) => __call({history:"search", text, ...options}),
     top: (options = {}) => __call({history:"top", ...options}),
   }),
+  // The sites on Chrome's new-tab page (most visited), no permission prompt beyond topSites.
+  topSites: () => __call({topSites:"list"}),
+  // A page's article as clean Markdown, and a link's oEmbed preview; no tab (code-api-context).
+  article: (url, options) => __article(url, options),
+  oembed: (url, options) => __oembed(url, options),
   bookmarks: Object.freeze({
     search: (query, options = {}) => __call({bookmarks:"search", query, ...options}),
     tree: () => __call({bookmarks:"tree"}),

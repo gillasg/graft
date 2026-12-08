@@ -82,3 +82,113 @@ test("a stored ability of the same name replaces the built-in one", async () => 
   assert.equal((await abilityPlan("grok.com", "ask", { prompt: "x" })).local, false);
   await rm(home, { recursive: true, force: true });
 });
+
+test("site clients and site pages are built-in abilities in the same registry", async () => {
+  const { PLAYBOOKS } = await import("../dist/index.js");
+  assert.equal(PLAYBOOKS.length, 17);
+  assert.deepEqual(
+    builtinAbilities("docs.google.com")
+      .map((a) => a.name)
+      .sort(),
+    ["apply_diffs", "open", "read_doc", "read_sheet"],
+  );
+  assert.equal(
+    builtinAbilities("docs.google.com").find((a) => a.name === "apply_diffs").kind,
+    "write",
+  );
+  assert.deepEqual(
+    builtinAbilities("mail.google.com")
+      .map((a) => a.name)
+      .sort(),
+    ["open", "unread"],
+  );
+  assert.deepEqual(
+    builtinAbilities("www.notion.so")
+      .map((a) => a.name)
+      .sort(),
+    ["open", "read_page", "search"],
+  );
+  const jira = builtinAbilities("acme.atlassian.net");
+  assert.deepEqual(
+    jira.map((a) => a.name),
+    ["open"],
+  );
+  assert.equal(jira[0].site, "acme.atlassian.net");
+  const cases = [
+    ["mail.google.com", "unread", { label: "work" }],
+    [
+      "docs.google.com",
+      "read_doc",
+      { doc: "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOp/edit" },
+    ],
+    [
+      "docs.google.com",
+      "apply_diffs",
+      { doc: "1AbCdEfGhIjKlMnOp", diffs: [{ find: 'a "b"', replace: "`c`" }] },
+    ],
+    ["docs.google.com", "read_sheet", { sheet: "1AbCdEfGhIjKlMnOp", tab: "Q4", range: "A1:B9" }],
+    ["accounts.google.com", "accounts", {}],
+    ["contacts.google.com", "search", { query: "ana" }],
+    ["youtube.com", "captions", { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", lang: "en" }],
+    ["slack.com", "api", { method: "search.messages", params: { query: "x" } }],
+    ["notion.so", "search", { query: "plan" }],
+    [
+      "notion.so",
+      "read_page",
+      { page: "https://www.notion.so/My-Page-0123456789abcdef0123456789abcdef" },
+    ],
+    ["linkedin.com", "profile", { profile: "https://www.linkedin.com/in/someone/" }],
+    ["github.com", "open", { to: "pull_files", params: { owner: "a", repo: "b", number: 7 } }],
+    ["acme.atlassian.net", "open", { to: "jira_issue", params: { key: "AB-1" } }],
+  ];
+  for (const [site, name, inputs] of cases) {
+    const plan = await abilityPlan(site, name, inputs);
+    assert.equal(plan.local, true, `${site} ${name} runs in the cell`);
+    assert.doesNotThrow(() => parses(plan.code), `${site} ${name} parses`);
+  }
+  assert.match(
+    (
+      await abilityPlan("github.com", "open", {
+        to: "pull_files",
+        params: { owner: "a", repo: "b", number: 7 },
+      })
+    ).code,
+    /github\.com\/a\/b\/pull\/7\/files/,
+  );
+  assert.match(
+    (await abilityPlan("acme.atlassian.net", "open", { to: "jira_issue", params: { key: "AB-1" } }))
+      .code,
+    /https:\/\/acme\.atlassian\.net\/browse\/AB-1/,
+  );
+  await assert.rejects(
+    abilityPlan("slack.com", "api", { method: "chat.postMessage" }),
+    /read methods/,
+  );
+  await assert.rejects(
+    abilityPlan("github.com", "open", { to: "repo", params: {} }),
+    /owner, repo/,
+  );
+});
+
+test("site pages fill their addresses, and ids come from links", async () => {
+  const { playbookBrief, playbookUrl, googleFileId, notionPageId, youtubeId } =
+    await import("../dist/index.js");
+  assert.equal(
+    playbookUrl("https://mail.google.com/mail/u/{account}/?view=cm&fs=1&to={to}&su={subject}", "", {
+      to: "a@b.c",
+    }),
+    "https://mail.google.com/mail/u/0/?view=cm&fs=1&to=a%40b.c",
+  );
+  assert.match(playbookBrief("github.com"), /pages \(site\.run\("open"/);
+  assert.match(playbookBrief("github.com"), /shortcuts: \/ search/);
+  assert.equal(playbookBrief("shop.example"), "");
+  assert.equal(
+    googleFileId("https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOp/edit#gid=0"),
+    "1AbCdEfGhIjKlMnOp",
+  );
+  assert.equal(youtubeId("https://youtu.be/dQw4w9WgXcQ?t=3"), "dQw4w9WgXcQ");
+  assert.equal(
+    notionPageId("0123456789abcdef0123456789abcdef"),
+    "01234567-89ab-cdef-0123-456789abcdef",
+  );
+});

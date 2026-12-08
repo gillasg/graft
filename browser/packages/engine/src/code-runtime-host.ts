@@ -357,7 +357,8 @@ async function enforceSites(cell: Cell, step: BrowserStep): Promise<void> {
 
 async function serve(cell: Cell, request: unknown): Promise<unknown> {
   const value = request as Record<string, unknown> | null;
-  if (value?.domParse === "google") return parseInOffscreen(value);
+  if (value?.domParse === "google" || value?.domParse === "article" || value?.domParse === "oembed")
+    return parseInOffscreen(value);
   if (!value || typeof value.op !== "string") return serveCall(cell, value);
   const internal = takeInternal(value);
   const step = releaseStep(cell.run.chatId, await prepare(cell, value));

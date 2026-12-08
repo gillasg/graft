@@ -38,6 +38,33 @@ const ABILITIES: Ability[] = [
     words: "downloads downloaded files",
   },
   {
+    call: "browser.topSites()",
+    what: "the sites on Chrome's new-tab page (most visited)",
+    words: "top sites new tab most visited shortcuts speed dial",
+  },
+  {
+    call: "browser.windows / browser.tabGrouping(on)",
+    what: "the browser's windows, and whether agent tabs are grouped",
+    words: "windows tab groups grouping window resize",
+  },
+  {
+    call: "browser.article(url, {selector}) / browser.oembed(url)",
+    what: "a page's clean article as Markdown with title, author and date, or a link's preview card; no tab",
+    words: "article readable reader mode clean text blog post news preview oembed embed card",
+  },
+  {
+    call: "site.run(name, inputs, {site}): unread on mail.google.com; read_doc, apply_diffs, read_sheet on docs.google.com; captions on youtube.com; search, read_page on notion.so; api on slack.com; accounts, contacts search, linkedin profile",
+    what: "built-in clients for sites the user is signed in to, mostly with no tab",
+    words:
+      "gmail email inbox unread google docs sheets spreadsheet youtube captions transcript subtitles slack notion linkedin contacts people accounts",
+  },
+  {
+    call: "site.run('open', {to, params}, {site})",
+    what: "open a site's page directly (GitHub PR files, Gmail compose, Calendar new event, Jira issue…); its brief lists the pages and shortcuts",
+    words:
+      "open go to deep link shortcut page compose new event github jira linear trello asana airtable discord drive calendar",
+  },
+  {
     call: "google.search(query, {limit, time, country})",
     what: "a real Google search in the user's browser",
     words: "google search web results query",

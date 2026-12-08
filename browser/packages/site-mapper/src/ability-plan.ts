@@ -14,6 +14,11 @@ export interface AbilityPlan {
   opensOwnTab?: boolean;
 }
 
+/** Reads run in the cell; built-in writes too (their code opens the page and reads it back). */
+function runsInCell(ability: { kind: string; createdBy?: string }): boolean {
+  return ability.kind === "read" || ability.createdBy === "builtin";
+}
+
 /**
  * How a browser cell should run an ability: in the cell itself when it is page code (the
  * built-in ones, or a read whose first way is a page script), so it shares the cell's tabs and
@@ -28,7 +33,7 @@ export async function abilityPlan(
   const ability = withBuiltinWay(await readAbility(site, name), inputs);
   if (!ability) throw new Error(`ABILITY_UNKNOWN: ${siteName(site)} has no ability ${name}`);
   const way = ability.ways[0];
-  if (ability.kind !== "read" || way?.kind !== "script" || way.runtime !== "page")
+  if (!runsInCell(ability) || way?.kind !== "script" || way.runtime !== "page")
     return { local: false };
   if (via && via !== "script") return { local: false };
   const code = /^\s*(async\s*)?\(/.test(way.code)

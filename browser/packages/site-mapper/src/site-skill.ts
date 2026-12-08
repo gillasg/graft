@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { siteName } from "./registry.js";
 import { readSiteFacts, renderSiteNotes, writeSiteNotes } from "./site-notes.js";
 import { readOpsFile } from "./site-ops-file.js";
+import { playbookBrief } from "./builtin-playbooks.js";
 import { opLine, readSkillFile, skillPath, writeSkillFile } from "./site-skill-file.js";
 
 export { SKILL_FILE, skillPath } from "./site-skill-file.js";
@@ -46,6 +47,7 @@ export async function siteSkillBrief(site: string, max = BRIEF_MAX): Promise<str
       ? `helpers: ${helpers.map((op) => op.id).join(", ")} (load with siteSkill get)`
       : "",
     compiled.length ? compiled.slice(0, 20).map(opLine).join("\n") : "",
+    playbookBrief(host),
   ].filter(Boolean);
   const brief = parts.join("\n");
   return brief.length > max ? `${brief.slice(0, max - 3)}...` : brief;

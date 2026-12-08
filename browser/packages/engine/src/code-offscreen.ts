@@ -1,5 +1,6 @@
 import { recordingMessage } from "./code-offscreen-recorder.js";
 import { parseGoogleResults } from "./google-results.js";
+import { extractArticle } from "./article-extract.js";
 
 // The offscreen document does only what needs a document: tab recording (MediaRecorder), the
 // clipboard swap a paste uses, and HTML parsing with the browser's own parser. browser_code
@@ -59,6 +60,16 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       reply({
         results: parseGoogleResults(String(message.html ?? ""), Number(message.limit) || 10),
       });
+    } catch (error) {
+      reply({ error: error instanceof Error ? error.message : String(error) });
+    }
+    return;
+  }
+  if (message.kind === "parseArticle") {
+    try {
+      const doc = new DOMParser().parseFromString(String(message.html ?? ""), "text/html");
+      const selector = typeof message.selector === "string" ? message.selector : undefined;
+      reply({ results: extractArticle(doc, String(message.url ?? ""), selector) });
     } catch (error) {
       reply({ error: error instanceof Error ? error.message : String(error) });
     }

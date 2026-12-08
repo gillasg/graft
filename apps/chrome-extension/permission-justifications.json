@@ -16,6 +16,7 @@
   "alarms": "Keeps jobs, routines and the daemon link alive across service-worker suspension.",
   "history": "browser.history search and visits, called from agent code without a user gesture.",
   "bookmarks": "browser.bookmarks search, tree, create, update and remove, called from agent code.",
+  "topSites": "browser.topSites lists the user's most visited sites, called from agent code when the user asks.",
   "cookies": "page.session(), cookie claws and session freeze read and write the user's cookies for the agent.",
   "declarativeNetRequest": "Site blocking, page.abort, dry-run shields and request headers for browser.fetch.",
   "contentSettings": "page.permissions grants or blocks a site's camera, location and notification prompts during a run.",
