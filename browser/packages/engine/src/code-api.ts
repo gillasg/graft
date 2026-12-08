@@ -118,10 +118,12 @@ function __openedFor(url) {
   return undefined;
 }
 var __openingOrigin = new Map();
-// Host-wide calls (cookies, the network store, the scheduler) still need a live tab to answer on.
-function __hostTarget() {
-  if (!__lastTarget) throw Error('NO_TAB: open or attach a tab first (browser.openTab / bu.use)');
-  return __lastTarget;
+// Host-wide calls (cookies, network store, scheduler): the working tab, else a usable listed one (active first, never made working).
+async function __hostTarget() {
+  if (__lastTarget) return __lastTarget;
+  var listed = (await browser.tabs().catch(() => [])).filter((tab) => tab?.target && !tab.heldByOther);
+  var tab = listed.find((item) => item.active) || listed[0];
+  if (tab) return tab.target; else throw Error('NO_TAB: open or attach a tab first (browser.openTab / bu.use)');
 }
 function __netFilter(value) {
   if (value === undefined || value === null) return {};
@@ -157,9 +159,9 @@ var browser = Object.freeze({
   // This session's space: its tabs, their stable labels, finishing or handing it over, and the
   // tidy-up that closes everything this chat or session opened.
   session: Object.freeze({
-    spaces: async () => (await __step({op:'session', target: __hostTarget(), action:'list'})).data.spaces,
-    finish: async (options = {}) => (await __step({op:'session', target: __hostTarget(), action:'finish', keep: (options.keep || []).map(String)})).data,
-    claim: async () => (await __step({op:'session', target: __hostTarget(), action:'claim'})).data,
+    spaces: async () => (await __step({op:'session', target: await __hostTarget(), action:'list'})).data.spaces,
+    finish: async (options = {}) => (await __step({op:'session', target: await __hostTarget(), action:'finish', keep: (options.keep || []).map(String)})).data,
+    claim: async () => (await __step({op:'session', target: await __hostTarget(), action:'claim'})).data,
     close: () => __call({session:'close'}),
     reap: () => __call({session:'reap'}), // everything it opened, closed: a failed run leaves no stray tabs
   }),
@@ -327,26 +329,26 @@ var browser = Object.freeze({
   // Cookies for the whole browser: filtered by url or domain. Values stay hidden unless asked,
   // so listing never carries a token into a trace.
   cookies: Object.freeze({
-    list: async (filter = {}) => (await __step({op:'cookies', target:__hostTarget(), action:'list', ...filter})).data,
-    get: async (name, filter = {}) => (await __step({op:'cookies', target:__hostTarget(), action:'get', name:String(name), ...filter})).data,
-    set: async (cookie) => (await __step({op:'cookies', target:__hostTarget(), action:'set', ...cookie})).data,
-    remove: async (name, filter = {}) => (await __step({op:'cookies', target:__hostTarget(), action:'remove', name:String(name), ...filter})).data,
-    clear: async (filter = {}) => (await __step({op:'cookies', target:__hostTarget(), action:'clear', ...filter})).data,
+    list: async (filter = {}) => (await __step({op:'cookies', target: await __hostTarget(), action:'list', ...filter})).data,
+    get: async (name, filter = {}) => (await __step({op:'cookies', target: await __hostTarget(), action:'get', name:String(name), ...filter})).data,
+    set: async (cookie) => (await __step({op:'cookies', target: await __hostTarget(), action:'set', ...cookie})).data,
+    remove: async (name, filter = {}) => (await __step({op:'cookies', target: await __hostTarget(), action:'remove', name:String(name), ...filter})).data,
+    clear: async (filter = {}) => (await __step({op:'cookies', target: await __hostTarget(), action:'clear', ...filter})).data,
   }),
   // Every tab the session worked in, after the fact: a bounded store that survives a tab closing.
   network: Object.freeze({
-    list: async (filter = {}) => (await __step({op:'networkStore', target:__hostTarget(), action:'list', ...__netFilter(filter)})).data,
-    get: async (id) => (await __step({op:'networkStore', target:__hostTarget(), action:'get', id:String(id)})).data,
-    body: async (id) => (await __step({op:'networkStore', target:__hostTarget(), action:'body', id:String(id)})).data,
-    curl: async (id, options = {}) => (await __step({op:'networkStore', target:__hostTarget(), action:'curl', id:String(id), ...(options.secrets ? {secrets:true} : {})})).data,
-    origins: async () => (await __step({op:'networkStore', target:__hostTarget(), action:'origins'})).data,
-    stats: async () => (await __step({op:'networkStore', target:__hostTarget(), action:'stats'})).data,
-    har: async (filter = {}) => (await __step({op:'networkStore', target:__hostTarget(), action:'har', ...__netFilter(filter)})).data,
+    list: async (filter = {}) => (await __step({op:'networkStore', target: await __hostTarget(), action:'list', ...__netFilter(filter)})).data,
+    get: async (id) => (await __step({op:'networkStore', target: await __hostTarget(), action:'get', id:String(id)})).data,
+    body: async (id) => (await __step({op:'networkStore', target: await __hostTarget(), action:'body', id:String(id)})).data,
+    curl: async (id, options = {}) => (await __step({op:'networkStore', target: await __hostTarget(), action:'curl', id:String(id), ...(options.secrets ? {secrets:true} : {})})).data,
+    origins: async () => (await __step({op:'networkStore', target: await __hostTarget(), action:'origins'})).data,
+    stats: async () => (await __step({op:'networkStore', target: await __hostTarget(), action:'stats'})).data,
+    har: async (filter = {}) => (await __step({op:'networkStore', target: await __hostTarget(), action:'har', ...__netFilter(filter)})).data,
     save: async (name = 'network.har', filter = {}) => { var har = await browser.network.har({...filter, raw:false}); await artifact(name, JSON.stringify(har)); return {saved: name}; },
-    clear: async () => (await __step({op:'networkStore', target:__hostTarget(), action:'clear'})).data,
+    clear: async () => (await __step({op:'networkStore', target: await __hostTarget(), action:'clear'})).data,
   }),
   // What is queued or running: per-tab queues and the lock for what a step shares.
-  scheduler: async () => (await __step({op:'scheduler', target:__hostTarget()})).data,
+  scheduler: async () => (await __step({op:'scheduler', target: await __hostTarget()})).data,
   // Windows and zoom: the browser's own window list, resizing, and per-tab zoom.
   windows: __windows, workspaces: __visualMediaWorkspaces, suspension: __visualMediaSuspension,
   setZoom: (factor, tabId) => __zoom(factor, tabId),

@@ -27,8 +27,8 @@ async function __poolMap(items, worker, options = {}) {
     return worker(item, index, lane);
   }, options);
 }
-function __accountStep(action, site, account) {
-  return __step({op: 'cookies', target: __hostTarget(), action, url: String(site), ...(account ? {account: String(account)} : {})}).then((r) => r.data);
+async function __accountStep(action, site, account) {
+  return __step({op: 'cookies', target: await __hostTarget(), action, url: String(site), ...(account ? {account: String(account)} : {})}).then((r) => r.data);
 }
 var __accounts = Object.freeze({
   save: (site, account) => __accountStep('accountSave', site, account),
