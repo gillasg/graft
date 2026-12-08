@@ -97,3 +97,37 @@ test("a plain run never asks for raw cookies", async () => {
   assert.equal(fake.calls[0].codeCell.cookieExport, undefined);
   assert.equal(JSON.parse(ws.sent[0]).value, 2);
 });
+
+test("cookie export answers with a timeout error when the browser never returns the list", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "graft-cookie-export-"));
+  const out = join(dir, "cookies.json");
+  let aborted = false;
+  const stuck = {
+    execute: (chatId, callId, raw, signal) =>
+      new Promise((_, reject) => {
+        signal?.addEventListener("abort", () => {
+          aborted = true;
+          reject(new Error("cancelled"));
+        });
+      }),
+  };
+  const ws = socket();
+  const request = {
+    kind: "core.browser.run",
+    requestId: randomUUID(),
+    session: "cookie-export",
+    code: "null",
+    timeoutMs: 1000,
+    cookieExport: { domain: "example.com", out },
+  };
+  const started = Date.now();
+  handleBrowserRun(ws, request, stuck, dir);
+  while (ws.sent.length === 0 && Date.now() - started < 20_000)
+    await new Promise((done) => setTimeout(done, 50));
+  assert.equal(ws.sent.length, 1, "the client must get an answer, not silence");
+  const reply = JSON.parse(ws.sent[0]);
+  assert.equal(reply.requestId, request.requestId);
+  assert.equal(reply.error, "COOKIE_EXPORT_TIMEOUT");
+  assert.ok(aborted, "the stuck cell is cancelled");
+  assert.throws(() => statSync(out), "nothing is written");
+});
