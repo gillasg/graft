@@ -5,6 +5,10 @@
   "type": "module",
   "description": "site-to-api and browser-crawl, for everything built on browserkit.",
   "exports": {
+    "./cookie-export": {
+      "types": "./dist/cookie-export.d.ts",
+      "import": "./dist/cookie-export.js"
+    },
     "./site-to-api": {
       "types": "./dist/site-to-api.d.ts",
       "import": "./dist/site-to-api.js"

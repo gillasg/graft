@@ -8,6 +8,7 @@ import {
   siteMapperRequest,
 } from "@graft/pi-adapter";
 import type { ModelLike } from "@browserkit/tools/site-to-api";
+import { exportCookiesToFile } from "@browserkit/tools/cookie-export";
 import { WebSocket } from "ws";
 import type { BrowserControlService } from "./browser-control-service.js";
 import { pin } from "./core-browsers.js";
@@ -44,37 +45,61 @@ export function handleBrowserRun(
 ): boolean {
   const request = CoreBrowserRunRequestSchema.safeParse(candidate);
   if (!request.success) return rejectInvalid(socket, candidate, request.error.issues);
-  const { requestId, code, session } = request.data;
-  const timeoutMs = request.data.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const chatId = sessionChatId("external", session);
+  const { requestId, session, cookieExport } = request.data;
   const named = request.data.browser;
   const controller = new AbortController();
-  const done = track(socket, browser, chatId, controller);
-  void (named ? pin(browser, directory, chatId, named) : Promise.resolve())
-    .then(() =>
-      browser.execute(
-        chatId,
-        `cli-${randomUUID()}`,
-        {
-          codeCell: {
-            code,
-            timeoutMs,
-            ownerTitle: "Session · " + session,
-            space: "window",
-            onCall: cliCall(chatId, join(directory, "workspaces", chatId), modelHost),
-            onProgress: () => undefined,
+  const runCell = (
+    chatId: string,
+    code: string,
+    timeoutMs: number,
+    raw?: { domain: string },
+  ): Promise<Cell> =>
+    (named ? pin(browser, directory, chatId, named) : Promise.resolve())
+      .then(() =>
+        browser.execute(
+          chatId,
+          `cli-${randomUUID()}`,
+          {
+            codeCell: {
+              code,
+              timeoutMs,
+              ownerTitle: "Session · " + session,
+              space: "window",
+              onCall: cliCall(chatId, join(directory, "workspaces", chatId), modelHost),
+              onProgress: () => undefined,
+              ...(raw ? { cookieExport: raw } : {}),
+            },
           },
-        },
-        controller.signal,
-      ),
-    )
+          controller.signal,
+        ),
+      )
+      .then(parseCell);
+  const chatId = sessionChatId("external", session);
+  const done = track(socket, browser, chatId, controller);
+  // A cookie file export: the raw list stays in this process and only `{ count, path }` answers.
+  const answer: Promise<Cell> = cookieExport
+    ? exportCookiesToFile(cookieExport, (run, raw) =>
+        runCell(chatId, String(run.code), Number(run.timeoutMs), raw).then((cell): Json =>
+          cell.error
+            ? { error: cell.detail ? `${cell.error}: ${cell.detail}` : cell.error }
+            : { value: cell.value },
+        ),
+      ).then((result) =>
+        typeof result.error === "string"
+          ? { error: result.error }
+          : { value: { count: result.count, path: result.path } },
+      )
+    : runCell(chatId, request.data.code, request.data.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  void answer
     .then(
-      (output) => reply(socket, requestId, parseCell(output)),
+      (cell) => reply(socket, requestId, cell),
       (error: unknown) => reply(socket, requestId, { error: messageOf(error) }),
     )
     .finally(done);
   return true;
 }
+
+type Json = Record<string, unknown>;
 
 type Running = { chatId: string; controller: AbortController };
 const running = new WeakMap<WebSocket, Set<Running>>();

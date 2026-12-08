@@ -26,8 +26,13 @@ function run(command, args) {
   });
 }
 
+// pnpm's entry is a JS file when pnpm came from npm or corepack, but the standalone install
+// (`@pnpm/exe`, the usual one on macOS) is a native binary that node cannot load as a script.
 function pnpm(args) {
-  return pnpmEntry ? run(process.execPath, [pnpmEntry, ...args]) : run("pnpm", args);
+  if (!pnpmEntry) return run("pnpm", args);
+  return /\.[cm]?js$/i.test(pnpmEntry)
+    ? run(process.execPath, [pnpmEntry, ...args])
+    : run(pnpmEntry, args);
 }
 
 const begun = Date.now();

@@ -53,6 +53,26 @@ export class DaemonHost {
     return (await this.runCell(code, options)).value;
   }
 
+  /**
+   * The daemon writes one domain's raw cookies to `out` (mode 0600) and answers only the count
+   * and path. Not journaled: nothing about the cookies passes through this process.
+   */
+  async exportCookiesToFile(domain: string, out: string): Promise<{ count: number; path: string }> {
+    this.browserUsed = true;
+    const result = (await (
+      await this.connect()
+    ).browserRun({
+      code: "null",
+      session: "cookie-export",
+      timeoutMs: 30_000,
+      cookieExport: { domain, out },
+      ...(this.pinnedBrowser ? { browser: this.pinnedBrowser } : {}),
+    })) as BrowserCell;
+    if (result.error) throw new Error(cellErrorMessage(result));
+    const value = result.value as { count?: unknown; path?: unknown } | undefined;
+    return { count: Number(value?.count), path: String(value?.path) };
+  }
+
   /** The whole cell: its value and what it logged. A failed cell throws with its log attached. */
   async runCell(
     code: string,
@@ -166,6 +186,7 @@ export async function installGraftCliHost(host: DaemonHost): Promise<void> {
 export function installCliHostOnly(host: DaemonHost): void {
   configureCliHost({
     runInBrowser: (code, options) => host.runInBrowser(code, options ?? {}),
+    exportCookiesToFile: (domain, out) => host.exportCookiesToFile(domain, out),
     browsers: () => host.browsers(),
     model: async () => host.model(),
   });

@@ -206,7 +206,13 @@ export class GraftClient {
 
   /** Runs browser code in the user's Chrome and returns the cell's own value and output. */
   browserRun(
-    body: { code: string; session: string; timeoutMs?: number; browser?: string },
+    body: {
+      code: string;
+      session: string;
+      timeoutMs?: number;
+      browser?: string;
+      cookieExport?: { domain: string; out: string };
+    },
     timeoutMs?: number,
   ): Promise<Json> {
     const requestId = randomUUID();
