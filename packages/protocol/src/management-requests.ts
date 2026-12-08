@@ -31,6 +31,7 @@ export const ManagementActionRequestSchema = z
         chatId: ChatIdSchema,
         action: z.enum([
           "create_routine",
+          "automation_create",
           "update_routine",
           "run_routine",
           "delete_routine",

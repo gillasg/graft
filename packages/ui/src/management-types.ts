@@ -2,6 +2,7 @@ export type ManagementSection =
   "automations" | "sites" | "skills" | "resources" | "capabilities" | "settings";
 export type ManagementActionName =
   | "create_routine"
+  | "automation_create"
   | "update_routine"
   | "run_routine"
   | "delete_routine"

@@ -19,7 +19,7 @@ function __putTab(tab) {
 var __hostCall = __call;
 var __binding = 0;
 // The requests whose target is nested one level down instead of on the request itself.
-var __targetCalls = ['signIn', 'saveAccount', 'fillCode', 'fillProfile', 'newPassword', 'verifyLink', 'inbox', 'handoff', 'media', 'quiet'];
+var __targetCalls = ['signIn', 'saveAccount', 'fillCode', 'fillProfile', 'newPassword', 'changePassword', 'verifyLink', 'inbox', 'handoff', 'media', 'quiet'];
 // One binder for every request: a tab id, a p1 label, a listed tab, a page, or a target key.
 async function __bindRequest(request) {
   if (!request || typeof request !== 'object') return request;
@@ -674,6 +674,14 @@ var bu = Object.freeze({
     var target = options.target || __lastTarget;
     if (!target) throw Error('Use bu.use(attachedTarget) or browser.page(target) first');
     var result = await __call({newPassword: {target}});
+    __states.delete(__key(target));
+    return result;
+  },
+  // Rotates the site's Agent Accounts password via /.well-known/change-password (confirm/rollback).
+  changePassword: async (options = {}) => {
+    var target = options.target || __lastTarget;
+    if (!target) throw Error('Use bu.use(attachedTarget) or browser.page(target) first');
+    var result = await __call({changePassword: {target, ...(options.account ? {account: String(options.account)} : {})}});
     __states.delete(__key(target));
     return result;
   },

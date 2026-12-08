@@ -16,6 +16,7 @@ export {
   projectRoutineInvocation,
   projectRoutineSettlement,
 } from "./pi-routine-projection.js";
+import { withPromptBlocks } from "./prompt-blocks.js";
 
 type Listener = (event: PiRoutineRunEvent) => void;
 
@@ -94,7 +95,7 @@ class PiRoutineTracker implements PiRoutinePort {
   private invocationMessage(input: PiRoutineInvocation) {
     return {
       customType: PI_ROUTINE_INVOCATION_TYPE,
-      content: `Scheduled routine ${input.title ?? input.routineId} (${input.routineId}), run ${input.runId}, slot ${input.scheduledSlot}. Follow this user-authored instruction:\n\n${input.instruction}`,
+      content: `Scheduled routine ${input.title ?? input.routineId} (${input.routineId}), run ${input.runId}, slot ${input.scheduledSlot}. Follow this user-authored instruction:\n\n${withPromptBlocks(input.instruction)}`,
       display: true,
       details: {
         kind: PI_ROUTINE_INVOCATION_TYPE,

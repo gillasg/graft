@@ -44,6 +44,13 @@ export const EFFECTS = [
     errors: ["INVALID_TARGET"],
   },
   {
+    name: "secret.changePassword",
+    call: "bu.changePassword({account?})",
+    does: "rotates the site's Agent Accounts password on its /.well-known/change-password page; the new password is saved only once the site confirms, else the old one is kept",
+    needs: ["tab"],
+    errors: ["INVALID_TARGET"],
+  },
+  {
     name: "secret.saveAccount",
     call: "bu.saveAccount({method, account})",
     does: "records how the current site signs an account in (password, email-otp, magic-link, google or phone-only) in Agent Accounts; never a password",

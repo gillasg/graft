@@ -5,15 +5,7 @@ import { has, parseArgs } from "browserkit/dist/args.js";
 import { out, printError } from "browserkit/dist/output.js";
 import { commandHelp, type Command } from "browserkit/dist/usage.js";
 import { DaemonHost, installCliHostOnly, installGraftCliHost } from "./host.js";
-
-const EXIT_CODES: Record<string, number> = {
-  failed: 1,
-  "missing-input": 2,
-  "signed-out": 3,
-  "browser-offline": 4,
-  broken: 5,
-  challenged: 6,
-};
+import { exitCodeFor } from "./exit-codes.js";
 
 type Loader = (host: DaemonHost) => Promise<Command | undefined>;
 
@@ -85,7 +77,7 @@ async function reportError(error: unknown): Promise<number> {
   } else {
     printError(renamed);
   }
-  return EXIT_CODES[errorKind(error)] ?? 1;
+  return exitCodeFor(error, errorKind(error));
 }
 
 async function closeBridges(): Promise<void> {

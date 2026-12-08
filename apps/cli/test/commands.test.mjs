@@ -114,8 +114,8 @@ test("help groups commands like browserkit, and every command has its own help",
     assert.equal(single.code, 0);
     assert.match(single.stdout, /Usage: graft call/);
     const unknown = await graft(home, ["nonsense"]);
-    assert.equal(unknown.code, 1);
-    assert.match(unknown.stdout, /graft <command>/);
+    assert.equal(unknown.code, 2, "an unknown command is a usage error");
+    assert.match(unknown.stderr, /Unknown command 'nonsense'/);
   } finally {
     await rm(home, { recursive: true, force: true });
   }
@@ -251,7 +251,7 @@ test("blocked sites say Graft is not running, and a non-site is refused before t
     assert.equal(refused.code, 1);
     assert.match(refused.stderr, /Not a site/);
     const usage = await graft(home, ["unblock"]);
-    assert.equal(usage.code, 1);
+    assert.equal(usage.code, 2);
     assert.match(usage.stderr, /Usage: graft unblock/);
     const blocked = await graft(home, ["blocked"]);
     assert.equal(blocked.code, 1);
