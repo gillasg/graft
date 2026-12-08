@@ -104,3 +104,25 @@ test("the signature index is bounded, least recently used first", () => {
   index.delete("a");
   assert.equal(index.get("a"), undefined);
 });
+
+// Live dialog: "Cancel" kept its old ref f1:e17 from the last snapshot, while "Select image" was
+// now 17th in the frame and took f1:e17 positionally. Every ref in one snapshot must be unique.
+test("a recycled ref never collides with another element's positional ref", () => {
+  const first = recycleRefs([
+    { backendNodeId: 1, role: "f1:button", name: "Cancel", fallbackRef: "f1:e17" },
+  ]);
+  const second = recycleRefs(
+    [
+      { backendNodeId: 2, role: "f1:button", name: "Select image", fallbackRef: "f1:e17" },
+      { backendNodeId: 1, role: "f1:button", name: "Cancel", fallbackRef: "f1:e18" },
+      { backendNodeId: 3, role: "f1:button", name: "Upload", fallbackRef: "f1:e19" },
+    ],
+    {
+      signatures: first.signatures,
+      refs: new Map([["f1:e17", { ref: "f1:e17", backendNodeId: 1 }]]),
+    },
+  );
+  assert.equal(second.refs[1], "f1:e17", "Cancel keeps its ref");
+  assert.equal(new Set(second.refs).size, second.refs.length, second.refs.join(", "));
+  assert.deepEqual(second.refs, ["f1:e18", "f1:e17", "f1:e19"]);
+});
