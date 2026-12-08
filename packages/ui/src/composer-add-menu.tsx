@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { useComposerAddMenu, type ContextTab } from "./composer-add-state.js";
+import { PAGE_TOOLS, runPageTool, type PageTool } from "./page-tools.js";
 
 export function ComposerAddMenu(props: {
   onFiles(): void;
@@ -49,6 +50,10 @@ export function ComposerAddMenu(props: {
             state.setError("");
           }}
           onChoose={(id) => void state.choose(id)}
+          onPageTool={(tool) => {
+            state.setOpen(false);
+            void runPageTool(tool).catch(() => undefined);
+          }}
         />
       )}
     </div>
@@ -62,6 +67,7 @@ interface AddMenuProps {
   onTabs(): void;
   onBack(): void;
   onChoose(id: number): void;
+  onPageTool(tool: PageTool): void;
 }
 function AddMenuDialog(props: AddMenuProps): ReactElement {
   return (
@@ -74,6 +80,16 @@ function AddMenuDialog(props: AddMenuProps): ReactElement {
           <button type="button" disabled={props.loading} onClick={props.onTabs}>
             <span aria-hidden="true">▣</span> Add tabs
           </button>
+          {PAGE_TOOLS.map((tool) => (
+            <button
+              type="button"
+              key={tool.id}
+              title={tool.detail}
+              onClick={() => props.onPageTool(tool.id)}
+            >
+              <span aria-hidden="true">{tool.icon}</span> {tool.label}
+            </button>
+          ))}
         </>
       ) : (
         <TabPicker {...props} tabs={props.tabs} />

@@ -64,6 +64,13 @@
   --graft-diff-add-fg: #3fcf8e;
   --graft-diff-del-fg: #ff5a78;
   /* Elevation */
+  /* visualize blocks: series colours, readable on both themes. */
+  --graft-chart-1: #6f8fe8;
+  --graft-chart-2: #d9915a;
+  --graft-chart-3: #4fae86;
+  --graft-chart-4: #c06fb8;
+  --graft-chart-5: #c9b04f;
+  --graft-chart-6: #5fb0c4;
   --graft-shadow-sm: #00000033;
   --graft-shadow-md: #00000066;
   --graft-scrim: #00000099;

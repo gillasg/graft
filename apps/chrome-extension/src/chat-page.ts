@@ -44,6 +44,7 @@ import { submitInitialPrompt } from "./chat-initial-submit.js";
 import { ChatSidebarController } from "./chat-sidebar-controller.js";
 import { watchChatRunState, type ChatRunState } from "./chat-run-state.js";
 import { ChatComposerController } from "./chat-composer-controller.js";
+import { receiveAreaCaptures } from "./page-tools/area-capture-inbox.js";
 import {
   readChatContext,
   removeChatContext,
@@ -356,6 +357,7 @@ render();
 void initializeChatPreferences(sidebar, document.body.dataset.host !== undefined);
 if (notice) showError(notice);
 const onStorageChanged = subscribeChatContextDraft(chatId, applyBrowserContextDraft);
+receiveAreaCaptures((files) => composer.attachFiles(files));
 const closeView = createChatPageCloser(() => ({
   chatId,
   subscriptionId,

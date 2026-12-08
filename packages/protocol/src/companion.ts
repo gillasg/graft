@@ -10,7 +10,7 @@ export const CompanionRequestSchema = z
     kind: z.literal("companion.request"),
     requestId: z.string().uuid(),
     from: ExtensionIdSchema,
-    request: z.enum(["model.complete", "watch", "task", "siteMapper", "site"]),
+    request: z.enum(["model.complete", "watch", "task", "siteMapper", "site", "notification"]),
     data: z.record(z.string(), z.unknown()),
   })
   .strict();

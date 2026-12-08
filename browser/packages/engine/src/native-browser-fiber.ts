@@ -269,3 +269,12 @@ export function fiberScript(options: FiberOptions = {}): string {
 }
 
 export { fbCollect as fiberCollectForTest };
+
+// The interactive picker (hover a component, click to hand it to Graft) shares this module's
+// read-only rules; it lives beside it so it can run on its own in the page's world.
+export {
+  reactPickMain,
+  reactPickText,
+  type ReactPick,
+  type ReactPickComponent,
+} from "./native-browser-fiber-pick.js";

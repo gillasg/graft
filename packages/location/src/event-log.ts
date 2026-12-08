@@ -1,11 +1,11 @@
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-// The durable log of routine firings that `graft mcp` serves as MCP events. The daemon appends;
+// The durable log of routine firings and web notifications that `graft mcp` serves as MCP events. The daemon appends;
 // any number of MCP servers read. Each record has a monotonic integer cursor, so a reader resumes
 // exactly after the last event it saw, across restarts of either side.
 
-export type GraftEventKind = "watcher" | "listener" | "webhook" | "handoff";
+export type GraftEventKind = "watcher" | "listener" | "webhook" | "handoff" | "notification";
 
 export interface GraftEventRecord {
   cursor: number;

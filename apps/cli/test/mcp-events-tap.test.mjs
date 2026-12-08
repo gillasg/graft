@@ -47,7 +47,8 @@ test("graft/tap: listed, subscribe arms, frames emit, unsubscribe disarms", asyn
   const source = fakeSource();
   const { events, sent, done } = await hub(source);
   const names = events.list().events.map((event) => event.name);
-  assert.equal(names.length, 6);
+  assert.equal(names.length, 7);
+  assert.ok(names.includes("graft/notification.received"));
   assert.ok(names.includes("graft/tap") && names.includes("graft/routine.fired"));
   assert.ok(names.includes("graft/handoff.requested"));
 

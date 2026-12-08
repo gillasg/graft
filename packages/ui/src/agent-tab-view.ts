@@ -10,6 +10,8 @@ export const recordAgentTabsKey = "graftRecordAgentTabs";
 export const humanLikeInputKey = "graftHumanLikeInput";
 /** Manage → Advanced: shows Pi's tools and the context ring in the side panel. Off by default. */
 export const developerModeKey = "graftDeveloperMode";
+/** Web notifications pages show go to Graft's event log; mirrored to the worker. */
+export const notificationEventsKey = "graftNotificationEvents";
 /** Settings: thinking between a turn's steps. On by default. */
 export const showThinkingKey = "graftShowThinking";
 /** Settings → Developer options: Pi's `/` slash commands in the composer. Off by default. */

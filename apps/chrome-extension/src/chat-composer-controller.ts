@@ -263,6 +263,11 @@ export class ChatComposerController {
     }
   }
 
+  /** Files from outside the composer (an area capture), added like ones the user attached. */
+  attachFiles(files: readonly File[]): Promise<void> {
+    return this.addAttachments(this.chatId, files);
+  }
+
   private async addAttachments(targetChatId: string, files: readonly File[]): Promise<void> {
     if (targetChatId !== this.chatId || !files.length) return;
     if (files.length + this.attachments.length > 3) {

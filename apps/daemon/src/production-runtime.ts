@@ -1,5 +1,6 @@
 import { installAttention } from "./attention-runtime.js";
 import { recordRoutineEvent } from "./routine-events.js";
+import { installNotificationEvents } from "./web-notifications.js";
 import { randomUUID } from "node:crypto";
 import { configureSiteRequests } from "./site-requests.js";
 import { PinnedResults } from "./pinned-results.js";
@@ -102,6 +103,7 @@ export function createProductionRuntime(dataDirectory: string): {
   routines.onCheck = (routine, check) => void pins.recordCheck(routine, check);
   routines.onFired = (routine, value) =>
     void recordRoutineEvent(dataRoot, routine, value).catch(() => undefined);
+  installNotificationEvents(dataRoot, routines);
   attention.waiting = installAttention({
     directory: dataRoot,
     browser: browserControl,
