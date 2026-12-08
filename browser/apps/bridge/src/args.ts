@@ -38,6 +38,8 @@ const BOOLEAN = new Set([
   "play",
   "quiet",
   "quiet-bar",
+  "raw",
+  "reload",
   "undo-flags",
   "again",
   "ready",

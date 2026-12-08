@@ -1,5 +1,8 @@
 import { mirrorAgentTabView } from "./agent-tab-view.js";
 import "./status-favicon.js";
+import "./project-bridge.js";
+import { parkedChats, requestProject } from "@graft/ui";
+import type { ProjectDto } from "@graft/protocol";
 import { PageReconnect } from "./page-reconnect.js";
 import { createElement } from "react";
 import { ChatIdSchema, DaemonUiRequestSchema, type DaemonUiResponse } from "@graft/protocol";
@@ -27,7 +30,13 @@ void chrome.tabs
   .catch(() => undefined);
 let client: UiClient | undefined;
 let windowId: number | undefined;
-let chats: Array<{ chatId: string; title: string; updatedAt: string }> = [];
+let chats: Array<{
+  chatId: string;
+  title: string;
+  updatedAt: string;
+  running?: boolean;
+  waiting?: boolean;
+}> = [];
 let selectedChatId = "";
 let draftProjectId = "";
 let pickerOpen = false;
@@ -35,6 +44,7 @@ let status = "Loading Chats…";
 let updateUi: ((view: ReturnType<typeof createView>) => void) | undefined;
 let routingContext = false;
 let waiting: WaitingItem[] = [];
+let projects: ProjectDto[] = [];
 const CHATS_CACHE = "graft-panel-chats";
 
 window.addEventListener("message", (event) => {
@@ -66,8 +76,12 @@ function createView() {
     : chrome.runtime.getURL("home.html") +
       "?host=panel" +
       (draftProjectId ? "&projectId=" + encodeURIComponent(draftProjectId) : "");
+  const parked = parkedChats();
   const props: SidePanelProps = {
-    chats,
+    chats: chats.map((chat) => (parked[chat.chatId] ? { ...chat, parked: true } : chat)),
+    projects,
+    onDeleteChats: (ids) => void deleteChats(ids),
+    onMoveChats: (ids, projectId) => void moveChats(ids, projectId),
     selectedChatId,
     status,
     pickerOpen,
@@ -165,9 +179,17 @@ async function start(): Promise<void> {
     const stored = await chrome.storage.session.get(selectionKey(windowId));
     const savedId = stored[selectionKey(windowId)];
     await refreshChats();
+    void loadProjects();
     status = "";
-    if (typeof savedId === "string" && chats.some((chat) => chat.chatId === savedId))
-      await selectChat(savedId, false);
+    // A link (`sidepanel.html?chatId=…`, from a CLI run or a shared link) wins over the last pick.
+    const wanted = new URL(location.href).searchParams.get("chatId");
+    const target =
+      wanted && chats.some((chat) => chat.chatId === wanted)
+        ? wanted
+        : typeof savedId === "string" && chats.some((chat) => chat.chatId === savedId)
+          ? savedId
+          : undefined;
+    if (target) await selectChat(target, false);
     else {
       selectedChatId = "";
       render();
@@ -178,6 +200,53 @@ async function start(): Promise<void> {
     status = `Graft is unavailable · ${messageOf(error)}`;
     render();
     throw error;
+  }
+}
+
+/** One command to the daemon, and its completed result. */
+async function command(operation: string, payload: Record<string, unknown>): Promise<unknown> {
+  const connected = requireClient();
+  const requestId = crypto.randomUUID();
+  const after = connected.send(
+    DaemonUiRequestSchema.parse({ kind: "command", requestId, operation, payload }),
+  );
+  const response = await connected.waitFor(
+    (message) =>
+      (message.kind === "command.completed" || message.kind === "command.failed") &&
+      message.requestId === requestId,
+    after,
+  );
+  if (response.kind === "command.failed") throw new Error(response.message);
+  return response.kind === "command.completed" ? response.result : undefined;
+}
+
+async function deleteChats(ids: readonly string[]): Promise<void> {
+  try {
+    for (const chatId of ids) await command("chat.delete", { chatId });
+    await refreshChats();
+  } catch (error) {
+    status = `Could not delete chats · ${messageOf(error)}`;
+    render();
+  }
+}
+
+async function moveChats(ids: readonly string[], projectId: string | null): Promise<void> {
+  try {
+    for (const chatId of ids) await command("chat.update", { chatId, projectId });
+    await refreshChats();
+  } catch (error) {
+    status = `Could not move chats · ${messageOf(error)}`;
+    render();
+  }
+}
+
+async function loadProjects(): Promise<void> {
+  try {
+    const result = (await requestProject("project.list")) as { projects?: ProjectDto[] };
+    projects = result.projects ?? [];
+    render();
+  } catch {
+    // Projects are optional here; bulk move simply stays hidden.
   }
 }
 
@@ -200,10 +269,12 @@ async function refreshChats(): Promise<void> {
   );
   if (response.kind !== "command.completed" || response.result.kind !== "chat.listed")
     throw new Error(response.kind === "command.failed" ? response.message : "INVALID_CHAT_LIST");
-  chats = response.result.chats.map(({ chatId, title, updatedAt }) => ({
+  chats = response.result.chats.map(({ chatId, title, updatedAt, running, waiting }) => ({
     chatId,
     title,
     updatedAt,
+    ...(running ? { running: true } : {}),
+    ...(waiting ? { waiting: true } : {}),
   }));
   void chrome.storage.session.set({ [CHATS_CACHE]: chats.slice(0, 50) }).catch(() => undefined);
   render();

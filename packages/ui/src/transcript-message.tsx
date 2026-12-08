@@ -24,10 +24,18 @@ export function TranscriptMessage({
   const { message, entry, isUser, isAssistant, text, className } = messagePresentation(row);
   if (messageIsEmpty(message, hideThinking)) return null;
   const visibleMessage = messageWithoutThinking(message, hideThinking);
-  const inlineCopy = isAssistant && text.trim() ? <InlineCopyAction text={text} /> : undefined;
+  // Copy, then Branch directly after it: the two things a finished response invites.
+  const inlineCopy = isAssistant ? (
+    <InlineCopyAction
+      text={text}
+      entryId={entry?.entryId}
+      onBranch={onBranchEntry}
+      disabled={actionsDisabled}
+    />
+  ) : undefined;
   return (
     <article className={`message-row ${className}`} data-pi-entry-id={entry?.entryId}>
-      {isUser && message && <MessageContext message={message} />}
+      {isUser && <MessageContext message={message} />}
       <div className="message-content">
         {row.kind === "context-orphan" && (
           <p className="message-text">Page context wasn’t linked to a user prompt.</p>
@@ -61,8 +69,8 @@ function messageRowClass(message: PiMessageDto | null): string {
   return message?.role === "user" ? "user" : "assistant";
 }
 
-function MessageContext({ message }: { message: PiMessageDto }): ReactElement | null {
-  if (!message.content.some((block) => block.type === "browser-context")) return null;
+function MessageContext({ message }: { message: PiMessageDto | null }): ReactElement | null {
+  if (!message?.content.some((block) => block.type === "browser-context")) return null;
   return (
     <div className="message-context" aria-label="Page context sent with this message">
       {message.content.map((block) =>

@@ -79,13 +79,14 @@ export async function askUser(
   waitMs = WAIT_MS,
 ): Promise<unknown> {
   const options = { timeout: Math.max(1000, waitMs), ...(signal ? { signal } : {}) };
-  const question = input.detail ? `${input.question}\n\n${input.detail}` : input.question;
+  const detail = input.detail ?? "";
+  const question = detail ? `${input.question}\n\n${detail}` : input.question;
   if (input.choices?.length) {
     const answer = await ui.select(question, input.choices, options);
     return answer === undefined ? unanswered() : { answer };
   }
   if (input.input || input.save) return askTyped(ui, question, input, home, options);
-  return { answer: await ui.confirm(input.question, input.detail ?? "", options) };
+  return { answer: await ui.confirm(input.question, detail, options) };
 }
 
 async function askTyped(

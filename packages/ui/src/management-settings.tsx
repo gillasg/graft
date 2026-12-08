@@ -13,6 +13,10 @@ import type { ManagementSurfaceProps } from "./management-surface-props.js";
 import { ORB_REDUCE_MOTION_KEY, ORB_SOUNDS_KEY } from "./orb-prefs.js";
 import { resetWelcome } from "./new-user-welcome.js";
 import { PrivacySettings } from "./privacy-settings.js";
+import { PermissionModeSettings } from "./permission-mode-control.js";
+import { MacLauncherCard } from "./first-run-setup.js";
+import { RemixSettings } from "./remix-settings.js";
+import { platformName } from "./platform.js";
 import { ActionRow, MenuRow, SettingsGroup, SwitchRow, ValueRow } from "./settings-list.js";
 
 // General settings. Sign-in and Blocked sites have their own sections in the Settings menu.
@@ -23,7 +27,15 @@ export function SettingsPanel(props: ManagementSurfaceProps): ReactElement {
   return (
     <div className="settings-groups">
       <AppearanceSettings {...props} />
+      <SettingsGroup
+        title="Agent permissions"
+        footer="Read-only is enforced: Graft can read, navigate and answer, but nothing it does can click, type or submit. Guard asks before anything consequential you did not ask for."
+      >
+        <PermissionModeSettings />
+      </SettingsGroup>
       <ChatSettings />
+      <MacLauncherCard platform={platformName} />
+      <RemixSettings />
       <AgentTabSettings />
       {props.privacy && <PrivacySettings {...props.privacy} />}
       <OutsideAgentsSettings

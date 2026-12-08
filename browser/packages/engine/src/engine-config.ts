@@ -37,6 +37,11 @@ export interface EngineConfig {
   agentGlow: () => Promise<boolean>;
   /** CSS colour of the edge glow: neutral here, a product colour in hosts such as Graft. */
   agentGlowColor: () => Promise<string>;
+  /**
+   * Whether every page write is refused right now (the user chose read-only permissions).
+   * Readings, screenshots, navigation and downloads still work. Off by default; hosts opt in.
+   */
+  pageWritesLocked?: () => Promise<boolean>;
   /** Opt-in private/metadata network refusal for agent work. */
   privateNetwork: () => Promise<boolean>;
   privateNetworkPorts: () => Promise<number[]>;

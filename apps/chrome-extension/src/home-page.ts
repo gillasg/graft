@@ -39,12 +39,18 @@ import { HomeSignIn } from "./home-sign-in.js";
 import { HomeOutsideContext } from "./home-outside-context.js";
 import { HomeManagementController } from "./home-management-controller.js";
 import { createManagementClient } from "./management-client.js";
+import { historySuggestions as readHistorySuggestions } from "./home-history.js";
 
 const root = requiredElement("root");
 const inPanel = new URL(location.href).searchParams.get("host") === "panel";
 if (inPanel) document.body.dataset.host = "panel";
 const PANEL_SEED_KEY = "graftPanelSeed";
+const PANEL_RUN_KEY = "graftPanelRun";
 void applyStoredTheme();
+void readHistorySuggestions().then((list) => {
+  historySuggestions = list;
+  render();
+});
 let client: UiClient | undefined;
 const privacy = followPrivacy(() => render());
 let chats: ChatCatalogItemDto[] = [];
@@ -52,6 +58,7 @@ let modelCatalog: PiModelCatalogDto | null = null;
 let connectionLabel = "Starting";
 let errorMessage = "";
 let runningChatIds: ReadonlySet<string> = new Set();
+let historySuggestions: readonly string[] = [];
 let needsChatIds: ReadonlySet<string> = new Set();
 let openChatIds: ReadonlySet<string> = new Set();
 let updateUi: ((view: ReturnType<typeof createView>) => void) | undefined;
@@ -133,6 +140,7 @@ function createView() {
     modelCatalog,
     modelLogin: modelSignIn.state,
     onConnectModel: () => void modelSignIn.open(),
+    historySuggestions,
     modelAccounts: modelAccounts.viewProps(),
     openChatIds,
     catalogOpen: catalog.open,
@@ -293,11 +301,14 @@ async function showInPanel(chatId: string, seed?: string): Promise<void> {
 /** In the panel, an example Manage sent lands in the ask box, ready to send. */
 function followPanelSeed(): void {
   const take = async (): Promise<void> => {
-    const stored = await chrome.storage.session.get(PANEL_SEED_KEY);
+    const stored = await chrome.storage.session.get([PANEL_SEED_KEY, PANEL_RUN_KEY]);
     const text = stored[PANEL_SEED_KEY];
     if (typeof text !== "string" || !text) return;
-    await chrome.storage.session.remove(PANEL_SEED_KEY);
+    const run = stored[PANEL_RUN_KEY] === true;
+    await chrome.storage.session.remove([PANEL_SEED_KEY, PANEL_RUN_KEY]);
     seedHomeQuery(text);
+    // `graft <query>` in the address bar asks for the task to start, not just sit in the box.
+    if (run) window.dispatchEvent(new CustomEvent("graft.home.run", { detail: text }));
   };
   void take().catch(() => undefined);
   chrome.storage.session.onChanged.addListener((changes) => {

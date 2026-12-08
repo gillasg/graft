@@ -104,6 +104,8 @@ export interface ChatMetadataPatch {
   title?: string;
   pinned?: boolean;
   archived?: boolean;
+  /** A project to move the chat into, or null to take it out of its project. */
+  projectId?: string | null;
 }
 
 export interface PiTranscriptMatch {

@@ -18,12 +18,16 @@ import {
 // around the element for a moment. Only the label, role, tag, a selector and up to 200 characters
 // of text leave the page; never its HTML.
 
+export type TargetKind = "text" | "code" | "image";
+
 export interface SummonTarget {
   label: string;
   title: string;
   payload: TargetPayload;
   /** A selection draws nothing extra: it is visible already. */
   selection: boolean;
+  /** What the instant chips offer: text selection, a code block, or an image. */
+  kind: TargetKind;
 }
 
 export interface SummonInfo {
@@ -69,11 +73,20 @@ function selectionTarget(): SummonTarget | undefined {
   const text = selection.toString();
   const labelled = selectionLabel(text);
   if (!labelled) return undefined;
+  // A selection inside a code block is code, not prose: Copy code belongs there.
+  const kind: TargetKind = insideCode(owner) ? "code" : "text";
   return {
     ...labelled,
     selection: true,
+    kind,
     payload: { label: labelled.title.slice(0, 200), text: labelled.title.slice(0, 200) },
   };
+}
+
+function insideCode(node: Element | null): boolean {
+  for (let current: Element | null = node; current; current = current.parentElement)
+    if (/^(PRE|CODE)$/.test(current.tagName)) return true;
+  return false;
 }
 
 function step(node: Element): string {
@@ -107,10 +120,17 @@ function pointedTarget(): SummonTarget | undefined {
   if (!hit) return undefined;
   element = hit;
   const full = elementLabel(hit as unknown as TargetNode);
+  const kind: TargetKind =
+    hit.tagName === "IMG" || (hit.getAttribute("role") ?? "") === "img"
+      ? "image"
+      : insideCode(hit)
+        ? "code"
+        : "text";
   return {
     label: truncateLabel(full),
     title: full.slice(0, 500),
     selection: false,
+    kind,
     payload: targetPayload(hit as unknown as TargetNode, cssPath(hit)),
   };
 }

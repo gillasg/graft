@@ -19,6 +19,8 @@ import { browserAbilitySearch } from "./browser-ability-search.js";
 import { signInCodeGuard } from "./sign-in-code-guard.js";
 import { leakedToolCallGuard } from "./leaked-tool-call-guard.js";
 import { emptyToolInputGuard } from "./empty-tool-input-guard.js";
+import { currentPermissionMode } from "./permission-mode-state.js";
+import { permissionDirective } from "@graft/protocol";
 
 /** Skills written for agents outside Graft (they drive Graft from a shell). */
 const OUTSIDE_AGENT_SKILLS = new Set(["graft"]);
@@ -78,8 +80,14 @@ export function createPiResourceLoader(input: {
     // prompts (~/.pi/agent) never load. Pi's core tools and Graft's built-in extensions do.
     settingsManager: withoutPackages(input.settingsManager),
     ...builtinOnly(extensionFactories),
-    appendSystemPromptOverride: (base) =>
-      input.browserGuidance ? [...base, browserRuntimePrimer] : base,
+    appendSystemPromptOverride: (base) => {
+      const directive = permissionDirective(currentPermissionMode());
+      return [
+        ...base,
+        ...(input.browserGuidance ? [browserRuntimePrimer] : []),
+        ...(directive ? [directive] : []),
+      ];
+    },
     // The `graft` skill teaches other agents to reach Graft from a shell; Graft's own agent already
     // has the browser tools, and reading it only costs context and confuses which tool to use.
     skillsOverride: (base) => ({ ...base, skills: withoutOutsideAgentSkills(base.skills) }),

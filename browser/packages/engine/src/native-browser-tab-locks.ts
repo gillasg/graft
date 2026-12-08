@@ -5,6 +5,7 @@
 // tab's own top-level loads (links, redirects, scripts that set location) to any other origin.
 // The locks last as long as the tab and survive the service worker sleeping.
 import type { BrowserStep } from "@browserkit/protocol";
+import { engineConfig } from "./engine-config.js";
 import { onEngineInstall } from "./native-engine-install.js";
 
 export interface TabLocks {
@@ -117,6 +118,11 @@ export async function tabLocks(tabId: number): Promise<TabLocks | undefined> {
 export async function assertTabLocks(tabId: number, step: BrowserStep): Promise<void> {
   const reason = lockedStep(step, await tabLocks(tabId));
   if (reason) throw new Error(reason);
+  // The whole browser, not one tab: the user chose read-only permissions for this run.
+  if (writesPage(step) && (await engineConfig.pageWritesLocked?.().catch(() => false)))
+    throw new Error(
+      `PERMISSION_READ_ONLY: permissions are read-only, so ${step.op} is blocked; change permissions in Settings to act`,
+    );
 }
 
 async function release(tabId: number): Promise<void> {

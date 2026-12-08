@@ -76,6 +76,15 @@ export function markWelcomeDone(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(WELCOME_DONE_EVENT));
 }
 
+/** Whether the first-run suggestions are already retired (a task was sent, or one was picked). */
+export function isWelcomeDone(): boolean {
+  try {
+    return localStorage.getItem(KEY) === "done";
+  } catch {
+    return true;
+  }
+}
+
 export function resetWelcome(): void {
   try {
     localStorage.removeItem(KEY);

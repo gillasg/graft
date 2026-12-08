@@ -846,6 +846,120 @@ body[data-embedded="true"] .chat-navigation {
   line-height: 1.5;
   text-align: center;
 }
+/* First run: four quiet checks and, when history was allowed, one or two tasks from it. */
+.first-run-setup {
+  width: min(100%, 760px);
+  margin: 0 auto var(--graft-s-4);
+  text-align: left;
+}
+.setup-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--graft-s-2);
+  margin: 0 0 var(--graft-s-3);
+  padding: 0;
+  list-style: none;
+}
+.setup-checks li {
+  display: grid;
+  grid-template-columns: 10px 1fr;
+  gap: 2px var(--graft-s-2);
+  padding: var(--graft-s-2) var(--graft-s-3);
+  border: 1px solid var(--graft-line);
+  border-radius: var(--graft-r-8);
+}
+.setup-dot {
+  grid-row: 1 / span 2;
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--graft-faint);
+}
+.setup-checks li[data-ready="true"] .setup-dot {
+  background: var(--graft-accent);
+}
+.setup-label {
+  color: var(--graft-text);
+  font-size: var(--graft-fs-sm);
+}
+.setup-detail {
+  color: var(--graft-faint);
+  font-size: var(--graft-fs-xs);
+  line-height: 1.45;
+}
+.setup-suggestions p {
+  margin: 0 0 var(--graft-s-2);
+  color: var(--graft-faint);
+  font-size: var(--graft-fs-xs);
+}
+.setup-suggestions ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--graft-s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.setup-suggestions button {
+  padding: 6px var(--graft-s-3);
+  border: 1px solid var(--graft-line);
+  border-radius: var(--graft-r-8);
+  background: none;
+  color: var(--graft-text);
+  font: inherit;
+  font-size: var(--graft-fs-sm);
+  cursor: pointer;
+}
+.setup-suggestions button:hover {
+  border-color: var(--graft-accent);
+}
+.mac-launcher-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--graft-s-2);
+  margin-bottom: var(--graft-s-4);
+  padding: var(--graft-s-4);
+  border: 1px solid var(--graft-line);
+  border-radius: var(--graft-r-14);
+}
+.mac-launcher-card h3 {
+  margin: 0 0 var(--graft-s-1);
+  font-size: var(--graft-fs-md);
+  font-weight: 600;
+}
+.mac-launcher-card p {
+  margin: 0;
+  color: var(--graft-muted);
+  font-size: var(--graft-fs-sm);
+  line-height: 1.5;
+}
+.mac-launcher-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--graft-s-2);
+  flex-wrap: wrap;
+}
+.mac-launcher-actions code {
+  padding: 4px var(--graft-s-2);
+  border-radius: var(--graft-r-8);
+  font-size: var(--graft-fs-sm);
+}
+.mac-launcher-actions button {
+  height: 28px;
+  padding: 0 var(--graft-s-3);
+  border: 1px solid var(--graft-line);
+  border-radius: var(--graft-r-full);
+  background: none;
+  color: var(--graft-text);
+  font: inherit;
+  font-size: var(--graft-fs-sm);
+  cursor: pointer;
+}
+.mac-launcher-note {
+  color: var(--graft-faint);
+  font-size: var(--graft-fs-xs);
+}
 .new-user-line {
   margin: 0 0 var(--graft-s-2);
 }
@@ -854,6 +968,14 @@ body[data-embedded="true"] .chat-navigation {
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--graft-s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* One quiet line about what runs first, never a bulleted prose list. */
+.new-user-welcome ul + p,
+.new-user-learn {
+  margin-top: var(--graft-s-2);
 }
 .new-user-examples button {
   padding: 6px var(--graft-s-3);

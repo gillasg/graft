@@ -1,12 +1,16 @@
 import { SidebarIcon } from "./sidebar-icons.js";
 import type { ReactElement } from "react";
 import { ChatSwitcher, type ChatSwitcherProps } from "./chat-switcher.js";
+import { SnapshotShareButton } from "./snapshot-share.js";
+import { PermissionModeChip } from "./permission-mode-control.js";
+import type { TranscriptRow } from "./transcript-model.js";
 
-// The corner of a chat page: back home, a new chat, and the chat switcher (Ctrl+K) to jump
-// between chats without going home.
+// The corner of a chat page: back home, a new chat, the share snapshot, and the chat switcher
+// (Ctrl+K) to jump between chats without going home.
 export function ChatNavigation(props: {
   onNewChat?(): void;
   switcher?: ChatSwitcherProps | undefined;
+  snapshot?: { title: string; rows: readonly TranscriptRow[] } | undefined;
 }): ReactElement {
   return (
     <nav className="chat-navigation" aria-label="Chat navigation">
@@ -34,6 +38,10 @@ export function ChatNavigation(props: {
         </svg>
       </button>
       {props.onNewChat && <NewChatButton onClick={props.onNewChat} />}
+      {props.snapshot && (
+        <SnapshotShareButton title={props.snapshot.title} rows={props.snapshot.rows} />
+      )}
+      <PermissionModeChip />
       {props.switcher && <ChatSwitcher {...props.switcher} />}
     </nav>
   );

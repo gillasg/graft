@@ -26,6 +26,10 @@ import {
   TranscriptModel,
   UI_BUILTIN_COMMANDS,
   WRONG_FOLLOW_UP,
+  PARKED_EVENT,
+  parkChat,
+  parkedChat,
+  unparkChat,
   type AnswerOffer,
 } from "@graft/ui";
 import {
@@ -61,6 +65,17 @@ import { ChatPiUiController } from "./chat-pi-ui-controller.js";
 if (!framedByExtension()) {
   document.documentElement.replaceChildren();
   throw new Error("Graft chat cannot be framed by this page.");
+}
+
+// Chatting lives in the Side Panel. A full-page chat URL (an old bookmark, a CLI run) is sent
+// there instead of drawing the old full-window layout; --typed keeps the capture page.
+const pageParams = new URLSearchParams(location.search);
+if (pageParams.get("host") !== "panel" && pageParams.get("capture") !== "1") {
+  const panel = new URL("sidepanel.html", location.href);
+  const wanted = pageParams.get("chatId");
+  if (wanted) panel.searchParams.set("chatId", wanted);
+  location.replace(panel);
+  throw new Error("Graft chat lives in the side panel.");
 }
 
 const { root, chatId, initialDisplay } = initializeChatPage();
@@ -202,6 +217,26 @@ const applyBrowserContextDraft = createBrowserContextDraftHandler({
     hasPendingSubmits: pendingSubmits.size > 0,
   }),
 });
+// Park: stop the run and keep the chat as paused; Resume sends the same request again later.
+window.addEventListener("graft.chat.park", (event) => {
+  if ((event as CustomEvent).detail?.chatId !== chatId) return;
+  parkChat(chatId, title, lastUserPrompt(transcript.rows));
+  composer.props().onStop();
+  render();
+});
+window.addEventListener(PARKED_EVENT, () => render());
+function lastUserPrompt(rows: readonly (typeof transcript.rows)[number][]): string {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (row?.kind !== "entry" || row.entry.message?.role !== "user") continue;
+    return row.entry.message.content
+      .filter((block) => block.type === "text")
+      .map((block) => (block.type === "text" ? block.text : ""))
+      .join("")
+      .trim();
+  }
+  return "";
+}
 if (new URLSearchParams(location.search).get("host") === "panel")
   watchContextSite(
     () => composer.browserContextUrl,
@@ -244,6 +279,11 @@ function createView() {
     onNewChat: () => openNewChat(),
     onAnswerOffer: (offer: AnswerOffer) => void offerAnswer(offer),
     onAnswerWrong: () => void wrongAnswer(),
+    parked: parkedChat(chatId),
+    onResumeParked: (prompt: string) => {
+      unparkChat(chatId);
+      void composer.props().onSend(prompt, "followUp", []);
+    },
   });
 }
 

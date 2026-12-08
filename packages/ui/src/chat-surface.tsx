@@ -12,6 +12,7 @@ import type { TranscriptRow } from "./transcript-model.js";
 import { PiSessionPanel } from "./pi-session-panel.js";
 import { ExtensionDialogs } from "./extension-dialogs.js";
 import { pendingHandoff } from "./handoff-card.js";
+import { ChatStatusLine } from "./chat-status-line.js";
 import {
   ToolImageContext,
   WorkspaceImageContext,
@@ -53,6 +54,9 @@ export interface ChatSurfaceProps {
   onSidebarQuery(value: string): void;
   onSelectChat(chatId: string): void;
   transcriptActionsDisabled?: boolean;
+  /** Set while the user has parked this chat; Resume sends its last request again. */
+  parked?: { title: string; prompt: string; at: string } | undefined;
+  onResumeParked?(prompt: string): void;
   onEditMessage?(entryId: string): Promise<void> | void;
   onBranchMessage?(entryId: string): Promise<void> | void;
   onAnswerOffer?: ((offer: AnswerOffer) => void) | undefined;
@@ -78,6 +82,7 @@ export function ChatSurface(props: ChatSurfaceProps): ReactElement {
       </span>
       <ChatNavigation
         onNewChat={props.onNewChat}
+        snapshot={{ title: props.title, rows: props.rows }}
         switcher={{
           chats: props.chats,
           currentChatId: props.chatId,
@@ -153,8 +158,31 @@ function ChatBanners(props: ChatSurfaceProps): ReactElement {
       {props.userControl && !handoff && (
         <ControlBar tabId={props.userControl.tabId} onGiveBack={props.onGiveBack} />
       )}
+      {props.parked && !props.composer.running && (
+        <div className="parked-banner" role="status">
+          <span>Parked {parkedWhen(props.parked.at)}. The chat is paused until you resume it.</span>
+          <button
+            type="button"
+            className="quiet-button"
+            disabled={!props.onResumeParked || !props.parked.prompt.trim()}
+            onClick={() => props.onResumeParked?.(props.parked?.prompt ?? "")}
+          >
+            Resume
+          </button>
+        </div>
+      )}
     </>
   );
+}
+
+function parkedWhen(at: string): string {
+  const then = Date.parse(at);
+  if (!Number.isFinite(then)) return "";
+  const minutes = Math.max(0, Math.round((Date.now() - then) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 }
 
 function ChatContent(props: ChatSurfaceProps): ReactElement {
@@ -172,44 +200,82 @@ function ChatContent(props: ChatSurfaceProps): ReactElement {
         />
       ) : (
         <>
-          {showTranscript(props) ? (
-            <ChatTranscript
-              rows={props.rows}
-              running={props.composer.running}
-              starting={Boolean(props.composer.starting)}
-              connecting={Boolean(props.composer.connecting)}
-              preparing={Boolean(props.composer.preparing)}
-              actionsDisabled={
-                Boolean(props.transcriptActionsDisabled) || props.composer.running || props.piUiBusy
-              }
-              {...(props.onEditMessage ? { onEditEntry: props.onEditMessage } : {})}
-              {...(props.onBranchMessage ? { onBranchEntry: props.onBranchMessage } : {})}
-              onAnswerOffer={props.onAnswerOffer}
-              onAnswerWrong={props.onAnswerWrong}
-              onRetry={(text) => void props.composer.onSend(text, "followUp", [])}
-            />
-          ) : props.compact ? (
-            <div className="transcript-wrap" />
-          ) : (
-            <section className="welcome" aria-label="New Chat">
-              <p>What would you like to work on?</p>
-            </section>
-          )}
+          <ChatConversation {...props} />
+          <ChatFoot {...props} />
           <ChatQuestions {...props} />
-          <ChatComposer
-            {...props.composer}
-            projectName={
-              props.composer.projectName !== undefined
-                ? props.composer.projectName
-                : (props.chats.find((chat) => chat.chatId === props.chatId)?.projectId ?? null)
-            }
-            onTogglePiUi={props.onTogglePiUi}
-            piUiOpen={props.piUiOpen}
-          />
+          <ChatComposerArea {...props} />
         </>
       )}
     </main>
   );
+}
+
+/** The transcript, or the quiet placeholder while a chat has nothing to show yet. */
+function ChatConversation(props: ChatSurfaceProps): ReactElement {
+  if (showTranscript(props)) return <ChatTranscript {...transcriptProps(props)} />;
+  if (props.compact) return <div className="transcript-wrap" />;
+  return (
+    <section className="welcome" aria-label="New Chat">
+      <p>What would you like to work on?</p>
+    </section>
+  );
+}
+
+function transcriptProps(props: ChatSurfaceProps) {
+  return {
+    rows: props.rows,
+    running: props.composer.running,
+    starting: Boolean(props.composer.starting),
+    connecting: Boolean(props.composer.connecting),
+    preparing: Boolean(props.composer.preparing),
+    actionsDisabled:
+      Boolean(props.transcriptActionsDisabled) || props.composer.running || props.piUiBusy,
+    ...(props.onEditMessage ? { onEditEntry: props.onEditMessage } : {}),
+    ...(props.onBranchMessage ? { onBranchEntry: props.onBranchMessage } : {}),
+    onAnswerOffer: props.onAnswerOffer,
+    onAnswerWrong: props.onAnswerWrong,
+    onRetry: (text: string) => void props.composer.onSend(text, "followUp", []),
+  };
+}
+
+function ChatComposerArea(props: ChatSurfaceProps): ReactElement {
+  const projectName =
+    props.composer.projectName !== undefined
+      ? props.composer.projectName
+      : (props.chats.find((chat) => chat.chatId === props.chatId)?.projectId ?? null);
+  return (
+    <ChatComposer
+      {...props.composer}
+      projectName={projectName}
+      onTogglePiUi={props.onTogglePiUi}
+      piUiOpen={props.piUiOpen}
+    />
+  );
+}
+
+/** The quiet line above the composer: what is happening, how long, what it costs. */
+function ChatFoot(props: ChatSurfaceProps): ReactElement {
+  return (
+    <ChatStatusLine
+      rows={props.rows}
+      model={props.composer.controls?.effectiveModel ?? null}
+      running={props.composer.running}
+      waiting={Boolean(pendingHandoff(props.rows))}
+      failed={lastTurnFailed(props.rows)}
+    />
+  );
+}
+
+/** The last assistant message in the chat ended on an error: say so in words, quietly. */
+function lastTurnFailed(rows: ChatSurfaceProps["rows"]): boolean {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (row?.kind !== "entry") continue;
+    const message = row.entry.message;
+    if (!message || message.role !== "assistant") continue;
+    return Boolean(message.errorMessage) && message.stopReason !== "aborted";
+  }
+  return false;
 }
 
 function ChatPiOverlays(props: ChatSurfaceProps): ReactElement | null {

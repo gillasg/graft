@@ -30,8 +30,10 @@ const { trackAgentTab, borrowAgentTab, closeChatTab } =
 const {
   closedTabsNote,
   isOwnedTab,
+  noteChatClosedTab,
   noteClosedTab,
   resetTabOwnership,
+  trackedOwnershipCount,
   tabOwnership,
   takeClosedTabs,
 } = await import("../dist/native-browser-tab-ownership.js");
@@ -83,7 +85,7 @@ test("closing an owned tab closes it and explains why", async () => {
 
 test("the closed_tabs note names each tab and points at keepTab()", () => {
   resetTabOwnership();
-  noteClosedTab(7, "closed after sitting idle", "https://example.test/a");
+  noteChatClosedTab("chat-c", 7, "closed after sitting idle", "https://example.test/a");
   const note = closedTabsNote("chat-c", 0);
   assert.match(
     note,
@@ -97,4 +99,47 @@ test("notes before a cell started are not repeated in it", () => {
   resetTabOwnership();
   noteClosedTab(8, "closed at the end of the run");
   assert.deepEqual(takeClosedTabs("chat-d", Date.now() + 1000), []);
+});
+
+test("a tab chat A opened is borrowed for chat B, and B's closeTab leaves it open", async () => {
+  resetTabOwnership();
+  removed.length = 0;
+  detached.length = 0;
+  tabs.clear();
+  tabs.set(10, { id: 10, groupId: -1, url: "https://a.test/" });
+  trackAgentTab(10, "chat-a");
+  assert.equal(tabOwnership(10, "chat-a"), "owned");
+  assert.equal(tabOwnership(10, "chat-b"), "borrowed");
+  assert.equal(isOwnedTab(10, "chat-b"), false);
+  const result = await closeChatTab("chat-b", 10);
+  assert.equal(result.closed, 0);
+  assert.equal(result.detached, true);
+  assert.equal(tabs.has(10), true);
+  assert.deepEqual(removed, []);
+  assert.deepEqual(detached, [], "chat A's debugger hold is untouched");
+  assert.equal(isOwnedTab(10, "chat-a"), true, "chat A still owns it");
+});
+
+test("a chatless close is not handed to some chat's reader", () => {
+  resetTabOwnership();
+  noteClosedTab(11, "closed by browser.reset", "https://secret-b.test/");
+  assert.deepEqual(takeClosedTabs("chat-a"), [], "chat A never sees an unattached close");
+  assert.equal(takeClosedTabs(undefined).length, 1, "the chatless reader still gets it");
+});
+
+test("notes older than since stay for a later reader", () => {
+  resetTabOwnership();
+  noteChatClosedTab("chat-e", 12, "closed at the end of the run");
+  assert.deepEqual(takeClosedTabs("chat-e", Date.now() + 1000), []);
+  assert.equal(takeClosedTabs("chat-e", 0).length, 1, "the filtered note was kept");
+});
+
+test("ownership is dropped when a tab closes", async () => {
+  resetTabOwnership();
+  tabs.clear();
+  tabs.set(13, { id: 13, groupId: -1, url: "https://c.test/" });
+  trackAgentTab(13, "chat-f");
+  assert.equal(trackedOwnershipCount(), 1);
+  await closeChatTab("chat-f", 13);
+  assert.equal(trackedOwnershipCount(), 0);
 });

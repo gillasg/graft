@@ -380,7 +380,7 @@ async function serve(cell: Cell, request: unknown): Promise<unknown> {
   try {
     const { chatId, toolCallId } = cell.run;
     const ran = executeLocalBrowserStep(cell.identity, chatId, toolCallId, cell.operationId, step);
-    const result = await sealStepResult(chatId, step, ran);
+    const result = await sealStepResult(chatId, step, ran, cell.run.cookieExport);
     if (result.kind === "tab") {
       await guardCellTab(cell, result.tab.target.tabId);
       const key = targetIdentity(result.tab.target);

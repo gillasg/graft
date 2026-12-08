@@ -16,6 +16,7 @@ import { setClosingTab } from "./evidence/dialogs.js";
 import {
   forgetTabOwnership,
   isOwnedTab,
+  tabOwnerChat,
   noteChatClosedTab,
   setTabOwnership,
   type ClosedTabReason,
@@ -62,7 +63,7 @@ export function trackAgentTab(
     ...(options.popup ? { popup: true } : {}),
   });
   // The agent opened this tab: the tidy-up may close it, and closing it really closes it.
-  setTabOwnership(tabId, "owned");
+  setTabOwnership(tabId, "owned", chatId);
   if (chatId) {
     const entry = stats.get(chatId) ?? { opened: 0, closed: 0, popups: 0 };
     entry.opened += 1;
@@ -244,7 +245,16 @@ export async function closeChatTab(
     forgetAgentTab(tabId);
     throw new Error(`TARGET_LOST: tab ${tabId} is already closed`);
   }
-  if (!isOwnedTab(tabId) && !agentOpenedTab(tabId)) {
+  const owner = tabOwnerChat(tabId) ?? tracked.get(tabId)?.chatId;
+  if (owner !== undefined && owner !== chatId) {
+    // Another chat's tab: this chat only borrowed it. Leave it, and its owner's hold, untouched.
+    return {
+      closed: 0,
+      detached: true,
+      note: `tab ${tabId} belongs to another chat, so browser.closeTab let it go and left it open`,
+    };
+  }
+  if (!isOwnedTab(tabId, chatId) && !agentOpenedTab(tabId)) {
     // Borrowed: hand it back, never close the user's tab.
     for (const tab of live) {
       const id = tab.id ?? tabId;

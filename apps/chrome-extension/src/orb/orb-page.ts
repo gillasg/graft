@@ -32,12 +32,12 @@ import {
   boxLine,
   cursorSteps,
   initialRun,
+  runDone as done,
   spotlightBox,
-  type BoxLine,
   type OrbRun,
 } from "./orb-run.js";
 import { OrbSession } from "./orb-session.js";
-import { SEND_HOLD_MS, escapeAction } from "./orb-box-rules.js";
+import { SEND_HOLD_MS, escapeAction, sameBoxLine, sameFooter } from "./orb-box-rules.js";
 import { loadDraft, rememberChat, rememberedChat, saveDraft, watchPanel } from "./orb-box-sync.js";
 import { playSound } from "./orb-sounds.js";
 import { OrbBox, islandState, type OrbTab, type OrbViewModel } from "./orb-view.js";
@@ -48,6 +48,8 @@ import { reportWrongInput } from "../answer-offer.js";
 import { openManage } from "../manage-tab.js";
 import { installBrowserPreview } from "../chat-browser-preview.js";
 import type { OrbShown } from "./orb-messages.js";
+import { instantPrompt, type InstantAction } from "./orb-instant.js";
+import { retireHint, takeHint } from "./orb-hint.js";
 import {
   applySummon,
   askSummon,
@@ -94,9 +96,6 @@ let update: ((next: ReactNode) => void) | undefined;
 /** The chat shown came from another tab's orb, not this tab's own. */
 let borrowed = false;
 let bootedAt = Number.POSITIVE_INFINITY;
-/** `Type / for Teach, Watch, Fill` shows on the first few summons, then never again. */
-const HINT_KEY = "graft-orb-hint-shown";
-const HINT_SUMMONS = 3;
 
 const session = new OrbSession(tabId, {
   event: (event) => {
@@ -453,20 +452,6 @@ function freeComposer(): void {
   focusPrompt();
 }
 
-function done(current: OrbRun): boolean {
-  return current.status === "done" || current.status === "error";
-}
-
-function sameFooter(current: OrbViewModel["footer"], next: OrbViewModel["footer"]): boolean {
-  return JSON.stringify(current ?? null) === JSON.stringify(next ?? null);
-}
-
-function sameBoxLine(current: BoxLine | undefined, next: BoxLine | null): boolean {
-  if (!current && !next) return true;
-  if (!current || !next) return false;
-  return current.text === next.text && current.more === next.more && current.title === next.title;
-}
-
 /** The box's ask, line and footer follow the run. */
 function syncBox(current: OrbRun): void {
   const ask = current.status === "needs" ? current.label : "";
@@ -613,6 +598,23 @@ function toSidePanel(): void {
  * ⌘↵: the panel opens beside this page on this chat (the keypress is the user gesture
  * sidePanel.open needs), and a draft goes there as the next message. Never automatic.
  */
+/**
+ * A selection chip. Copy code never leaves the browser; the rest ask the chat in the selection's
+ * own terms, with the picked text already attached as page context.
+ */
+async function instantAction(action: InstantAction): Promise<void> {
+  const text = model.target?.title ?? "";
+  if (!text.trim()) return;
+  const prompt = instantPrompt(action, text);
+  if (prompt) return submit(prompt);
+  try {
+    await navigator.clipboard.writeText(text.trim());
+    notice("Copied code");
+  } catch {
+    notice("Couldn't copy the code");
+  }
+}
+
 function promote(text?: string): void {
   const opened = openPanel(session.chatId);
   void opened.then((ok) => {
@@ -637,20 +639,14 @@ function copyAnswer(): void {
 }
 
 async function countHint(): Promise<void> {
-  const stored = (await chrome.storage.local.get(HINT_KEY).catch(() => ({}))) as Record<
-    string,
-    unknown
-  >;
-  const shown = Number(stored[HINT_KEY]) || 0;
-  model.hint = shown < HINT_SUMMONS;
+  model.hint = await takeHint();
   render();
-  if (model.hint) await chrome.storage.local.set({ [HINT_KEY]: shown + 1 }).catch(() => undefined);
 }
 
 function dismissHint(): void {
   model.hint = false;
   render();
-  void chrome.storage.local.set({ [HINT_KEY]: HINT_SUMMONS }).catch(() => undefined);
+  void retireHint();
 }
 
 function toTab(): void {
@@ -721,6 +717,7 @@ function view(): ReactNode {
         removeTarget(ux);
         focusPrompt();
       },
+      instant: (action) => void instantAction(action),
       hoverTarget: (on) =>
         toContent({ kind: "graft.orb.target", action: on ? "hover" : "unhover" }),
       pickTabs: () => void pickTabs(),

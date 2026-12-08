@@ -39,7 +39,10 @@ Returns ready, empty, loading, login, challenge, not-found or error with the evi
 "browserkit check <url> --ready" adds it to a site check.`,
   cookies: `Cookies (browserkit cookies *)
 List, set, delete and clear by --domain or --url. Values are hidden unless --values; nothing is
-sent anywhere.`,
+sent anywhere. \`cookies export\` seals every value to graft-sealed:…, so an agent sees names, not
+tokens. A person who needs the real values runs \`cookies export --domain <host> --raw --out <file>\`:
+they go into that owner-only file and nothing is printed. \`session detach\` uses the same private
+file to save a session, then clears only Chrome's cookies so another account can sign in.`,
   surface: `Browser surface (page.*)
 page.html({stripScripts}) rendered HTML; page.state() url/title/scroll/forms/counts; page.find(text)
 page search; page.styles(selector) computed styles; page.diagnoseFrames()/page.frame()/page.mainFrame();

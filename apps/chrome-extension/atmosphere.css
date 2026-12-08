@@ -317,6 +317,66 @@ body[data-host="panel"] .home-start {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.project-instructions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+  text-align: left;
+}
+.project-instructions > span {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.project-instructions textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--graft-r-lg);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+.project-instructions textarea:focus-visible {
+  border-color: var(--graft-c-5799cb);
+  outline: 0;
+}
+.project-files {
+  border: 1px solid var(--line);
+  border-radius: var(--graft-r-lg);
+  padding: 16px 20px;
+  text-align: left;
+}
+.project-files ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.project-files li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.project-files li span:first-child {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-file-size {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.project-files p {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
 .create-project-dialog footer {
   display: flex;
   justify-content: flex-end;

@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { SidebarIcon } from "./sidebar-icons.js";
 import { SidebarChatMenu } from "./sidebar-chat-menu.js";
 export interface SidebarChatItemProps {
-  chat: { chatId: string; title: string; pinned: boolean };
+  chat: { chatId: string; title: string; pinned: boolean; projectId?: string | null };
   current?: boolean | undefined;
   onOpen(chatId: string): void;
   onPin?(): void;
@@ -44,7 +44,7 @@ export function SidebarChatItem(props: SidebarChatItemProps): ReactElement {
             <SidebarIcon kind="delete" />
           </button>
         )}
-        <SidebarChatMenu chatId={props.chat.chatId} />
+        <SidebarChatMenu chatId={props.chat.chatId} projectId={props.chat.projectId} />
       </div>
     </div>
   );

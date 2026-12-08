@@ -1,9 +1,11 @@
 import { askCore, handleCompanionResult, listenToCompanions } from "./companion-requests.js";
+import { PERMISSION_MODE_KEY } from "@graft/protocol";
 import { authenticate } from "@browserkit/engine/native-authenticate";
 import { configureEngine } from "@browserkit/engine/engine-config";
 import { registerSetting } from "@browserkit/engine/native-browser-settings";
 import { presentBrowserTask } from "@browserkit/engine/native-browser-layout";
 import { installBoosts } from "@browserkit/engine/native-browser-boosts";
+import { setPreviewVisible } from "@browserkit/engine/native-browser-preview";
 import { installManageOnFirstRun } from "./manage-tab.js";
 import { installSiteFacts } from "./site-facts-worker.js";
 import { installEngineListeners } from "@browserkit/engine/native-engine-install";
@@ -15,6 +17,7 @@ import {
 } from "./agent-tab-view.js";
 import { handleOpenChatMessage } from "./native-worker-open-chat.js";
 import { installOrb } from "./orb/orb-worker.js";
+import { askInPanel, installOmnibox } from "./omnibox.js";
 import { installSiteAnswers } from "./orb/orb-site.js";
 import { installBrowseLearning } from "./browse-learning.js";
 import { handleSettingsMessage } from "./native-worker-settings.js";
@@ -115,6 +118,13 @@ configureEngine({
   recordAgentTabs: () => readAgentFlag(RECORD_AGENT_TABS_KEY),
   agentGlow: () => Promise.resolve(true),
   agentGlowColor: () => Promise.resolve("#7c5cff"),
+  // Read-only permissions refuse every page write, in every tab, for every run.
+  pageWritesLocked: async () => {
+    const stored = (await chrome.storage.local
+      .get(PERMISSION_MODE_KEY)
+      .catch(() => ({}))) as Record<string, unknown>;
+    return stored[PERMISSION_MODE_KEY] === "read-only";
+  },
 });
 // Graft's own view settings, beside the engine's, for browser.settings() when the user asks.
 registerSetting("agentInFront", {
@@ -138,6 +148,27 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) =>
 chrome.runtime.onMessage.addListener((request: { kind?: unknown } | null, sender, reply) => {
   if (request?.kind !== "graft.native.health" || sender.id !== chrome.runtime.id) return;
   reply({ startupFailures });
+});
+// "Handle with Graft" on Gmail, Slack and X: the page's pill asks for a chat about this page.
+chrome.runtime.onMessage.addListener((request: unknown, sender) => {
+  const message = request as { kind?: unknown; url?: unknown; label?: unknown } | null;
+  if (message?.kind !== "graft.remix.open" || sender.id !== chrome.runtime.id) return;
+  const url = typeof message.url === "string" ? message.url : "";
+  if (!/^https?:/i.test(url)) return;
+  const label = typeof message.label === "string" ? message.label : "Handle this page with Graft";
+  void askInPanel(`${label} (${url})`).catch(() => undefined);
+});
+// A preview card that scrolled out of view asks its tab's capture loop to pause.
+chrome.runtime.onMessage.addListener((request: unknown, sender) => {
+  const message = request as {
+    kind?: unknown;
+    chatId?: unknown;
+    tabId?: unknown;
+    visible?: unknown;
+  } | null;
+  if (message?.kind !== "graft.browser.preview.visible" || sender.id !== chrome.runtime.id) return;
+  if (typeof message.chatId !== "string" || !Number.isSafeInteger(message.tabId)) return;
+  setPreviewVisible(message.chatId, message.tabId as number, message.visible !== false);
 });
 // A clicked thumbnail on a Chat page opens that agent tab in Split View beside the Chat.
 chrome.runtime.onMessage.addListener((request: unknown, sender) => {
@@ -167,6 +198,7 @@ attempt(
 );
 attempt("context menus", () => installNativeBrowserContextMenus(() => ensureInventoryExecutor()));
 attempt("orb", () => installOrb());
+attempt("omnibox", () => installOmnibox());
 attempt("site answers", () => installSiteAnswers());
 attempt("browse learning", () => installBrowseLearning());
 attempt("manage tab", () => installManageOnFirstRun());

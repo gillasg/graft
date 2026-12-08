@@ -1,5 +1,40 @@
 export { mountGraftUi } from "./mount.js";
 export { ChatSurface, type ChatSurfaceProps } from "./chat-surface.js";
+export {
+  snapshotHtml,
+  snapshotMarkdown,
+  snapshotTurns,
+  snapshotFileName,
+} from "./chat-snapshot.js";
+export { SnapshotShareButton } from "./snapshot-share.js";
+export { RemixSettings, REMIX_SETTING_KEY } from "./remix-settings.js";
+export { FirstRunSetup, MacLauncherCard, setupChecks, type SetupCheck } from "./first-run-setup.js";
+export { DraftPreviewCard, parseDraftPreview, type DraftPreview } from "./draft-preview.js";
+export {
+  PERMISSION_CHANGED_EVENT,
+  PermissionModeChip,
+  PermissionModeSettings,
+  readPermissionMode,
+  usePermissionMode,
+  writePermissionMode,
+} from "./permission-mode-control.js";
+export { requestProject, newProjectChat } from "./project-requests.js";
+export {
+  PARKED_EVENT,
+  parkedChat,
+  parkedChats,
+  parkChat,
+  unparkChat,
+  type ParkedChat,
+} from "./chat-parking.js";
+export {
+  ChatStatusLine,
+  transcriptSpend,
+  transcriptUsage,
+  workedFor,
+  statusWord,
+  type ChatStatusLineProps,
+} from "./chat-status-line.js";
 export { ChatSwitcher, type ChatSwitcherProps } from "./chat-switcher.js";
 export { invokePiCommand, UI_BUILTIN_COMMANDS } from "./pi-native-command.js";
 export {

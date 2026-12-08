@@ -83,7 +83,12 @@ export {
 } from "./chat-messages.js";
 export * from "./image-asset.js";
 
-export { ProjectSchema, type ProjectDto } from "./projects.js";
+export {
+  ProjectFileSchema,
+  ProjectSchema,
+  type ProjectDto,
+  type ProjectFileDto,
+} from "./projects.js";
 
 export * from "./core-client.js";
 export * from "./mcp-protocol.js";
@@ -95,6 +100,8 @@ export {
 } from "./companion.js";
 
 export * from "./rewind.js";
+export * from "./model-pricing.js";
+export * from "./permission-mode.js";
 export * from "./secret-scrub.js";
 export * from "./sign-in-settings.js";
 export {

@@ -3,16 +3,20 @@
 // work on the tab in front shows no thumbnail at all. Work in another tab shows a compact live
 // tile, the size of the send button, in the side panel's work area and in the cursor box; a click
 // morphs it to the full width with the tab's title and a Jump to tab, and it melts away when the
-// work there ends.
+// work there ends. A card scrolled out of view asks the engine to pause: no offscreen capture.
 interface PreviewMessage {
   kind: "graft.browser.preview";
   chatId: string;
   tabId: number;
   view?: "split" | "thumbnails";
   latest?: boolean;
+  /** connecting | live | paused | unavailable | idle. */
+  state?: string;
+  firstframe?: boolean;
+  topTone?: "light" | "dark";
   title: string;
   url: string;
-  image: string | null;
+  image?: string | null;
 }
 
 const MELT_MS = 240;
@@ -28,13 +32,61 @@ export function installBrowserPreview(
   strip.className = "graft-browser-previews";
   mount.append(strip);
   const cards = new Map<number, HTMLDivElement>();
+  const observer = new IntersectionObserver(
+    (entries) => {
+      const id = current();
+      if (!id) return;
+      for (const entry of entries) {
+        const tabId = Number((entry.target as HTMLElement).dataset.tabId);
+        if (!Number.isSafeInteger(tabId)) continue;
+        void chrome.runtime
+          .sendMessage({
+            kind: "graft.browser.preview.visible",
+            chatId: id,
+            tabId,
+            visible: entry.isIntersecting && !document.hidden,
+          })
+          .catch(() => undefined);
+      }
+    },
+    { threshold: 0.01 },
+  );
+  document.addEventListener("visibilitychange", () => {
+    const id = current();
+    if (!id) return;
+    for (const card of cards.values()) {
+      const tabId = Number(card.dataset.tabId);
+      if (!Number.isSafeInteger(tabId)) continue;
+      void chrome.runtime
+        .sendMessage({
+          kind: "graft.browser.preview.visible",
+          chatId: id,
+          tabId,
+          visible: !document.hidden,
+        })
+        .catch(() => undefined);
+    }
+  });
   chrome.runtime.onMessage.addListener((message: PreviewMessage) => {
     const id = current();
     if (message?.kind !== "graft.browser.preview" || !id || message.chatId !== id) return;
     strip.dataset.view = message.view ?? "split";
-    if (!message.image) return melt(cards, message.tabId);
-    show(cardFor(cards, message.tabId, id, strip), cards, message);
+    // A state-only update (paused, connecting) carries no image at all.
+    if (message.image === undefined) {
+      const existing = cards.get(message.tabId);
+      if (existing) applyState(existing, message);
+      return;
+    }
+    if (message.image === null) return melt(cards, message.tabId);
+    const card = cardFor(cards, message.tabId, id, strip);
+    observer.observe(card);
+    show(card, cards, message);
   });
+}
+
+function applyState(card: HTMLDivElement, message: PreviewMessage): void {
+  card.dataset.state = message.state ?? "";
+  if (message.topTone) card.dataset.topTone = message.topTone;
 }
 
 function cardFor(
@@ -58,9 +110,13 @@ function show(
   message: PreviewMessage,
 ): void {
   card.dataset.view = message.view ?? "split";
+  applyState(card, message);
   if (message.latest) for (const other of cards.values()) other.classList.remove("latest");
   card.classList.toggle("latest", Boolean(message.latest));
-  (card.querySelector("img") as HTMLImageElement).src = message.image ?? "";
+  const image = card.querySelector("img") as HTMLImageElement;
+  image.src = message.image ?? "";
+  // The poster frame fades in rather than popping from a blank tile.
+  if (message.firstframe) image.dataset.firstframe = "true";
   (card.querySelector(".graft-preview-title") as HTMLSpanElement).textContent =
     message.title || hostOf(message.url) || "Working in another tab";
 }
@@ -77,6 +133,8 @@ function melt(cards: Map<number, HTMLDivElement>, tabId: number): void {
 function createCard(tabId: number, chatId: string, strip: HTMLElement): HTMLDivElement {
   const card = document.createElement("div");
   card.className = "graft-browser-preview";
+  card.dataset.tabId = String(tabId);
+  card.dataset.state = "connecting";
   card.innerHTML =
     '<button type="button" class="graft-preview-thumb" aria-expanded="false">' +
     '<img alt="" /></button>' +

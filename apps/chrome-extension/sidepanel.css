@@ -154,6 +154,63 @@ body {
   color: var(--panel-text);
   text-align: center;
 }
+.panel-chat-state {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--graft-r-full);
+  color: var(--panel-muted);
+  font-size: var(--graft-fs-xs);
+  white-space: nowrap;
+}
+.panel-chat-state[data-kind="waiting"] {
+  color: var(--panel-text);
+}
+.picker-chat-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-chat-state {
+  flex: none;
+  margin-left: var(--graft-s-2);
+  color: var(--panel-muted);
+  font-size: var(--graft-fs-xs);
+}
+.picker-bulk-check {
+  flex: 0 0 16px;
+  color: var(--panel-text);
+}
+.picker-bulk {
+  padding: var(--graft-s-1) var(--graft-s-2);
+}
+.picker-select-toggle {
+  color: var(--panel-muted);
+  background: transparent;
+  font-size: var(--graft-fs-sm);
+  text-align: left;
+}
+.picker-bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--graft-s-2);
+  flex-wrap: wrap;
+}
+.picker-bulk-count {
+  color: var(--panel-muted);
+  font-size: var(--graft-fs-xs);
+}
+.picker-bulk-actions select,
+.picker-bulk-actions button {
+  height: 26px;
+  padding: 0 var(--graft-s-2);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--graft-r-sm);
+  background: transparent;
+  color: var(--panel-text);
+  font-size: var(--graft-fs-xs);
+}
 .picker-empty {
   margin: 0;
   padding: var(--graft-s-3) var(--graft-s-2);

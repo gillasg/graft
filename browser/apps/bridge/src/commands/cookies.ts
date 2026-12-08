@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { BridgeClient } from "../client.js";
 import { flag, has, type Args } from "../args.js";
 import { out } from "../output.js";
@@ -29,6 +30,24 @@ const SCRIPT = `(async () => {
 
 function run(script: string, filter: Record<string, unknown>, body: string): Promise<unknown> {
   return inBrowser(SCRIPT.replace("__FILTER__", JSON.stringify(filter)).replace("__BODY__", body));
+}
+
+/**
+ * Has the bridge write one domain's raw cookies to a private file (mode 0600). The values never
+ * travel back over the socket: the answer is only the count and the path.
+ */
+export async function exportCookiesToFile(
+  domain: string,
+  outPath: string,
+): Promise<{ count: number; path: string }> {
+  const bridge = await BridgeClient.connect();
+  try {
+    const reply = await bridge.request("cookies.exportFile", { domain, out: resolve(outPath) });
+    if (reply.error) throw new Error(String(reply.error));
+    return { count: Number(reply.count), path: String(reply.path) };
+  } finally {
+    bridge.close();
+  }
 }
 
 async function list(args: Args): Promise<number> {
@@ -108,12 +127,33 @@ async function remove(args: Args): Promise<number> {
   return 0;
 }
 
+/**
+ * Raw cookies for the user's own use. The file is the only place a value lands: nothing is
+ * printed, so no session token reaches the terminal or an agent's context.
+ */
+async function exportRaw(args: Args, outPath: string): Promise<number> {
+  const domain = flag(args, "domain");
+  if (!domain) throw new Error("Raw export needs --domain <host>");
+  const result = await exportCookiesToFile(domain, outPath);
+  out(`Wrote ${result.count} cookies for ${domain} to ${result.path} (owner-only, mode 0600).`);
+  return 0;
+}
+
 async function cookies(args: Args): Promise<number> {
   const action = args.positional[0] ?? "list";
   if (action === "list") return list(args);
-  // A session handed to an app: every cookie with its value (HttpOnly too), as JSON.
-  if (action === "export")
+  if (action === "export") {
+    const raw = has(args, "raw");
+    const outPath = flag(args, "out");
+    // Raw values only ever go to a file, and only when the user asked for both flags.
+    if (raw !== (outPath !== undefined))
+      throw new Error(
+        "Raw export needs both flags: browserkit cookies export --domain <host> --raw --out <file>",
+      );
+    if (raw && outPath) return exportRaw(args, outPath);
+    // A session handed to an app: every cookie with its value (HttpOnly too), as JSON.
     return list({ ...args, flags: { ...args.flags, values: true, json: true } });
+  }
   if (action === "set") return set(args);
   if (action === "clear") return clear(args);
   if (action === "delete" || action === "remove") return remove(args);
@@ -127,12 +167,20 @@ export const cookiesCommand: Command = {
   group: "Browser",
   summary: "list, set, clear or delete cookies for a site",
   help: `Usage: browserkit cookies list --domain <host> [--values] [--json]
-       browserkit cookies export --domain <host>       every cookie with its value (HttpOnly too) as JSON
+       browserkit cookies export --domain <host> [--json]
+                                                    every cookie as JSON, values sealed
+       browserkit cookies export --domain <host> --raw --out <file>
+                                                    every cookie with its real value, written to a
+                                                    private file (mode 0600); nothing is printed
        browserkit cookies set --domain <host> --name <name> --value <value> [--path /] [--secure] [--http-only]
        browserkit cookies delete --name <name> --domain <host> [--json]
        browserkit cookies clear --domain <host> [--json]
 
-Values are hidden unless --values is passed, so a listing does not put a session token in your
-terminal by accident. Uses the open browser; the active tab is only borrowed to answer.`,
+A plain export seals every value to an opaque graft-sealed:… placeholder, so an agent reading it
+can see which cookies exist but never the raw HttpOnly token. For the real values, a person runs
+--raw together with --out <file>: the values go straight into that file, which only its owner can
+read (mode 0600), and the terminal shows just a count. --raw without --out is refused, so a token
+can never land in stdout, stderr or a transcript by accident. Uses the open browser; the active
+tab is only borrowed to answer.`,
   run: cookies,
 };

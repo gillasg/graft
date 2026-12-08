@@ -1,4 +1,4 @@
-// Whose tab is it? A tab the agent opened is owned: the tidy-up may close it, and closing it closes
+// Whose tab is it? A tab the agent opened is owned by the chat that opened it: the tidy-up may close it, and closing it closes
 // it. A tab the user already had (attached, or acted on in place) is borrowed: the agent may read
 // and drive it, but closing it only lets go — the user's tab stays open. Every close that the
 // agent does make is explained once, so the model can say why a tab it was using went away.
@@ -19,35 +19,57 @@ export interface ClosedTabNote {
   at: number;
 }
 
-const ownership = new Map<number, TabOwnership>();
+/** A tab's ownership and, for an owned tab, the chat that opened it: only that chat owns it. */
+const ownership = new Map<number, { kind: TabOwnership; chatId?: string }>();
 const closed = new Map<string, ClosedTabNote[]>();
 
 /** How many close notes one chat keeps, for its next cell's note. */
 const MAX_NOTES_PER_CHAT = 20;
-/** A channel is the chat id, or a tab owner key when the caller has no chat. */
+/** The channel for closes with no chat; only a reader without a chat sees them. */
 const CHATLESS = "";
 
-export function setTabOwnership(tabId: number, ownershipKind: TabOwnership): void {
-  ownership.set(tabId, ownershipKind);
+export function setTabOwnership(tabId: number, ownershipKind: TabOwnership, chatId?: string): void {
+  ownership.set(tabId, { kind: ownershipKind, ...(chatId ? { chatId } : {}) });
 }
 
-export function tabOwnership(tabId: number): TabOwnership | undefined {
-  return ownership.get(tabId);
+/**
+ * The tab's ownership as `chatId` sees it: a tab another chat opened is borrowed for this one.
+ * Without a chat id the answer is the tab's own kind.
+ */
+export function tabOwnership(tabId: number, chatId?: string): TabOwnership | undefined {
+  const entry = ownership.get(tabId);
+  if (!entry) return undefined;
+  if (entry.kind === "owned" && chatId !== undefined && entry.chatId !== undefined)
+    return entry.chatId === chatId ? "owned" : "borrowed";
+  return entry.kind;
 }
 
-/** True only for a tab the agent opened; an unknown tab belongs to the user. */
-export function isOwnedTab(tabId: number): boolean {
-  return ownership.get(tabId) === "owned";
+/** The chat that opened an owned tab, if one did. */
+export function tabOwnerChat(tabId: number): string | undefined {
+  const entry = ownership.get(tabId);
+  return entry?.kind === "owned" ? entry.chatId : undefined;
+}
+
+/**
+ * True only for a tab the agent opened, and (given a chat) only for the chat that opened it; an
+ * unknown tab belongs to the user.
+ */
+export function isOwnedTab(tabId: number, chatId?: string): boolean {
+  return tabOwnership(tabId, chatId) === "owned";
 }
 
 export function forgetTabOwnership(tabId: number): void {
   ownership.delete(tabId);
 }
 
+/** How many tabs carry an ownership entry (a closed tab must not keep one). */
+export function trackedOwnershipCount(): number {
+  return ownership.size;
+}
+
 /** Records that a tab closed, with the sentence that explains it. */
 export function noteClosedTab(tabId: number, reason: ClosedTabReason, url?: string): void {
-  const key = CHATLESS;
-  add(key, { tabId, reason, at: Date.now(), ...(url ? { url } : {}) });
+  add(CHATLESS, { tabId, reason, at: Date.now(), ...(url ? { url } : {}) });
 }
 
 /** Records a close against a chat, so that chat's next result can say what happened. */
@@ -68,19 +90,20 @@ function add(key: string, note: ClosedTabNote): void {
 }
 
 /**
- * The tabs that closed since `since`, for a cell's `closed_tabs` note: the chat's own closes plus
- * any tab closed without a chat. Reading drains them, so a close is explained exactly once.
+ * The tabs this chat closed since `since`, for a cell's `closed_tabs` note. Each chat reads only
+ * its own channel (a chatless reader, the chatless one), so one chat never sees another's tabs.
+ * Reading drains what it returns; notes older than `since` stay for a later reader.
  */
 export function takeClosedTabs(chatId: string | undefined, since = 0): ClosedTabNote[] {
-  const notes = [...(closed.get(chatId ?? CHATLESS) ?? []), ...(closed.get(CHATLESS) ?? [])]
-    .filter((note) => note.at >= since)
-    .sort((a, b) => a.at - b.at);
-  const deduped = notes.filter(
+  const key = chatId ?? CHATLESS;
+  const all = closed.get(key) ?? [];
+  const notes = all.filter((note) => note.at >= since).sort((a, b) => a.at - b.at);
+  const kept = all.filter((note) => note.at < since);
+  if (kept.length) closed.set(key, kept);
+  else closed.delete(key);
+  return notes.filter(
     (note, index) => notes.findIndex((other) => other.tabId === note.tabId) === index,
   );
-  if (chatId) closed.delete(chatId);
-  closed.delete(CHATLESS);
-  return deduped;
 }
 
 /** The `closed_tabs` line appended to a browser_code result, or "" when nothing closed. */
