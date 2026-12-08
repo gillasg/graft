@@ -270,6 +270,8 @@ export interface PiNestedCallProjection {
 export interface PiEntryProjection extends PiEntrySummary {
   timestamp: string;
   message: PiMessageProjection | null;
+  /** USD spent outside the chat's own turns (a decision check, a subagent), on a usage entry. */
+  sideSpendUsd?: number;
 }
 
 export type PiRunState = "idle" | "running-unconfirmed" | "uncertain" | "needs_attention";
@@ -352,6 +354,11 @@ export interface PiSessionPort {
     messages: { role: string; content: string }[],
     choice?: { model?: string; thinking?: string },
   ): Promise<string>;
+  /** One closed-set decision (yes/no, a choice, a score) with the decision model. */
+  classifyDecision?(context: {
+    state: Record<string, unknown>;
+    questions: Record<string, Record<string, unknown>>;
+  }): Promise<Record<string, unknown>>;
   /** One tool-calling completion with the model new chats use (the CLI's AI commands). */
   completeTools?(context: {
     systemPrompt: string;

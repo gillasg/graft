@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { AuthType, Models, ModelsStore } from "@earendil-works/pi-ai";
 import { createGraftModelRuntime, refreshInBackground } from "@graft/pi-adapter";
 import {
+  availableDecisionModels,
   availableModels,
   providerStatuses,
   suggestDefaultModel,
@@ -30,6 +31,9 @@ export interface LoginState {
   /** Chat models from every connected provider. */
   models: ModelSummary[];
   defaultModel?: ModelChoice;
+  /** Decision models (closed-set yes/no, choice and score questions) from connected providers. */
+  decisionModels: ModelSummary[];
+  decisionModel?: ModelChoice;
 }
 
 const FINISHED_SESSION_TTL_MS = 10 * 60_000;
@@ -69,14 +73,20 @@ export class LoginService extends EventEmitter {
 
   async state(): Promise<LoginState> {
     const models = await this.models();
-    const [providers, available, defaultModel] = await Promise.all([
+    const [providers, available, defaultModel, decisionModels, decisionModel] = await Promise.all([
       providerStatuses(models, this.store),
       availableModels(models),
       this.settings.defaultModel(),
+      availableDecisionModels(models),
+      this.settings.decisionModel(),
     ]);
-    return defaultModel
-      ? { providers, models: available, defaultModel }
-      : { providers, models: available };
+    return {
+      providers,
+      models: available,
+      decisionModels,
+      ...(defaultModel ? { defaultModel } : {}),
+      ...(decisionModel ? { decisionModel } : {}),
+    };
   }
 
   /** Starts a provider's sign-in. A sign-in already running for that provider is cancelled. */
@@ -119,6 +129,14 @@ export class LoginService extends EventEmitter {
     if (choice && !models.getModel(choice.provider, choice.model))
       throw new LoginError(`Unknown model ${choice.provider}/${choice.model}`);
     await this.settings.setDefaultModel(choice);
+    this.emit("change");
+  }
+
+  async setDecisionModel(choice: ModelChoice | undefined): Promise<void> {
+    const models = await this.models();
+    if (choice && !models.getModelOfType("classifier", choice.provider, choice.model))
+      throw new LoginError(`Unknown decision model ${choice.provider}/${choice.model}`);
+    await this.settings.setDecisionModel(choice);
     this.emit("change");
   }
 

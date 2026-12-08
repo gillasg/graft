@@ -107,6 +107,10 @@ export class DaemonHost {
     };
   }
 
+  async decide(state: Json, questions: Json): Promise<Json> {
+    return (await this.connect()).classify({ state, questions });
+  }
+
   async blocked(
     action: "read" | "add" | "remove",
     site?: string,

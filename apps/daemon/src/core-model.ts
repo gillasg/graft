@@ -1,4 +1,8 @@
-import { CoreModelCompleteRequestSchema, CoreModelCompleteResultSchema } from "@graft/protocol";
+import {
+  CoreModelClassifyRequestSchema,
+  CoreModelCompleteRequestSchema,
+  CoreModelCompleteResultSchema,
+} from "@graft/protocol";
 import { WebSocket } from "ws";
 import type { ChatService } from "./chat-service.js";
 import { messageOf } from "./core-browser.js";
@@ -16,6 +20,28 @@ export function handleModelComplete(
   if (!request.success) return false;
   const { requestId, systemPrompt, messages, tools } = request.data;
   void service.modelCompleteTools({ systemPrompt, messages, tools }).then(
+    (message) =>
+      send(socket, {
+        kind: "core.model.result",
+        requestId,
+        message: JSON.parse(JSON.stringify(message)) as Record<string, unknown>,
+      }),
+    (error: unknown) =>
+      send(socket, { kind: "core.model.result", requestId, error: messageOf(error) }),
+  );
+  return true;
+}
+
+/** `graft decide`: one closed-set question to the decision model, answered as `message`. */
+export function handleModelClassify(
+  socket: WebSocket,
+  candidate: unknown,
+  service: ChatService,
+): boolean {
+  const request = CoreModelClassifyRequestSchema.safeParse(candidate);
+  if (!request.success) return false;
+  const { requestId, state, questions } = request.data;
+  void service.modelClassify({ state, questions }).then(
     (message) =>
       send(socket, {
         kind: "core.model.result",

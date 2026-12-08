@@ -3,6 +3,7 @@ import type { PiEntryCategory, PiEntryProjection, PiMessageProjection } from "@g
 import { projectRoutineSettlement, PI_ROUTINE_SETTLEMENT_TYPE } from "./pi-routine.js";
 import { projectCustomMessage, projectMessage } from "./pi-message-projection.js";
 import type { SignInCodes } from "./sign-in-codes.js";
+import { usageLine } from "./usage-ledger.js";
 
 export function toEntryProjection(entry: SessionEntry, codes?: SignInCodes): PiEntryProjection {
   const category = categoryOf(entry);
@@ -12,12 +13,17 @@ export function toEntryProjection(entry: SessionEntry, codes?: SignInCodes): PiE
     message = projectCustomMessage(entry.customType, entry.details);
   if (entry.type === "custom")
     message = projectRoutineSettlement(entry.customType, entry.data) ?? null;
+  const side =
+    entry.type === "usage"
+      ? usageLine(entry.kind, { provider: entry.provider, id: entry.model }, entry)?.cost
+      : undefined;
   return {
     entryId: entry.id,
     parentEntryId: entry.parentId,
     category,
     timestamp: entry.timestamp,
     message,
+    ...(side ? { sideSpendUsd: side } : {}),
   };
 }
 

@@ -1,5 +1,5 @@
 diff --git a/dist/core/extensions/loader.js b/dist/core/extensions/loader.js
-index 7178a02..3186906 100644
+index d8f5ee1..306f950 100644
 --- a/dist/core/extensions/loader.js
 +++ b/dist/core/extensions/loader.js
 @@ -97,10 +97,10 @@ export function clearExtensionCache() {
@@ -16,7 +16,7 @@ index 7178a02..3186906 100644
      extensionCacheCwd = resolvedCwd;
      return { cwd: resolvedCwd, generation: extensionCacheGeneration };
  }
-@@ -480,9 +480,7 @@ function createExtensionAPI(extension, runtime, cwd, eventBus) {
+@@ -485,9 +485,7 @@ function createExtensionAPI(extension, runtime, cwd, eventBus) {
      };
  }
  function isCurrentCacheToken(cacheToken) {
@@ -28,7 +28,7 @@ index 7178a02..3186906 100644
  async function loadExtensionModule(extensionPath, cacheToken) {
      if (isCurrentCacheToken(cacheToken)) {
 diff --git a/dist/core/sdk.js b/dist/core/sdk.js
-index d616902..5a728e4 100644
+index 0d86c87..82169ce 100644
 --- a/dist/core/sdk.js
 +++ b/dist/core/sdk.js
 @@ -82,7 +82,9 @@ export async function createAgentSession(options = {}) {
@@ -43,18 +43,18 @@ index d616902..5a728e4 100644
      let model = options.model;
      let modelFallbackMessage;
 diff --git a/dist/core/session-manager.js b/dist/core/session-manager.js
-index 92cc26e..0f08858 100644
+index af9485d..52bcb7f 100644
 --- a/dist/core/session-manager.js
 +++ b/dist/core/session-manager.js
-@@ -805,8 +805,6 @@ export class SessionManager {
+@@ -824,8 +824,6 @@ export class SessionManager {
          if (!this.persist || !this.sessionFile)
              return;
          if (!this.flushed) {
 -            if (!this._hasConversation())
 -                return;
+             mkdirSync(dirname(this.sessionFile), { recursive: true });
              const fd = openSync(this.sessionFile, "wx");
              try {
-                 for (const e of this.fileEntries) {
 diff --git a/dist/extensions/mcp/index.d.ts b/dist/extensions/mcp/index.d.ts
 index 2ee96fa..2589a56 100644
 --- a/dist/extensions/mcp/index.d.ts
@@ -116,7 +116,7 @@ index 073dcb0..f42c4f5 100644
          const subscribe = (listener) => {
              listeners.add(listener);
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index bb8acdb..57b64d9 100644
+index 69cd52b..9211bfb 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -29,8 +29,8 @@ export { hasTrustRequiringProjectResources, type ProjectTrustDecision, ProjectTr
@@ -131,7 +131,7 @@ index bb8acdb..57b64d9 100644
  export { type MainOptions, main } from "./main.ts";
  export { InteractiveMode, type InteractiveModeOptions, type JsonAgentSessionEvent, type ModelInfo, type PrintModeOptions, RpcClient, type RpcClientOptions, type RpcCommand, type RpcEventListener, type RpcExtensionUIRequest, type RpcExtensionUIResponse, type RpcResponse, type RpcSessionState, runPrintMode, runRpcMode, } from "./modes/index.ts";
 diff --git a/dist/index.js b/dist/index.js
-index ab5cfcc..3a3f75c 100644
+index 592c645..fa1e608 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -34,6 +34,7 @@ export { VIRTUAL_MODEL_STATE_ENTRY, } from "./core/virtual-models.js";

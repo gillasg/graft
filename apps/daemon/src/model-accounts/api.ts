@@ -29,6 +29,7 @@ const routes: [method: string, pattern: RegExp, handler: Handler][] = [
   ["POST", /^\/api\/logins\/([\w-]+)\/cancel$/, cancelLogin],
   ["POST", /^\/api\/logout$/, logout],
   ["POST", /^\/api\/default-model$/, setDefaultModel],
+  ["POST", /^\/api\/decision-model$/, setDecisionModel],
   ["POST", /^\/api\/done$/, finish],
 ];
 
@@ -129,6 +130,20 @@ async function setDefaultModel(
       ? undefined
       : { provider: stringField(body, "provider"), model: stringField(body, "model") };
   await context.service.setDefaultModel(choice);
+  sendJson(response, 200, { ok: true });
+}
+
+async function setDecisionModel(
+  context: ApiContext,
+  request: IncomingMessage,
+  response: ServerResponse,
+) {
+  const body = await readJsonBody(request);
+  const choice =
+    body.provider === undefined && body.model === undefined
+      ? undefined
+      : { provider: stringField(body, "provider"), model: stringField(body, "model") };
+  await context.service.setDecisionModel(choice);
   sendJson(response, 200, { ok: true });
 }
 

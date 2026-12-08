@@ -5,6 +5,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { liveViewHtml } from "./live-view-html.js";
+import { loopbackHosts, loopbackRefusal } from "./loopback-guard.js";
 
 export interface LiveViewOptions {
   title?: string;
@@ -150,7 +151,7 @@ export async function startLiveView(options: LiveViewOptions = {}): Promise<Live
   });
   const { port } = server.address() as AddressInfo;
   const base = `http://127.0.0.1:${port}`;
-  hosts.add(`127.0.0.1:${port}`).add(`localhost:${port}`);
+  for (const host of loopbackHosts(port)) hosts.add(host);
   return {
     url: `${base}/`,
     // The token rides in the fragment: browsers never send it to the server or in a referrer.
@@ -217,8 +218,8 @@ function read(req: IncomingMessage, res: ServerResponse, ctx: Route, url: URL): 
 }
 
 async function route(req: IncomingMessage, res: ServerResponse, ctx: Route): Promise<void> {
-  if (!ctx.hosts.has(String(req.headers.host ?? "").toLowerCase()))
-    return send(res, 421, { error: "wrong host: open the viewer at 127.0.0.1 or localhost" });
+  const refused = loopbackRefusal(req, ctx.hosts);
+  if (refused) return send(res, refused.status, { error: refused.error });
   const url = new URL(req.url ?? "/", "http://127.0.0.1");
   const path = url.pathname;
   if (req.method === "GET" && path === "/") {

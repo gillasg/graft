@@ -71,3 +71,10 @@ export type {
 } from "@graft/domain";
 
 export { setPermissionMode, currentPermissionMode } from "./permission-mode-state.js";
+export {
+  chooseDecisionModel,
+  classifyDecision,
+  DECISION_MODELS,
+  decisionUsage,
+} from "./decision-model.js";
+export { frameUntrusted, untrustedOutputFrame } from "./untrusted-output-frame.js";

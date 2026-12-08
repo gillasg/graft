@@ -19,6 +19,8 @@ import { browserAbilitySearch } from "./browser-ability-search.js";
 import { signInCodeGuard } from "./sign-in-code-guard.js";
 import { leakedToolCallGuard } from "./leaked-tool-call-guard.js";
 import { emptyToolInputGuard } from "./empty-tool-input-guard.js";
+import { untrustedOutputFrame } from "./untrusted-output-frame.js";
+import { decisionUsage } from "./decision-model.js";
 import { currentPermissionMode } from "./permission-mode-state.js";
 import { permissionDirective } from "@graft/protocol";
 
@@ -71,6 +73,8 @@ export function createPiResourceLoader(input: {
     leakedToolCallGuard(),
     emptyToolInputGuard(),
     idleWaitGuard(),
+    untrustedOutputFrame(),
+    decisionUsage(),
     ...(input.additionalFactories ?? []),
   ];
   return new DefaultResourceLoader({

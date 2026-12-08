@@ -45,6 +45,7 @@ import {
   completeWithDefaultModelTools,
   siteToolModel,
 } from "./text-completion.js";
+import { classifyDecision } from "./decision-model.js";
 import { installGraftBrowser } from "./site-browser.js";
 import { installSiteMapping } from "./site-mapping.js";
 import { externalToolDefinitions, runExternalTool } from "./external-tools.js";
@@ -185,6 +186,14 @@ export class PiSdkSessionAdapter implements PiSessionPort {
       messages,
       choice,
     );
+  }
+
+  async classifyDecision(context: {
+    state: Record<string, unknown>;
+    questions: Record<string, Record<string, unknown>>;
+  }): Promise<Record<string, unknown>> {
+    const result = await classifyDecision(this.completionOptions(), context as never);
+    return result as unknown as Record<string, unknown>;
   }
 
   completeTools(context: {

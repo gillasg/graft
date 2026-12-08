@@ -363,6 +363,24 @@ export class GraftClient {
   }
 
   /** Reads or changes the sites agents may not use (the extension's settings list). */
+  /** One closed-set question to Graft's decision model (`graft decide`). */
+  classify(body: { state: Json; questions: Json }, timeoutMs = 60_000): Promise<Json> {
+    const requestId = randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(requestId);
+        reject(new Error("The decision model did not answer in time."));
+      }, timeoutMs);
+      this.waiting.set(requestId, (message) => {
+        if (message.kind !== "core.model.result") return;
+        clearTimeout(timer);
+        this.waiting.delete(requestId);
+        resolve(message);
+      });
+      this.socket.send(JSON.stringify({ kind: "core.model.classify", requestId, ...body }));
+    });
+  }
+
   blocked(body: { action: "read" | "add" | "remove"; site?: string }): Promise<Json> {
     const requestId = randomUUID();
     return new Promise((resolve, reject) => {

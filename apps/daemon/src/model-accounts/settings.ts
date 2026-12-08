@@ -35,6 +35,28 @@ export class PiSettings {
     });
   }
 
+  /** The decision model `graft decide`, sweeps and gate checks use (Graft's own keys). */
+  async decisionModel(): Promise<ModelChoice | undefined> {
+    const settings = await readJsonObject(this.path);
+    const provider = settings.decisionProvider;
+    const model = settings.decisionModel;
+    return typeof provider === "string" && typeof model === "string"
+      ? { provider, model }
+      : undefined;
+  }
+
+  async setDecisionModel(choice: ModelChoice | undefined): Promise<void> {
+    await this.update((settings) => {
+      if (choice) {
+        settings.decisionProvider = choice.provider;
+        settings.decisionModel = choice.model;
+      } else {
+        delete settings.decisionProvider;
+        delete settings.decisionModel;
+      }
+    });
+  }
+
   /** Some sign-in flows identify the installation; Pi keeps the id in settings, so reuse it. */
   async deviceId(): Promise<string> {
     let id = "";

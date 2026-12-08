@@ -236,6 +236,15 @@ export const CoreModelCompleteResultSchema = z
     error: z.string().max(20000).optional(),
   })
   .strict();
+/** A local client asks the decision model a closed-set question (`graft decide`). */
+export const CoreModelClassifyRequestSchema = z
+  .object({
+    kind: z.literal("core.model.classify"),
+    requestId: z.string().uuid(),
+    state: z.record(z.string(), z.unknown()),
+    questions: z.record(z.string().max(80), z.record(z.string(), z.unknown())),
+  })
+  .strict();
 export type CoreModelCompleteRequest = z.infer<typeof CoreModelCompleteRequestSchema>;
 export type CoreModelCompleteResult = z.infer<typeof CoreModelCompleteResultSchema>;
 

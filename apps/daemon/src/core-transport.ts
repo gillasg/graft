@@ -29,7 +29,7 @@ import { handleBrowsers, handleChatPin, pin } from "./core-browsers.js";
 import { sessionChatId } from "@graft/pi-adapter";
 import { handleBrowserRun } from "./core-browser.js";
 import { handleCdpRequest } from "./core-cdp.js";
-import { handleModelComplete } from "./core-model.js";
+import { handleModelClassify, handleModelComplete } from "./core-model.js";
 import { handleCoreHealth, handleCorePing } from "./core-health.js";
 import { handleCoreActivity, idleActivity, type ActivityCounts } from "./daemon-activity.js";
 import type { CoreAttention } from "./core-attention.js";
@@ -171,6 +171,7 @@ function routeAuthenticated(
     () => handleBrowserRun(socket, candidate, browser, directory, service),
     () => handleCdpRequest(socket, candidate, browser, directory),
     () => handleModelComplete(socket, candidate, service),
+    () => handleModelClassify(socket, candidate, service),
     () => handleBlockedSites(socket, candidate, browser),
     () => handleBrowsers(socket, candidate, browser, directory),
     () => handleChatPin(socket, candidate, browser, directory),

@@ -248,6 +248,7 @@ export const PiEntrySchema = z
     category: z.enum(["message", "metadata", "branch", "other"]),
     timestamp: z.string().datetime(),
     message: PiMessageSchema.nullable(),
+    sideSpendUsd: z.number().nonnegative().optional(),
   })
   .strict();
 
