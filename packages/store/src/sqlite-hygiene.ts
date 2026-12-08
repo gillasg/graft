@@ -20,6 +20,15 @@ export interface HygieneReport {
   pages: number;
 }
 
+function shouldVacuum(
+  report: HygieneReport,
+  options: { vacuumShare?: number; minFreePages?: number },
+): boolean {
+  const share = options.vacuumShare ?? 0.25;
+  const minimum = options.minFreePages ?? 256;
+  return report.freePages >= minimum && report.freePages >= report.pages * share;
+}
+
 /**
  * Checkpoints and truncates the WAL, runs `optimize`, and VACUUMs when at least `vacuumShare` of
  * the pages are free (and there are enough of them to matter). Never throws: a busy database
@@ -37,9 +46,7 @@ export function maintainDatabase(
     if (options.optimize !== false) database.pragma("optimize");
     report.pages = Number(database.pragma("page_count", { simple: true })) || 0;
     report.freePages = Number(database.pragma("freelist_count", { simple: true })) || 0;
-    const share = options.vacuumShare ?? 0.25;
-    const minimum = options.minFreePages ?? 256;
-    if (report.freePages >= minimum && report.freePages >= report.pages * share) {
+    if (shouldVacuum(report, options)) {
       database.exec("VACUUM");
       database.pragma("wal_checkpoint(TRUNCATE)");
       report.vacuumed = true;
