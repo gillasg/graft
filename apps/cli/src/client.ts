@@ -55,9 +55,20 @@ export class GraftClient {
   private openWaiters = new Map<string, (reply: Json) => void>();
   private lastChats: { working?: boolean; asking?: unknown }[] = [];
   private pinger: ReturnType<typeof setInterval> | undefined;
+  /** Requests that fail at once when the daemon's socket drops, instead of waiting out a timer. */
+  private readonly failers = new Map<string, (error: Error) => void>();
 
   private constructor(private readonly socket: WebSocket) {
     socket.on("message", (raw) => this.receive(JSON.parse(String(raw)) as Json));
+    // A daemon that restarts or crashes mid-request closes the socket without answering: fail
+    // every request still waiting now, so a command never sits silent until its own timer.
+    socket.on("close", (code, reason) => {
+      if (this.pinger) clearInterval(this.pinger);
+      const error = new Error(connectionCloseMessage(code, String(reason)));
+      for (const fail of [...this.failers.values()]) fail(error);
+      this.failers.clear();
+    });
+    socket.on("error", () => undefined);
   }
 
   static async connect(): Promise<GraftClient> {
@@ -70,8 +81,19 @@ export class GraftClient {
     }
     const socket = new WebSocket(state.endpoint);
     await new Promise<void>((resolve, reject) => {
-      socket.once("open", () => resolve());
-      socket.once("error", () => reject(new Error("Could not reach the Graft daemon.")));
+      // A stale endpoint whose port accepts but never upgrades must not hang the command.
+      const timer = setTimeout(() => {
+        socket.terminate();
+        reject(noReply("the connection"));
+      }, CONNECT_TIMEOUT_MS);
+      socket.once("open", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      socket.once("error", () => {
+        clearTimeout(timer);
+        reject(new Error("Could not reach the Graft daemon."));
+      });
     });
     const ready = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(
@@ -222,12 +244,19 @@ export class GraftClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting.delete(requestId);
+        this.failers.delete(requestId);
         reject(new Error("The browser did not answer in time. Update Graft and retry."));
       }, wait);
+      this.failers.set(requestId, (error) => {
+        clearTimeout(timer);
+        this.waiting.delete(requestId);
+        reject(error);
+      });
       this.waiting.set(requestId, (message) => {
         if (message.kind !== "core.browser.result") return;
         clearTimeout(timer);
         this.waiting.delete(requestId);
+        this.failers.delete(requestId);
         resolve(message);
       });
       this.socket.send(JSON.stringify({ kind: "core.browser.run", requestId, ...body }));

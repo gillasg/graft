@@ -134,6 +134,8 @@ async function remove(args: Args): Promise<number> {
 async function exportRaw(args: Args, outPath: string): Promise<number> {
   const domain = flag(args, "domain");
   if (!domain) throw new Error("Raw export needs --domain <host>");
+  // Progress goes to stderr so stdout stays the one result line, and the user never waits on silence.
+  process.stderr.write(`Reading ${domain} cookies from Chrome...\n`);
   const result = await exportCookiesToFile(domain, outPath);
   out(`Wrote ${result.count} cookies for ${domain} to ${result.path} (owner-only, mode 0600).`);
   return 0;

@@ -18,6 +18,24 @@ import { pin } from "./core-browsers.js";
 // (not the model-facing summary), so it can print exactly what browserkit prints.
 
 const DEFAULT_TIMEOUT_MS = 60_000;
+/** A cookie file export's cell deadline when the client gives none, and the grace on top. */
+const EXPORT_TIMEOUT_MS = 30_000;
+const EXPORT_GRACE_MS = 10_000;
+
+/** Settles with the promise, or with a COOKIE_EXPORT_TIMEOUT error once `ms` pass. */
+export function withDeadline(work: Promise<Cell>, ms: number, onExpire: () => void): Promise<Cell> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<Cell>((resolve) => {
+    timer = setTimeout(() => {
+      onExpire();
+      resolve({
+        error: "COOKIE_EXPORT_TIMEOUT",
+        detail: `the browser did not return the cookie list within ${Math.round(ms / 1000)} s; nothing was written. Reload the Graft extension in chrome://extensions so it matches the daemon, then retry`,
+      });
+    }, ms);
+  });
+  return Promise.race([work, expired]).finally(() => clearTimeout(timer));
+}
 const MAX_OUTPUT = 200_000;
 
 /** The daemon's own model, as one tool-calling completion (the same one `graft find` uses). */
@@ -77,24 +95,37 @@ export function handleBrowserRun(
   const chatId = sessionChatId("external", session);
   const done = track(socket, browser, chatId, controller);
   // A cookie file export: the raw list stays in this process and only `{ count, path }` answers.
+  // It always answers within its own deadline: a cell the browser never picks up or never
+  // finishes is aborted and the client hears why, instead of waiting with no output.
+  const exportDeadline = (request.data.timeoutMs ?? EXPORT_TIMEOUT_MS) + EXPORT_GRACE_MS;
   const answer: Promise<Cell> = cookieExport
-    ? exportCookiesToFile(cookieExport, (run, raw) =>
-        runCell(chatId, String(run.code), Number(run.timeoutMs), raw).then((cell): Json =>
-          cell.error
-            ? { error: cell.detail ? `${cell.error}: ${cell.detail}` : cell.error }
-            : { value: cell.value },
+    ? withDeadline(
+        exportCookiesToFile(cookieExport, (run, raw) =>
+          runCell(chatId, String(run.code), Number(run.timeoutMs), raw).then((cell): Json =>
+            cell.error
+              ? { error: cell.detail ? `${cell.error}: ${cell.detail}` : cell.error }
+              : { value: cell.value },
+          ),
+        ).then((result) =>
+          typeof result.error === "string"
+            ? { error: result.error }
+            : { value: { count: result.count, path: result.path } },
         ),
-      ).then((result) =>
-        typeof result.error === "string"
-          ? { error: result.error }
-          : { value: { count: result.count, path: result.path } },
+        exportDeadline,
+        () => controller.abort(),
       )
     : runCell(chatId, request.data.code, request.data.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   void answer
-    .then(
-      (cell) => reply(socket, requestId, cell),
-      (error: unknown) => reply(socket, requestId, { error: messageOf(error) }),
-    )
+    .catch((error: unknown): Cell => ({ error: messageOf(error) }))
+    .then((cell) => {
+      try {
+        reply(socket, requestId, cell);
+      } catch (error) {
+        // A reply the schema refuses must still answer, or the client waits with no output.
+        reply(socket, requestId, { error: "INTERNAL", detail: messageOf(error) });
+      }
+    })
+    .catch(() => undefined)
     .finally(done);
   return true;
 }

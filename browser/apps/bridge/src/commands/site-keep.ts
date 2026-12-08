@@ -100,6 +100,7 @@ async function detachSession(args: Args): Promise<number> {
     throw new Error("Usage: browserkit session detach --domain <host> --out <file> [--reload]");
   const outPath = resolve(outFlag);
   const bare = domain.replace(/^\./, "");
+  process.stderr.write(`Saving ${domain} cookies before clearing them...\n`);
   const saved = await exportCookiesToFile(domain, outPath);
   let size = 0;
   try {
