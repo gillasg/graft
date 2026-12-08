@@ -45,7 +45,8 @@
     "bookmarks",
     "contentSettings",
     "privacy",
-    "clipboardRead"
+    "clipboardRead",
+    "topSites"
   ],
   "host_permissions": ["http://*/*", "https://*/*"],
   "icons": {

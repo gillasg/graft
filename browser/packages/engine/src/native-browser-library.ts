@@ -17,6 +17,7 @@ export function isLibraryRequest(value: Request | null): boolean {
     (typeof value.history === "string" ||
       typeof value.bookmarks === "string" ||
       typeof value.downloads === "string" ||
+      typeof value.topSites === "string" ||
       typeof value.extension === "string" ||
       value.tabs === "move" ||
       value.tabs === "keep" ||
@@ -29,6 +30,7 @@ export function libraryCall(value: Request): Promise<unknown> {
   if (typeof value.history === "string") return historyCall(value.history, value);
   if (isIdentityRequest(value)) return identityCall(value);
   if (typeof value.downloads === "string") return downloadsCall(value.downloads, value);
+  if (typeof value.topSites === "string") return topSitesCall(value.topSites);
   if (typeof value.extension === "string") return extensionCall(value.extension, value.message);
   if (value.tabs === "move") return moveTabs(value);
   if (value.tabs === "keep") return keepTabs(value);
@@ -83,6 +85,13 @@ async function extensionCall(id: string, message: unknown): Promise<unknown> {
 }
 
 // Recent downloads, so the agent can find a file the user or a page just saved.
+/** The most visited sites, as on Chrome's new-tab page. */
+async function topSitesCall(action: string): Promise<unknown> {
+  if (action !== "list") throw new Error("UNSUPPORTED: browser.topSites." + action);
+  await needPermission("topSites");
+  return (await chrome.topSites.get()).map((site) => ({ url: site.url, title: site.title }));
+}
+
 async function downloadsCall(action: string, value: Request): Promise<unknown> {
   if (action !== "list") throw new Error("UNSUPPORTED: browser.downloads." + action);
   const items = await chrome.downloads.search({

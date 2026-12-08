@@ -141,6 +141,11 @@ example "find the article I read yesterday".
 
 Optional, asked for on first use. Finds, adds or tidies bookmarks when the user asks.
 
+### `topSites`
+
+Optional, asked for on first use. Lists the user's most visited sites (the new-tab page tiles)
+when they ask which sites they use most.
+
 ### `contentSettings`
 
 Optional, asked for on first use. Allows or blocks a site's camera, location or notification

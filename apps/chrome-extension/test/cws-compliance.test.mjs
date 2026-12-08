@@ -25,6 +25,7 @@ const STORE_OPTIONAL = [
   "contentSettings",
   "privacy",
   "tabCapture",
+  "topSites",
 ];
 
 function files(directory) {

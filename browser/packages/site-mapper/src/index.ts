@@ -75,6 +75,8 @@ export {
 export { inferSchema } from "./infer/schema.js";
 export { templatePaths } from "./infer/templates.js";
 export { builtinAbilities, builtinSites } from "./builtin-abilities.js";
+export { PLAYBOOKS, playbookBrief, playbookFor, playbookUrl } from "./builtin-playbooks.js";
+export { googleFileId, notionPageId, youtubeId } from "./builtin-clients.js";
 export { hostsNamed, matchAbilities, scoreAbility, type AbilityMatch } from "./match.js";
 export { abilityPlan, type AbilityPlan } from "./ability-plan.js";
 export { detectCapabilities, capabilityIndex } from "./infer/capabilities.js";

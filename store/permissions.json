@@ -25,20 +25,34 @@
     "bookmarks",
     "contentSettings",
     "privacy",
-    "clipboardRead"
+    "clipboardRead",
+    "topSites"
   ],
-  "host_permissions": ["http://*/*", "https://*/*"],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "content_scripts": [
     {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["orb-content.js"],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "orb-content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["orb.html"],
-      "matches": ["http://*/*", "https://*/*"],
+      "resources": [
+        "orb.html"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
       "use_dynamic_url": true
     }
   ]

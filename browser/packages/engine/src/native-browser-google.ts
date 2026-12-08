@@ -1,4 +1,5 @@
 import { toOffscreen } from "./code-offscreen-host.js";
+import { oembedLink, oembedRequest } from "./article-extract.js";
 
 // Google Search from the user's own browser: the request carries their cookies, language and
 // region, so results match what they would see (local shops, prices, showtimes), with no API
@@ -41,11 +42,23 @@ async function fetchResults(query: string, value: Record<string, unknown>) {
 
 /** HTML the realm needs read as a document: the offscreen document has the browser's parser. */
 export async function parseInOffscreen(value: Record<string, unknown>): Promise<unknown> {
+  if (value.domParse === "oembed") {
+    const url = String(value.url ?? "");
+    const maxwidth = Number(value.maxwidth) || undefined;
+    return (
+      oembedRequest(url, { maxwidth }) ??
+      (typeof value.html === "string" ? oembedLink(value.html, url) : undefined) ??
+      null
+    );
+  }
+  const article = value.domParse === "article";
   const parsed = (await toOffscreen({
     target: "graft-code-offscreen",
-    kind: "parseGoogle",
+    kind: article ? "parseArticle" : "parseGoogle",
     html: String(value.html ?? ""),
-    limit: Number(value.limit) || 10,
+    ...(article
+      ? { url: String(value.url ?? ""), selector: value.selector }
+      : { limit: Number(value.limit) || 10 }),
   })) as { results?: unknown; error?: string } | undefined;
   if (!parsed || parsed.error) throw new Error(parsed?.error ?? "INTERNAL: parser unavailable");
   return parsed.results;

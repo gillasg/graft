@@ -14,6 +14,8 @@ import {
   type ProviderId,
 } from "./providers.js";
 import { xResearchCode, xThreadCode } from "./builtin-x.js";
+import { CLIENT_BUILTINS } from "./builtin-clients.js";
+import { PLAYBOOKS, playbookFor, playbookUrl } from "./builtin-playbooks.js";
 
 type Inputs = Record<string, unknown>;
 
@@ -24,8 +26,12 @@ interface Builtin {
   inputs: Record<string, unknown>;
   required: string[];
   outputs?: Record<string, unknown>;
-  /** Browser code: an async (page, bu, args) => result function, for these inputs. */
-  code: (inputs: Inputs) => string;
+  /** A built-in that changes the site (default read). */
+  kind?: "write";
+  /** Matches team hosts too (acme.atlassian.net). */
+  anySubdomain?: boolean;
+  /** Browser code: an async (page, bu, args) => result function, for these inputs on this host. */
+  code: (inputs: Inputs, host: string) => string;
 }
 
 const ASK_INPUTS = {
@@ -254,9 +260,50 @@ const BUILTINS: Builtin[] = [
     },
     code: xResearchCode,
   },
+  ...CLIENT_BUILTINS,
+  ...PLAYBOOKS.map(openBuiltin),
 ];
 
-const ALIASES: Record<string, string> = { "twitter.com": "x.com", "kimi.moonshot.cn": "kimi.com" };
+/** A playbook's pages as one ability: open a page of the site directly, by name. */
+function openBuiltin(playbook: (typeof PLAYBOOKS)[number]): Builtin {
+  return {
+    site: playbook.site,
+    ...(playbook.anySubdomain ? { anySubdomain: true } : {}),
+    name: "open",
+    description: `Open a ${playbook.site} page directly by name (${Object.keys(playbook.links).slice(0, 6).join(", ")}…), in a new tab.`,
+    inputs: {
+      to: { enum: Object.keys(playbook.links), description: "Which page" },
+      params: { type: "object", description: "What the page address needs, e.g. {query}" },
+    },
+    required: ["to"],
+    outputs: { type: "object", properties: { url: { type: "string" } } },
+    code: (inputs, host) => {
+      const found = playbookFor(host);
+      const template = found?.playbook.links[String(inputs.to)];
+      if (!found || !template)
+        throw new Error(`INVALID_INPUT: to is one of ${Object.keys(playbook.links).join(", ")}`);
+      const params = inputs.params && typeof inputs.params === "object" ? inputs.params : {};
+      const url = playbookUrl(template, found.base, params as Inputs);
+      return `async (page) => {
+  page = await browser.openTab(${JSON.stringify(url)}, { newTab: true });
+  return { url: await page.url(), opened: ${JSON.stringify(String(inputs.to))} };
+}`;
+    },
+  };
+}
+
+const ALIASES: Record<string, string> = {
+  "twitter.com": "x.com",
+  "kimi.moonshot.cn": "kimi.com",
+  "m.youtube.com": "youtube.com",
+  "youtu.be": "youtube.com",
+  "app.slack.com": "slack.com",
+  "notion.com": "notion.so",
+};
+
+function matches(builtin: Builtin, key: string): boolean {
+  return builtin.site === key || Boolean(builtin.anySubdomain && key.endsWith("." + builtin.site));
+}
 
 function siteKey(site: string): string {
   const host = site
@@ -267,12 +314,12 @@ function siteKey(site: string): string {
   return host ? (ALIASES[host] ?? host) : "";
 }
 
-function toAbility(builtin: Builtin): Ability {
+function toAbility(builtin: Builtin, key: string): Ability {
   return {
     name: builtin.name,
-    site: builtin.site,
+    site: key,
     description: builtin.description,
-    kind: "read",
+    kind: builtin.kind ?? "read",
     inputs: { type: "object", properties: builtin.inputs, required: builtin.required },
     ...(builtin.outputs ? { outputs: builtin.outputs } : {}),
     ways: [{ kind: "script", runtime: "page", code: "// built in: written for each call" }],
@@ -287,7 +334,9 @@ function toAbility(builtin: Builtin): Ability {
 /** The built-in abilities of a site (none for most sites). */
 export function builtinAbilities(site: string): Ability[] {
   const key = siteKey(site);
-  return BUILTINS.filter((builtin) => builtin.site === key).map(toAbility);
+  return BUILTINS.filter((builtin) => matches(builtin, key)).map((builtin) =>
+    toAbility(builtin, key),
+  );
 }
 
 /** A built-in ability's way for these inputs: browser code that opens its own tab. */
@@ -297,8 +346,8 @@ export function builtinWay(
   inputs: Inputs,
 ): AbilityWayScript | undefined {
   const key = siteKey(site);
-  const builtin = BUILTINS.find((item) => item.site === key && item.name === name);
-  return builtin ? { kind: "script", runtime: "page", code: builtin.code(inputs) } : undefined;
+  const builtin = BUILTINS.find((item) => matches(item, key) && item.name === name);
+  return builtin ? { kind: "script", runtime: "page", code: builtin.code(inputs, key) } : undefined;
 }
 
 /** Every site with built-in abilities, for listings. */

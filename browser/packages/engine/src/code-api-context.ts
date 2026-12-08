@@ -65,4 +65,31 @@ async function __context(request, options) {
     ...(text ? {matches: {history, bookmarks}} : {}),
   };
 }
+// browser.article(url | {html, url}, {selector}): the page's article as clean Markdown with its
+// title, byline, date, site and image, parsed by the extension's offscreen document; no tab.
+async function __article(url, options = {}) {
+  var source = url && typeof url === 'object' ? url : {url: String(url)};
+  var html = source.html;
+  var where = String(source.url || '');
+  if (html === undefined) {
+    var page = await browser.fetch(where, {as: 'text'});
+    if (page.status >= 400) throw Error('ARTICLE_UNAVAILABLE: HTTP ' + page.status + ' from ' + where);
+    html = String(page.text || '');
+    where = page.url || where;
+  }
+  return __call({domParse: 'article', html: String(html).slice(0, 3000000), url: where, selector: options.selector || source.selector});
+}
+// browser.oembed(url, {maxwidth}): a link's preview card; known providers directly, any other
+// page by its own oEmbed link. null when the link has none.
+async function __oembed(url, options = {}) {
+  var target = String(url);
+  var endpoint = await __call({domParse: 'oembed', url: target, maxwidth: options.maxwidth});
+  if (!endpoint) {
+    var page = await browser.fetch(target, {as: 'text'});
+    endpoint = await __call({domParse: 'oembed', url: target, html: String(page.text || '').slice(0, 200000)});
+  }
+  if (!endpoint) return null;
+  var answer = await browser.fetch(endpoint);
+  return answer.status < 400 && answer.json ? {url: target, ...answer.json} : null;
+}
 `;

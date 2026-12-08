@@ -1,4 +1,4 @@
-## AI sites, images, video and X (built-in abilities)
+## Built-in abilities: AI sites, site clients and site pages
 
 These sites come with abilities, on the user's own accounts (their plan, their history; no API
 key, no separate login). Run them like any ability, in browser code:
@@ -53,3 +53,27 @@ await site.run(
 - From the shell: `browserkit ask <provider> "<question>"`, `browserkit media image|youtube`.
 - MCP clients that prefer single steps have `browser_action` (click, navigate, type, press, scroll,
   wait, extract, screenshot…); anything with several steps stays in `browser_code`.
+
+### Site clients and site pages
+
+The same abilities read sites the user is signed in to, mostly with no tab:
+
+```js
+// no-run: url, owner, repo and number stand for the user's own values
+await site.run("unread", {}, { site: "mail.google.com" });
+await site.run("read_sheet", { sheet: url, range: "A1:F50" }, { site: "docs.google.com" });
+await site.run("apply_diffs", { doc: url, diffs: [{ find: "Q3", replace: "Q4" }] }, { site: "docs.google.com" });
+await site.run("captions", { url: "https://youtu.be/…" }, { site: "youtube.com" });
+await site.run("api", { method: "search.messages", params: { query: "launch" } }, { site: "slack.com" });
+await site.run("open", { to: "pull_files", params: { owner, repo, number } }, { site: "github.com" });
+```
+
+- Gmail `unread`, Docs `read_doc` / `apply_diffs` / `read_sheet`, Google `accounts`, Contacts `search`,
+  YouTube `captions`, Slack `api` (read methods), Notion `search` / `read_page`, LinkedIn `profile`.
+- `open` goes straight to a named page on 17 common sites (GitHub, Google Calendar, Drive, Docs,
+  Gmail, YouTube, LinkedIn, Notion, Airtable, Amazon, Asana, ClickUp, Jira and Confluence, Discord,
+  Linear, Trello, Slack); the site's brief lists its pages and keyboard shortcuts.
+- A saved ability with the same name replaces a built-in one; any other site gets its own with
+  `saveAbility`.
+- `browser.article(url)` reads a page's article as clean Markdown with no tab; `browser.oembed(url)`
+  returns a link's preview card.
