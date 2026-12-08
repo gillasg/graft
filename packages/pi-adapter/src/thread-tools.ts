@@ -1,8 +1,11 @@
 import { Type, type TSchema } from "typebox";
 import { defineTool } from "@earendil-works/pi-coding-agent";
+import { createNotifyParentTool } from "./subagent-profiles.js";
 
 export interface ThreadToolHost {
   execute(chatId: string, toolCallId: string, toolName: string, input: unknown): Promise<string>;
+  /** The chat that created this thread; only such threads get notify_parent. */
+  parentOf?(chatId: string): string | undefined;
 }
 
 const createParameters = Type.Object(
@@ -12,14 +15,16 @@ const createParameters = Type.Object(
     model: Type.Optional(
       Type.String({
         maxLength: 200,
-        description:
-          "provider/id for this thread (default: the chat default). A cheaper model suits bulk work.",
+        description: "provider/id (default: the chat's). A cheaper one suits bulk work.",
       }),
     ),
     thinking: Type.Optional(
       Type.Union(
         ["off", "minimal", "low", "medium", "high", "xhigh"].map((level) => Type.Literal(level)),
       ),
+    ),
+    profile: Type.Optional(
+      Type.Union(["light", "main", "file_search_specialist"].map((name) => Type.Literal(name))),
     ),
   },
   { additionalProperties: false },
@@ -84,7 +89,7 @@ export function createThreadTools(
       chatId,
       host,
       "create_thread",
-      "Create a new independent chat thread, optionally with its own model and thinking level, to hand off work and steer it with send_message_to_thread.",
+      "Create a chat thread (own model, thinking or profile) to hand off work; steer it with send_message_to_thread.",
       createParameters,
     ),
     tool(chatId, host, "list_threads", "List chat threads.", listParameters),
@@ -92,31 +97,21 @@ export function createThreadTools(
       chatId,
       host,
       "send_message_to_thread",
-      "Send a causally linked message to another chat thread.",
+      "Send a message to another chat thread.",
       sendParameters,
     ),
-    tool(
-      chatId,
-      host,
-      "read_thread",
-      "Read a bounded Pi transcript snapshot from a chat thread.",
-      readParameters,
-    ),
-    tool(
-      chatId,
-      host,
-      "wait_threads",
-      "Wait for exact thread delivery IDs to settle, with a bounded timeout.",
-      waitParameters,
-    ),
-    tool(
-      chatId,
-      host,
-      "fork_thread",
-      "Create a detached Pi session fork at an exact transcript entry.",
-      forkParameters,
-    ),
+    tool(chatId, host, "read_thread", "Read a chat thread's recent transcript.", readParameters),
+    tool(chatId, host, "wait_threads", "Wait for thread deliveries to settle.", waitParameters),
+    tool(chatId, host, "fork_thread", "Fork a thread at a transcript entry.", forkParameters),
     tool(chatId, host, "set_thread_title", "Change the title of a chat thread.", titleParameters),
+    ...(host?.parentOf?.(chatId)
+      ? [
+          createNotifyParentTool(chatId, {
+            notify: (id, toolCallId, notice) =>
+              host.execute(id, toolCallId, "notify_parent", notice),
+          }),
+        ]
+      : []),
   ];
 }
 

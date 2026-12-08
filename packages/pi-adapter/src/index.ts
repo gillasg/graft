@@ -87,3 +87,19 @@ export {
   withPromptBlocks,
   type PromptBlockName,
 } from "./prompt-blocks.js";
+export {
+  createNotifyParentTool,
+  isSubagentProfileName,
+  profileAllowsTool,
+  PROFILE_TOOL_REFUSAL,
+  subagentProfileGuard,
+  READ_ONLY_TOOLS,
+  resolveSubagentProfile,
+  restrictToolsForProfile,
+  SUBAGENT_PROFILES,
+  type ParentNotice,
+  type ParentNotifier,
+  type ResolvedSubagent,
+  type SubagentProfile,
+  type SubagentProfileName,
+} from "./subagent-profiles.js";

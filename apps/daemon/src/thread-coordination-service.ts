@@ -7,7 +7,7 @@ import {
   type CreateThreadForkInput,
   type ThreadForkIntent,
 } from "@graft/domain";
-import type { ThreadToolHost } from "@graft/pi-adapter";
+import { resolveSubagentProfile, type ThreadToolHost } from "@graft/pi-adapter";
 import { ChatService } from "./chat-service.js";
 import {
   hash,
@@ -22,6 +22,8 @@ import { ThreadDeliveryService } from "./thread-delivery-service.js";
 
 export class ThreadCoordinationService implements ThreadToolHost {
   private readonly operationLocks = new Map<string, Promise<void>>();
+  /** The chat that created each thread this run, so notify_parent can reach it. */
+  private readonly parents = new Map<ChatId, ChatId>();
   private readonly waitService: ThreadWaitService;
   private readonly deliveryService: ThreadDeliveryService;
 
@@ -68,9 +70,15 @@ export class ThreadCoordinationService implements ThreadToolHost {
         );
       case "set_thread_title":
         return this.setTitle(args);
+      case "notify_parent":
+        return this.notifyParent(senderChatId, toolCallId, args);
       default:
         throw new Error(`Unknown thread tool '${toolName}'.`);
     }
+  }
+
+  parentOf(chatId: string): string | undefined {
+    return this.parents.get(asChatId(chatId));
   }
 
   async recover(): Promise<void> {
@@ -165,11 +173,10 @@ export class ThreadCoordinationService implements ThreadToolHost {
   private async createThread(senderChatId: ChatId, args: Record<string, unknown>): Promise<string> {
     const title = requiredString(args, "title", 120);
     const idempotencyKey = requiredString(args, "idempotencyKey", 160);
-    const model = typeof args.model === "string" && args.model ? args.model : undefined;
-    const thinking = typeof args.thinking === "string" ? args.thinking : undefined;
-    if (model && !/^[^/]+\/.+/.test(model))
-      throw new Error("model must be provider/id, as in the model picker");
-    const payloadHash = hash(model || thinking ? { title, model, thinking } : { title });
+    const { model, thinking, profile, tools } = threadProfile(args);
+    const payloadHash = hash(
+      model || thinking || profile ? { title, model, thinking, profile } : { title },
+    );
     const result = await this.chats.createThreadDraft({
       senderChatId,
       targetChatId: asChatId(randomUUID()),
@@ -178,11 +185,32 @@ export class ThreadCoordinationService implements ThreadToolHost {
       payloadHash,
     });
     await this.chooseModel(result.chat.chatId, model, thinking);
+    this.parents.set(result.chat.chatId, senderChatId);
     return JSON.stringify({
       thread: result.chat,
       createdAt: result.intent.createdAt,
+      ...(profile ? { profile, tools: tools ?? "all" } : {}),
       ...(model ? { model } : {}),
       ...(thinking ? { thinking } : {}),
+    });
+  }
+
+  /** A subagent's milestone or result, delivered to its parent chat as a follow-up message. */
+  private async notifyParent(
+    sender: ChatId,
+    toolCallId: string,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const parent = this.parents.get(sender);
+    if (!parent) return JSON.stringify({ error: "NO_PARENT" });
+    const kind = requiredString(args, "kind", 20);
+    const data = args.data === undefined ? "" : `\n${JSON.stringify(args.data)}`;
+    const message = `[subagent ${sender} ${kind}] ${requiredString(args, "message", 2000)}${data}`;
+    return this.deliveryService.sendMessage(sender, toolCallId, {
+      threadId: parent,
+      message: message.slice(0, 20_000),
+      mode: "followUp",
+      idempotencyKey: `notify:${toolCallId}`.slice(0, 160),
     });
   }
 
@@ -320,4 +348,18 @@ export class ThreadCoordinationService implements ThreadToolHost {
     const title = requiredString(args, "title", 120);
     return JSON.stringify({ thread: this.chats.updateMetadata(threadId, { title }) });
   }
+}
+
+/** The model, thinking and profile a new thread asks for; an unknown profile throws. */
+function threadProfile(args: Record<string, unknown>) {
+  const resolved = resolveSubagentProfile(args.profile, {
+    model: typeof args.model === "string" && args.model ? args.model : undefined,
+    thinking: typeof args.thinking === "string" ? args.thinking : undefined,
+  });
+  return {
+    model: resolved.model,
+    thinking: resolved.thinking,
+    profile: args.profile === undefined ? undefined : resolved.profile,
+    tools: resolved.tools,
+  };
 }

@@ -45,6 +45,7 @@ import { browserWriteFenceApi } from "./code-api-write-fence.js";
 import { browserPickApi } from "./code-api-pick.js";
 import { browserLiveViewApi } from "./code-api-live-view.js";
 import { browserDecideApi } from "./code-api-decide.js";
+import { browserWorkflowApi } from "./code-api-workflow.js";
 
 /** The whole runtime, evaluated into each fresh realm before its first cell. */
 export function realmRuntimeSource(evaluate: (source: string) => unknown): void {
@@ -59,6 +60,7 @@ export function realmRuntimeSource(evaluate: (source: string) => unknown): void 
       browserSitesApi,
       browserLiveViewApi,
       browserDecideApi,
+      browserWorkflowApi,
       browserContextApi,
       browserRecallApi,
       browserSnipeApi,
