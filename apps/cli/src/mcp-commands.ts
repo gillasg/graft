@@ -21,9 +21,10 @@ import { createToken, readTokens, revokeToken, verifyToken } from "./mcp-tokens.
 const out = (line: string) => process.stdout.write(`${line}\n`);
 
 function surfaceOf(args: Args): McpSurface {
-  const value = flag(args, "surface") ?? "code";
-  if (value !== "code" && value !== "full") throw new Error("--surface is code or full");
-  return value;
+  const value = has(args, "memory") ? "memory" : (flag(args, "surface") ?? "code");
+  if (!["code", "full", "memory"].includes(value))
+    throw new Error("--surface is code, full or memory");
+  return value as McpSurface;
 }
 
 async function tokenCommand(args: Args): Promise<number> {
@@ -66,6 +67,8 @@ async function mcpCommand(args: Args): Promise<number> {
     return mcpServersCommand(argv.slice(argv.indexOf("mcp") + 1));
   }
   const surface = surfaceOf(args);
+  if (surface === "memory" && (flag(args, "site") ?? args.positional[0]))
+    throw new Error("--memory serves the browser's own memory; it takes no site");
   if (!has(args, "http")) {
     await runMcpServer(flag(args, "site") ?? args.positional[0], { surface });
     return 0;
@@ -159,13 +162,15 @@ export function mcpCommands(map: Command | undefined): Command[] {
       group: "Browser",
       summary:
         "MCP server (stdio or HTTP), or add/list/remove the MCP servers Graft's chats can call",
-      help: `Usage: graft mcp [site] [--surface code|full]
-       graft mcp --http [--port 4790] [--surface code|full]
+      help: `Usage: graft mcp [site] [--surface code|full] [--memory]
+       graft mcp --http [--port 4790] [--surface code|full] [--memory]
        graft mcp token create|list|revoke --name <client>
 
 Without a site: Graft for another agent. The default surface is five fixed tools (browser_code,
 graft_find, graft_call, graft_resume, graft_run); --surface full lists every tool, one per mapped
-operation too. With a site: that site's operations as MCP tools. --http serves Streamable HTTP
+operation too. --memory (same as --surface memory) is read-only: it lists only memory_lookup (open
+tabs, history, bookmarks, downloads, top sites), memory_top and memory_saved_sites, with no tool
+that opens, clicks, types or runs page code. With a site: that site's operations as MCP tools. --http serves Streamable HTTP
 on 127.0.0.1 only; each client sends its own revocable token as Authorization: Bearer.
 
 ${MCP_SERVERS_HELP}`,

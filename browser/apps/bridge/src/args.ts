@@ -22,6 +22,7 @@ const BOOLEAN = new Set([
   "http-only",
   "json",
   "media",
+  "memory",
   "no-build",
   "no-boosts",
   "no-color",

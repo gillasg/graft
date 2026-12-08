@@ -15,6 +15,7 @@ import { browserDemonstrationApi } from "./code-api-demonstration.js";
 import { browserRecordingApi } from "./code-api-recording.js";
 import { browserSitesApi } from "./code-api-sites.js";
 import { browserContextApi } from "./code-api-context.js";
+import { browserRecallApi } from "./code-api-recall.js";
 import { browserSnipeApi } from "./code-api-snipe.js";
 import { browserChangesApi } from "./code-api-changes-store.js";
 import { browserProfilesApi } from "./code-api-profiles.js";
@@ -59,6 +60,7 @@ export function realmRuntimeSource(evaluate: (source: string) => unknown): void 
       browserLiveViewApi,
       browserDecideApi,
       browserContextApi,
+      browserRecallApi,
       browserSnipeApi,
       browserChangesApi,
       browserProfilesApi,

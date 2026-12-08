@@ -1,7 +1,8 @@
 // browser.context(request): what the user has open and where they usually go, read in one call
 // before guessing. The active tab, the other open tabs, the sites visited in the last two days,
 // the sites used most (site memory, from history), and history and bookmark pages matching the
-// request's words. Evaluated in the code sandbox with the other APIs; no tab is attached.
+// request's words. With {sources, limit, since} it is the per-source lookup in code-api-recall.
+// Evaluated in the code sandbox with the other APIs; no tab is attached.
 export const browserContextApi = `
 var __contextStop = new Set(['the','and','for','with','from','open','show','find','what','my','me','to','a','an','of','in','on','go','get','please','that','this','last','most']);
 function __contextSafe(work) {
@@ -49,6 +50,7 @@ function __contextTabs(all) {
   };
 }
 async function __context(request, options) {
+  if (options && options.sources) return __recall(request, options);
   var text = String(request || '').trim();
   var days = options.days || 365;
   var [tabs, recent, top, history, bookmarks] = await Promise.all([

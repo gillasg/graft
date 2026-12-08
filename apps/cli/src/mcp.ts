@@ -39,8 +39,9 @@ import {
   type McpExtensions,
 } from "./mcp-extensions.js";
 import type { TaskContext } from "./mcp-tasks.js";
-import { CODE_SURFACE_NAMES, CODE_SURFACE_TOOLS, ParkingLot } from "./mcp-code-mode.js";
+import { CODE_SURFACE_NAMES, ParkingLot } from "./mcp-code-mode.js";
 import { codeSurfaceCall } from "./mcp-code-tools.js";
+import { FIXED_SURFACES, memoryCall } from "./mcp-memory.js";
 import { RESOURCES, resourceRequest, watchSkills } from "./mcp-resources.js";
 import { reply, text, withoutTrace } from "./mcp-reply.js";
 
@@ -318,8 +319,8 @@ function searchTool(client: GraftClient, args: Json): Promise<unknown> {
 interface McpConnection {
   modern: boolean;
 }
-/** `code` (default): the five fixed tools. `full`: every tool, one per mapped operation too. */
-export type McpSurface = "code" | "full";
+/** `code` (default): five fixed tools. `full`: one per mapped operation too. `memory`: read-only. */
+export type McpSurface = "code" | "full" | "memory";
 type Send = (message: Json) => void;
 const stdoutSend: Send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 /** Where notifications and our own requests go: stdout, or the HTTP event streams. */
@@ -539,6 +540,10 @@ async function callToolResult(
   signal: AbortSignal | undefined,
   context?: TaskContext,
 ): Promise<unknown> {
+  if (surface === "memory")
+    return memoryCall(params.name, params.arguments ?? {}, async (code) =>
+      callChatTool(await graft(), "browser_code", { code }, "mcp-memory", signal),
+    );
   if (surface === "code" && CODE_SURFACE_NAMES.has(params.name))
     return codeCall(params, graft, runs, session, signal, context);
   const args = params.arguments ?? {};
@@ -568,7 +573,7 @@ async function handle(
   if (method === "initialize") return initializeResult(mcpParams(message));
   if (method === "server/discover") return mcpDiscoverResult({ name: "graft", version: "0.1.0" });
   if (method === "tools/list") {
-    if (surface === "code") return mcpListResult({ tools: CODE_SURFACE_TOOLS }, modern);
+    if (surface !== "full") return mcpListResult({ tools: FIXED_SURFACES[surface] }, modern);
     const listed = await refreshCatalog(false);
     return mcpListResult(
       { tools: [...tools, ...listed.map(catalogMcpTool), ...(await chatTools(graft))] },

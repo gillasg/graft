@@ -73,7 +73,7 @@ export function platformMissingFlags(
 
 /** The one-line notice: plain words, no raw CLI in the empty state. */
 export function flagNoticeText(missing: readonly string[]): string {
-  return `Optional: Chrome can also keep ${joinPlain(missing.map(chromeFlagSummary))}. Quit Chrome, then relaunch it with the command below.`;
+  return `Optional: Graft can also keep ${joinPlain(missing.map(chromeFlagSummary))}. Quit Chrome, then relaunch it with the command below.`;
 }
 
 function useLateOffline(connected: boolean | undefined, delay: number): boolean {

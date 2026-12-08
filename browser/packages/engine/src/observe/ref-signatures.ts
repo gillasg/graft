@@ -73,37 +73,61 @@ export function recycleRefs(
   },
   limit = REF_SIGNATURE_NAME_LIMIT,
 ): RecycleResult {
-  const counts = new Map<string, number>();
+  const keyed = signaturesOf(candidates, limit);
+  // Recycled refs are claimed first, then every other element takes its positional ref, or the
+  // next free one when a recycled ref already holds it: one snapshot never prints a ref twice.
+  const used = new Set<string>();
+  const recycled = keyed.map((signature) => {
+    const priorRef = previous?.signatures?.get(signature);
+    if (!priorRef || used.has(priorRef)) return undefined;
+    used.add(priorRef);
+    return priorRef;
+  });
   const signatures = new Map<string, string>();
   const replacements = new Map<string, RefReplacement>();
-  const used = new Set<string>();
   const refs: string[] = [];
   const assignments: { ref: string; signature: string }[] = [];
-  for (const candidate of candidates) {
-    const role = clean(candidate.role, 80).toLowerCase();
-    const name = clean(candidate.name, limit);
-    const shared = `${role}::${name}`;
-    const nth = counts.get(shared) ?? 0;
-    counts.set(shared, nth + 1);
-    const signature = refSignature(role, name, nth);
-    const priorRef = previous?.signatures?.get(signature);
-    const recycled = priorRef && !used.has(priorRef) ? priorRef : undefined;
-    const ref = recycled ?? candidate.fallbackRef;
+  for (const [index, candidate] of candidates.entries()) {
+    const signature = keyed[index] as string;
+    const kept = recycled[index];
+    const ref = kept ?? freeRef(candidate.fallbackRef, used);
     used.add(ref);
     signatures.set(signature, ref);
     refs.push(ref);
     assignments.push({ ref, signature });
-    const prior = recycled ? previous?.refs?.get(recycled) : undefined;
-    if (prior && prior.backendNodeId !== candidate.backendNodeId) {
+    const prior = kept ? previous?.refs?.get(kept) : undefined;
+    if (prior && prior.backendNodeId !== candidate.backendNodeId)
       replacements.set(ref, {
         ref,
         signature,
         backendNodeId: candidate.backendNodeId,
         previousBackendNodeId: prior.backendNodeId,
       });
-    }
   }
   return { signatures, replacements, refs, assignments };
+}
+
+/** Each candidate's role + name + nth-of-that-pair signature, in order. */
+function signaturesOf(candidates: readonly RefCandidate[], limit: number): string[] {
+  const counts = new Map<string, number>();
+  return candidates.map((candidate) => {
+    const role = clean(candidate.role, 80).toLowerCase();
+    const name = clean(candidate.name, limit);
+    const shared = `${role}::${name}`;
+    const nth = counts.get(shared) ?? 0;
+    counts.set(shared, nth + 1);
+    return refSignature(role, name, nth);
+  });
+}
+
+/** The positional ref, or the next unused index with the same frame prefix ("f1:e17" → "f1:e18"). */
+export function freeRef(fallback: string, used: ReadonlySet<string>): string {
+  if (!used.has(fallback)) return fallback;
+  const match = /^(.*e)(\d+)$/.exec(fallback);
+  const prefix = match ? (match[1] as string) : `${fallback}:e`;
+  let next = match ? Number(match[2]) + 1 : 0;
+  while (used.has(`${prefix}${next}`)) next++;
+  return `${prefix}${next}`;
 }
 
 /** A bounded signature index: the last `max` targets' signature → ref maps, oldest dropped first. */

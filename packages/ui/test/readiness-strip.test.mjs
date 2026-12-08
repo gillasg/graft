@@ -21,3 +21,38 @@ test("the notice lists plain benefits and never a Windows flag on macOS", () => 
   assert.doesNotMatch(text, /Windows/);
   assert.doesNotMatch(text, /--disable-features/);
 });
+
+test("the notice says Graft, not Chrome, can keep working", () => {
+  assert.match(flagNoticeText(MAC_FLAGS), /^Optional: Graft can also keep /);
+});
+
+// Dismissing the notice hides it for that flag set only; the Mac launcher card stays in
+// Manage → Settings regardless, so the option is never lost.
+test("the Mac launcher stays in Settings after the notice is dismissed", async () => {
+  const store = new Map([["graftFlagsNoticeDismissed", MAC_FLAGS.join(" ")]]);
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, String(value)),
+      removeItem: (key) => store.delete(key),
+    },
+  });
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { platform: "MacIntel", userAgent: "Mac" },
+  });
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { ReadinessStrip } = await import("../dist/readiness-strip.js");
+  const { SettingsPanel } = await import("../dist/management-settings.js");
+  const strip = createElement(ReadinessStrip, {
+    connected: true,
+    missingChromeFlags: MAC_FLAGS,
+    platform: "MacIntel",
+  });
+  assert.equal(renderToStaticMarkup(strip), "");
+  const settings = renderToStaticMarkup(createElement(SettingsPanel, { connectionLabel: "On" }));
+  assert.match(settings, /mac-launcher-card/);
+  assert.match(settings, /graft setup --quiet-bar/);
+});
