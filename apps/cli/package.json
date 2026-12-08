@@ -10,14 +10,15 @@
     "build": "tsc -b tsconfig.json"
   },
   "dependencies": {
-    "@graft/location": "workspace:*",
-    "@graft/pi-adapter": "workspace:*",
-    "@graft/protocol": "workspace:*",
     "@browserkit/credentials": "workspace:*",
     "@browserkit/engine": "workspace:*",
     "@browserkit/site-mapper": "workspace:*",
     "@browserkit/tools": "workspace:*",
+    "@graft/location": "workspace:*",
+    "@graft/pi-adapter": "workspace:*",
+    "@graft/protocol": "workspace:*",
     "browserkit": "workspace:*",
+    "pdf-lib": "1.17.1",
     "ws": "8.22.0"
   },
   "devDependencies": {
