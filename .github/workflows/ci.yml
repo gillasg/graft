@@ -74,9 +74,11 @@ jobs:
           done <<< "$files"
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "browser_code=$browser_code" >> "$GITHUB_OUTPUT"
-      # Linux splits the browser test files over 8 shards plus one for the canary, package, root
-      # browser tests and sweeps. Windows and macOS use 3 + 1, which keeps macOS inside GitHub's
-      # 5-runner macOS concurrency cap (4 browser-e2e + 1 unit).
+      # Linux splits the 62 browser test files over 11 weighted shards (longest first, so every
+      # shard carries about 95 measured seconds) plus two sweep rows: one for the canary and the
+      # root browser tests, one for the package e2e, conformance and stealth sweeps. Windows and
+      # macOS use 3 + 1, which keeps macOS inside GitHub's 5-runner macOS concurrency cap
+      # (4 browser-e2e + 1 unit).
       - id: matrix
         shell: bash
         env:
@@ -84,23 +86,31 @@ jobs:
           BROWSER_CODE: ${{ steps.diff.outputs.browser_code }}
         run: |
           set -euo pipefail
-          lane() { # os platform binary split-count
-            jq -nc --arg os "$1" --arg p "$2" --arg b "$3" --argjson n "$4" '
-              [range(1; $n + 1) | {os: $os, "chrome-platform": $p, "chrome-binary": $b, shard: ., split: "\(.)/\($n)", sweeps: false}]
-              + [{os: $os, "chrome-platform": $p, "chrome-binary": $b, shard: ($n + 1), split: "", sweeps: true}]'
+          lane() { # os platform binary split-count sweep-rows
+            jq -nc --arg os "$1" --arg p "$2" --arg b "$3" --argjson n "$4" --arg rows "$5" '
+              [range(1; $n + 1) | {os: $os, "chrome-platform": $p, "chrome-binary": $b, shard: ., split: "\(.)/\($n)", sweep: ""}]
+              + (if $rows == "two" then
+                  [{os: $os, "chrome-platform": $p, "chrome-binary": $b, shard: ($n + 1), split: "", sweep: "root"},
+                   {os: $os, "chrome-platform": $p, "chrome-binary": $b, shard: ($n + 2), split: "", sweep: "rest"}]
+                else
+                  [{os: $os, "chrome-platform": $p, "chrome-binary": $b, shard: ($n + 1), split: "", sweep: "all"}]
+                end)'
           }
           browser=false
           if [ "$FULL" = "true" ] || [ "$BROWSER_CODE" = "true" ]; then browser=true; fi
-          unit='[{"os":"ubuntu-latest","suite":"root"}]'
-          e2e="$(lane ubuntu-latest linux64 chrome-linux64/chrome 8)"
+          unit='[{"os":"ubuntu-latest","suite":"root","split":""}]'
+          e2e="$(lane ubuntu-latest linux64 chrome-linux64/chrome 11 two)"
           if [ "$browser" = "true" ]; then
-            unit='[{"os":"ubuntu-latest","suite":"browser"},{"os":"ubuntu-latest","suite":"root"}]'
+            unit='[{"os":"ubuntu-latest","suite":"browser","split":"1/2"},
+                   {"os":"ubuntu-latest","suite":"browser","split":"2/2"},
+                   {"os":"ubuntu-latest","suite":"root","split":"1/2"},
+                   {"os":"ubuntu-latest","suite":"root","split":"2/2"}]'
           fi
           if [ "$FULL" = "true" ]; then
-            unit="$(jq -c '. + [{"os":"windows-latest","suite":"browser"},{"os":"windows-latest","suite":"root"},{"os":"macos-26","suite":"all"}]' <<< "$unit")"
+            unit="$(jq -c '. + [{"os":"windows-latest","suite":"browser","split":""},{"os":"windows-latest","suite":"root","split":""},{"os":"macos-26","suite":"all","split":""}]' <<< "$unit")"
             e2e="$(jq -sc 'add' <<< "$e2e
-          $(lane windows-latest win64 chrome-win64/chrome.exe 3)
-          $(lane macos-26 mac-arm64 "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" 3)")"
+          $(lane windows-latest win64 chrome-win64/chrome.exe 3 one)
+          $(lane macos-26 mac-arm64 "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" 3 one)")"
           fi
           echo "browser=$browser" >> "$GITHUB_OUTPUT"
           echo "unit={\"include\":$unit}" >> "$GITHUB_OUTPUT"
@@ -205,10 +215,11 @@ jobs:
           exit "$failed"
 
   # The fast lane (no browser), built once per runner, on the OSes `changes` picked.
-  # Linux and Windows split browser vs root suites across 2 runners; macOS keeps one combined
+  # Linux splits each suite across 2 weighted runners, which is what keeps the engine suite from
+  # setting the wall time alone. Windows keeps one runner per suite; macOS keeps one combined
   # runner so GitHub's 5-runner macOS concurrency cap does not queue browser-e2e shards.
   unit:
-    name: unit (${{ matrix.os }}, ${{ matrix.suite }})
+    name: unit (${{ matrix.os }}, ${{ matrix.suite }}${{ matrix.split != '' && format(' {0}', matrix.split) || '' }})
     needs: [changes, build]
     if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
@@ -238,11 +249,17 @@ jobs:
         run: touch apps/cli/dist/help.json
       - run: pnpm build
         if: runner.os != 'Linux'
+      - name: Browser unit tests (shard ${{ matrix.split }})
+        if: matrix.suite == 'browser' && matrix.split != ''
+        run: pnpm --dir browser run test:shard -- --shard=${{ matrix.split }}
       - name: Browser unit tests
-        if: matrix.suite == 'browser'
+        if: matrix.suite == 'browser' && matrix.split == ''
         run: pnpm --dir browser run test
+      - name: Root unit tests (shard ${{ matrix.split }})
+        if: matrix.suite == 'root' && matrix.split != ''
+        run: pnpm test -- --shard=${{ matrix.split }}
       - name: Root unit tests
-        if: matrix.suite == 'root'
+        if: matrix.suite == 'root' && matrix.split == ''
         run: pnpm test
       # macOS runs both suites on one runner, side by side: the browser suite (~5 min) sets the
       # time and the root suite (~2 min) fits inside it. Each log is printed whole when done.
@@ -274,7 +291,7 @@ jobs:
       # The Claw & Primitive contract: deterministic, zero-LLM, loopback-only, Node alone (no
       # Chrome, no model calls), on every OS Graft ships to.
       - name: Claw & Primitive contract
-        if: matrix.suite == 'root' || matrix.suite == 'all'
+        if: matrix.suite == 'all' || (matrix.suite == 'root' && (matrix.split == '' || matrix.split == '1/2'))
         run: pnpm test:claws
       # On main the Mac session reuses these built outputs instead of rebuilding from scratch.
       # The paths mirror the pnpm workspace build outputs; name carries the commit so the session
@@ -300,9 +317,10 @@ jobs:
           retention-days: 7
 
   # The real-Chrome lane, sharded per OS (matrix from `changes`). Each OS covers every browser test file across its
-  # shards (`split`), plus one shard for the canary, package, root browser tests and sweeps.
+  # shards (`split`), plus sweep rows: Linux separates the canary and root browser tests from the
+  # package, conformance and stealth sweeps; Windows and macOS keep one combined sweep row.
   browser-e2e:
-    name: browser-e2e (${{ matrix.os }}, shard ${{ matrix.shard }})
+    name: browser-e2e (${{ matrix.os }}, ${{ matrix.sweep == '' && format('shard {0}', matrix.split) || format('sweep {0}', matrix.sweep) }})
     needs: [changes, build]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.browser == 'true'
     runs-on: ${{ matrix.os }}
@@ -405,14 +423,14 @@ jobs:
       - run: pnpm build
         if: runner.os != 'Linux'
       - name: Canary
-        if: matrix.sweeps && runner.os != 'Linux'
+        if: (matrix.sweep == 'root' || matrix.sweep == 'all') && runner.os != 'Linux'
         working-directory: browser
         run: node --test test/canary.e2e.test.mjs
         env:
           CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           REQUIRE_E2E: "1"
       - name: Canary
-        if: matrix.sweeps && runner.os == 'Linux'
+        if: (matrix.sweep == 'root' || matrix.sweep == 'all') && runner.os == 'Linux'
         working-directory: browser
         run: xvfb-run -a node --test test/canary.e2e.test.mjs
         env:
@@ -431,22 +449,22 @@ jobs:
         env:
           CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
       - name: Package e2e
-        if: matrix.sweeps && runner.os != 'Linux'
+        if: (matrix.sweep == 'rest' || matrix.sweep == 'all') && runner.os != 'Linux'
         run: node browser/scripts/package-e2e.mjs
         env:
           CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
       - name: Package e2e
-        if: matrix.sweeps && runner.os == 'Linux'
+        if: (matrix.sweep == 'rest' || matrix.sweep == 'all') && runner.os == 'Linux'
         run: xvfb-run -a node browser/scripts/package-e2e.mjs
         env:
           CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
       - name: Root browser tests
-        if: matrix.sweeps && runner.os != 'Linux'
+        if: (matrix.sweep == 'root' || matrix.sweep == 'all') && runner.os != 'Linux'
         run: pnpm test:browser
         env:
           CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
       - name: Root browser tests
-        if: matrix.sweeps && runner.os == 'Linux'
+        if: (matrix.sweep == 'root' || matrix.sweep == 'all') && runner.os == 'Linux'
         run: xvfb-run -a pnpm test:browser
         env:
           CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
@@ -455,21 +473,21 @@ jobs:
       # divergences. A missing Chrome fails it. Windows reports without blocking until it has a
       # run of green builds.
       - name: Conformance sweep
-        if: matrix.sweeps && runner.os == 'macOS'
+        if: (matrix.sweep == 'rest' || matrix.sweep == 'all') && runner.os == 'macOS'
         run: pnpm test:conformance
         env:
           CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           GRAFT_CONFORMANCE_REQUIRE: chrome
           GRAFT_CONFORMANCE_OUT: ${{ github.workspace }}/conformance-output
       - name: Conformance sweep
-        if: matrix.sweeps && runner.os == 'Linux'
+        if: (matrix.sweep == 'rest' || matrix.sweep == 'all') && runner.os == 'Linux'
         run: xvfb-run -a pnpm test:conformance
         env:
           CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           GRAFT_CONFORMANCE_REQUIRE: chrome
           GRAFT_CONFORMANCE_OUT: ${{ github.workspace }}/conformance-output
       - name: Conformance sweep (informational)
-        if: matrix.sweeps && runner.os == 'Windows'
+        if: (matrix.sweep == 'rest' || matrix.sweep == 'all') && runner.os == 'Windows'
         continue-on-error: true
         run: pnpm test:conformance
         env:
@@ -477,7 +495,7 @@ jobs:
           GRAFT_CONFORMANCE_REQUIRE: chrome
           GRAFT_CONFORMANCE_OUT: ${{ github.workspace }}/conformance-output
       - name: Keep conformance output
-        if: always() && matrix.sweeps
+        if: always() && matrix.sweep != ''
         uses: actions/upload-artifact@v4
         with:
           name: conformance-output-${{ matrix.os }}
@@ -485,21 +503,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Stealth probe
-        if: matrix.sweeps && runner.os == 'macOS'
+        if: (matrix.sweep == 'rest' || matrix.sweep == 'all') && runner.os == 'macOS'
         run: pnpm test:stealth-probe
         env:
           CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           GRAFT_STEALTH_REQUIRE: chrome
           GRAFT_STEALTH_PROBE_OUT: ${{ github.workspace }}/stealth-probe-output/report.json
       - name: Stealth probe
-        if: matrix.sweeps && runner.os == 'Linux'
+        if: (matrix.sweep == 'rest' || matrix.sweep == 'all') && runner.os == 'Linux'
         run: xvfb-run -a pnpm test:stealth-probe
         env:
           CHROME_PATH: ${{ github.workspace }}/.slice0-audit/chrome-for-testing-${{ env.CHROME_VERSION }}/${{ matrix.chrome-binary }}
           GRAFT_STEALTH_REQUIRE: chrome
           GRAFT_STEALTH_PROBE_OUT: ${{ github.workspace }}/stealth-probe-output/report.json
       - name: Stealth probe (informational)
-        if: matrix.sweeps && runner.os == 'Windows'
+        if: (matrix.sweep == 'rest' || matrix.sweep == 'all') && runner.os == 'Windows'
         continue-on-error: true
         run: pnpm test:stealth-probe
         env:
@@ -507,7 +525,7 @@ jobs:
           GRAFT_STEALTH_REQUIRE: chrome
           GRAFT_STEALTH_PROBE_OUT: ${{ github.workspace }}/stealth-probe-output/report.json
       - name: Keep stealth probe output
-        if: always() && matrix.sweeps
+        if: always() && matrix.sweep != ''
         uses: actions/upload-artifact@v4
         with:
           name: stealth-probe-output-${{ matrix.os }}

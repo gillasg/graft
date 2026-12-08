@@ -1,5 +1,18 @@
-// Deterministic test sharding: `--shard=<index>/<total>` (1-indexed) keeps every total-th file of
-// the sorted list, so the shards of one run are disjoint and together cover every file.
+// Deterministic test sharding: `--shard=<index>/<total>` (1-indexed). Files are dealt longest
+// first onto the lightest shard, so the shards of one run are disjoint, together cover every
+// file, and finish near the same time. Every total-th dealing left one shard with both slow files.
+import { readFileSync } from "node:fs";
+
+const WEIGHTS = JSON.parse(readFileSync(new URL("./test-weights.json", import.meta.url), "utf8"));
+// A file with no measurement still gets a size: one typical fast test, so a new file joins a
+// shard instead of deciding a round.
+const DEFAULT_COST = 1;
+
+function cost(file) {
+  const normalized = file.split(/[\\/]/).join("/");
+  return WEIGHTS[normalized] ?? WEIGHTS[normalized.split("/").pop()] ?? DEFAULT_COST;
+}
+
 export function parseShard(argv) {
   const arg = argv.find((a) => a.startsWith("--shard"));
   if (arg === undefined) return null;
@@ -18,7 +31,16 @@ export function parseShard(argv) {
   return { index, total };
 }
 
-export function selectShard(files, shard) {
+export function selectShard(files, shard, costOf = cost) {
   const sorted = [...files].sort();
-  return shard ? sorted.filter((_, idx) => idx % shard.total === shard.index - 1) : sorted;
+  if (!shard) return sorted;
+  const loads = Array.from({ length: shard.total }, () => 0);
+  const byCost = [...sorted].sort((a, b) => costOf(b) - costOf(a) || (a < b ? -1 : 1));
+  const mine = new Set();
+  for (const file of byCost) {
+    const lightest = loads.indexOf(Math.min(...loads));
+    loads[lightest] += costOf(file);
+    if (lightest === shard.index - 1) mine.add(file);
+  }
+  return sorted.filter((file) => mine.has(file));
 }
