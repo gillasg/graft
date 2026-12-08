@@ -393,10 +393,12 @@ function __readLinks(selector) {
   return [...root.querySelectorAll('a[href]')].slice(0, 500).map((a) => ({text: (a.innerText || a.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim().slice(0, 200), href: a.href}));
 }
 // google.search: real Google results through the user's browser (their region and language),
-// parsed into {title, url, source, snippet}. Run queries one after another, never in parallel.
+// parsed into {title, url, source, snippet}. At most 2 run at once and 6 start per 30 s; a query
+// past that waits its turn, and the cell is told how long.
 var google = Object.freeze({
   search: async (query, options = {}) => {
     var page = await __call({google: 'search', query, ...options});
+    if (page.waitedMs >= 1000) console.log('[wait] google.search waited ' + Math.round(page.waitedMs / 1000) + ' s for the burst window (2 at once, 6 per 30 s); fold queries together');
     return __parseGoogle(page.html, options.limit ?? 10);
   },
 });

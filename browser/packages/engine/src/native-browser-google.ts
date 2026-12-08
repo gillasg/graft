@@ -1,26 +1,21 @@
+import { BurstWindow } from "./google-burst.js";
 import { toOffscreen } from "./code-offscreen-host.js";
 import { oembedLink, oembedRequest } from "./article-extract.js";
 
 // Google Search from the user's own browser: the request carries their cookies, language and
 // region, so results match what they would see (local shops, prices, showtimes), with no API
-// quota. Queries run one at a time with a short gap, because bursts trigger Google's bot checks.
-const GAP_MS = 1200;
-let queue: Promise<unknown> = Promise.resolve();
-let last = 0;
+// quota. Bursts trigger Google's bot checks, so queries share one burst window (google-burst.ts).
+const burst = new BurstWindow();
 
-export function googleCall(value: Record<string, unknown>): Promise<unknown> {
+export async function googleCall(value: Record<string, unknown>): Promise<unknown> {
   if (value.google !== "search") throw new Error("UNSUPPORTED: google." + String(value.google));
   const query = String(value.query ?? "").trim();
   if (!query) throw new Error("INVALID_QUERY: google.search(query) needs text");
-  const run = queue.then(() => fetchResults(query, value));
-  queue = run.catch(() => undefined);
-  return run;
+  const { value: page, waitedMs } = await burst.run(() => fetchResults(query, value));
+  return { ...page, waitedMs };
 }
 
 async function fetchResults(query: string, value: Record<string, unknown>) {
-  const wait = last + GAP_MS - Date.now();
-  if (wait > 0) await new Promise((done) => setTimeout(done, wait));
-  last = Date.now();
   const url = new URL("https://www.google.com/search");
   url.searchParams.set("q", query);
   url.searchParams.set("num", String(Math.min(20, Math.max(1, Number(value.limit ?? 10)))));

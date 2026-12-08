@@ -25,6 +25,8 @@ export interface FirstTurnInput {
   abilities: AbilityMatch[];
   mappedReads: { site: string; name: string; inputs: string[] }[];
   routeDraft?: NonNullable<PiSessionInput["routeDraft"]>;
+  /** help() packs whose autoInject keywords or sites match this request. */
+  packs?: { topic: string; text: string }[];
 }
 
 const DEICTIC = /\b(this|here)\b|\bthe form\b|\bthis page\b|\bthis tab\b/i;
@@ -40,6 +42,7 @@ export function firstTurnLines(input: FirstTurnInput): string[] {
     `[tabs] ${tabsLine(input.openTabs)}`,
   ];
   if (input.routeDraft) lines.push(`[draft] ${draftLine(input.routeDraft)}`);
+  for (const pack of input.packs ?? []) lines.push(`[pack] help('${pack.topic}'): ${pack.text}`);
   return lines;
 }
 
