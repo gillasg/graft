@@ -90,7 +90,11 @@ Google sign-in) if the page offers one. Only if it still does not clear, call
 `await bu.handoff("Please finish the check", {wait: true})`, which returns once the page is clear.
 "Just a moment" / "Checking your browser" pages clear by themselves: wait, never click or reload.
 To reuse the signed-in session from a script, `browserkit session export <site>` or
-`browserkit cookies export <site>` saves the cookies, mapped site or not. `help('gated')`.
+`browserkit cookies export <site>` saves the cookies, mapped site or not; values come back sealed
+as `graft-sealed:…`, so you never read a raw token. Only the person can write the real values to a
+file (`cookies export --domain <host> --raw --out <file>`, mode 0600, nothing printed), and
+`session detach --domain <host> --out <file>` saves them and clears only Chrome's cookies so
+another account can sign in. `help('gated')`.
 
 A code, password or PIN the user types into a `{kind: "auth"}` hand-off comes back as an opaque
 `graft-protected:` handle, never the value: pass it to `page.locator(selector).fill(handle)` on the same site

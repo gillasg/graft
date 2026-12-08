@@ -69,3 +69,5 @@ export type {
   PiSessionSnapshot,
   PiSessionUnavailableError,
 } from "@graft/domain";
+
+export { setPermissionMode, currentPermissionMode } from "./permission-mode-state.js";

@@ -1,11 +1,20 @@
-import { useEffect, useRef, type ReactElement, type RefObject } from "react";
-import type { ChatCatalogItemDto } from "@graft/protocol";
+import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import type { ChatCatalogItemDto, ProjectDto } from "@graft/protocol";
 import { PickerChevron } from "./picker-chevron.js";
 import { SidebarIcon } from "./sidebar-icons.js";
 import { WaitingOnYou, type WaitingItem } from "./side-panel-waiting.js";
 
+export interface SidePanelChat extends Pick<ChatCatalogItemDto, "chatId" | "title" | "updatedAt"> {
+  /** A run is in flight. */
+  running?: boolean;
+  /** The run waits on the user. */
+  waiting?: boolean;
+  /** The user parked this chat; it stays here until Resume. */
+  parked?: boolean;
+}
+
 export interface SidePanelProps {
-  chats: readonly Pick<ChatCatalogItemDto, "chatId" | "title" | "updatedAt">[];
+  chats: readonly SidePanelChat[];
   selectedChatId: string;
   status: string;
   pickerOpen: boolean;
@@ -19,6 +28,10 @@ export interface SidePanelProps {
   waiting?: readonly WaitingItem[];
   onOpenWaiting?(tabId: number): void;
   onDoneWaiting?(tabId: number): void;
+  /** Projects a chat can be moved into; absent hides the bulk move. */
+  projects?: readonly ProjectDto[];
+  onDeleteChats?(chatIds: readonly string[]): void;
+  onMoveChats?(chatIds: readonly string[], projectId: string | null): void;
 }
 
 /**
@@ -119,6 +132,7 @@ function PanelHeader({
           <span id="selected-chat-title">{label}</span>
           <PickerChevron />
         </button>
+        <ChatState props={props} />
         {props.pickerOpen && <PickerMenu props={props} />}
       </div>
       <button
@@ -135,17 +149,129 @@ function PanelHeader({
   );
 }
 
+/** The selected chat's live state, in one crisp word. Nothing shows for an idle chat. */
+function ChatState({ props }: { props: SidePanelProps }): ReactElement | null {
+  const chat = props.chats.find((item) => item.chatId === props.selectedChatId);
+  const word = !chat
+    ? ""
+    : chat.parked
+      ? "Parked"
+      : chat.waiting
+        ? "Waiting for you"
+        : chat.running
+          ? "Working"
+          : "";
+  if (!word) return null;
+  const kind = chat?.parked ? "parked" : chat?.waiting ? "waiting" : "working";
+  return (
+    <span className="panel-chat-state" data-kind={kind} role="status">
+      {word}
+    </span>
+  );
+}
+
 function PickerMenu({ props }: { props: SidePanelProps }): ReactElement {
+  const [selecting, setSelecting] = useState(false);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (chatId: string): void =>
+    setChosen((current) => {
+      const next = new Set(current);
+      if (next.has(chatId)) next.delete(chatId);
+      else next.add(chatId);
+      return next;
+    });
+  const done = (): void => {
+    setSelecting(false);
+    setChosen(new Set());
+  };
   return (
     <div id="chat-picker-menu" className="picker-menu" role="dialog" aria-label="Choose a Chat">
       <PickerOptions
         chats={props.chats}
         selectedId={props.selectedChatId}
         onSelect={props.onSelect}
+        selecting={selecting}
+        chosen={chosen}
+        onToggle={toggle}
       />
+      <div className="picker-bulk">
+        {selecting ? (
+          <BulkActions
+            chosen={chosen}
+            projects={props.projects ?? []}
+            onDelete={(ids) => {
+              props.onDeleteChats?.(ids);
+              done();
+            }}
+            onMove={(ids, projectId) => {
+              props.onMoveChats?.(ids, projectId);
+              done();
+            }}
+            onCancel={done}
+          />
+        ) : (
+          <button
+            type="button"
+            className="picker-select-toggle"
+            onClick={() => setSelecting(true)}
+            disabled={!props.chats.length || (!props.onDeleteChats && !props.onMoveChats)}
+          >
+            Select chats
+          </button>
+        )}
+      </div>
       <hr className="picker-divider" />
       <button id="picker-manage" className="picker-manage" type="button" onClick={props.onManage}>
         Manage Graft <span aria-hidden="true">↗</span>
+      </button>
+    </div>
+  );
+}
+
+function BulkActions({
+  chosen,
+  projects,
+  onDelete,
+  onMove,
+  onCancel,
+}: {
+  chosen: ReadonlySet<string>;
+  projects: readonly ProjectDto[];
+  onDelete(ids: readonly string[]): void;
+  onMove(ids: readonly string[], projectId: string | null): void;
+  onCancel(): void;
+}): ReactElement {
+  const ids = [...chosen];
+  const count = ids.length;
+  return (
+    <div className="picker-bulk-actions">
+      <span className="picker-bulk-count">{count ? `${count} selected` : "Choose chats"}</span>
+      <select
+        aria-label="Move to project"
+        disabled={!count || !onMove}
+        defaultValue=""
+        onChange={(event) => {
+          const value = event.currentTarget.value;
+          if (!count || !value) return;
+          onMove(ids, value === "none" ? null : value);
+          event.currentTarget.value = "";
+        }}
+      >
+        <option value="" disabled>
+          Move to…
+        </option>
+        {projects.map((project) => (
+          <option key={project.projectId} value={project.projectId}>
+            {project.name}
+          </option>
+        ))}
+        <option value="none">No project</option>
+      </select>
+      <button type="button" disabled={!count} onClick={() => onDelete(ids)}>
+        Delete
+      </button>
+      <button type="button" className="quiet-button" onClick={onCancel}>
+        Done
       </button>
     </div>
   );
@@ -155,10 +281,16 @@ function PickerOptions({
   chats,
   selectedId,
   onSelect,
+  selecting,
+  chosen,
+  onToggle,
 }: {
   chats: SidePanelProps["chats"];
   selectedId: string;
   onSelect(chatId: string): void;
+  selecting?: boolean;
+  chosen?: ReadonlySet<string>;
+  onToggle?(chatId: string): void;
 }): ReactElement {
   const groups = groupChatsByRecency(chats);
   return (
@@ -167,22 +299,31 @@ function PickerOptions({
         groups.map(({ label, chats: items }) => (
           <section key={label} className="picker-chat-group" role="group" aria-label={label}>
             <h3>{label}</h3>
-            {items.map((chat) => (
-              <button
-                key={chat.chatId}
-                className="picker-chat-row"
-                type="button"
-                role="option"
-                data-chat-id={chat.chatId}
-                aria-selected={chat.chatId === selectedId}
-                onClick={() => onSelect(chat.chatId)}
-              >
-                <span>{chat.title}</span>
-                <span className="picker-check" aria-hidden="true">
-                  {chat.chatId === selectedId ? "✓" : ""}
-                </span>
-              </button>
-            ))}
+            {items.map((chat) => {
+              const state = chatStateWord(chat);
+              return (
+                <button
+                  key={chat.chatId}
+                  className="picker-chat-row"
+                  type="button"
+                  role="option"
+                  data-chat-id={chat.chatId}
+                  aria-selected={chat.chatId === selectedId}
+                  onClick={() => (selecting ? onToggle?.(chat.chatId) : onSelect(chat.chatId))}
+                >
+                  {selecting && (
+                    <span className="picker-bulk-check" aria-hidden="true">
+                      {chosen?.has(chat.chatId) ? "✓" : ""}
+                    </span>
+                  )}
+                  <span className="picker-chat-title">{chat.title}</span>
+                  {state && <span className="picker-chat-state">{state}</span>}
+                  <span className="picker-check" aria-hidden="true">
+                    {!selecting && chat.chatId === selectedId ? "✓" : ""}
+                  </span>
+                </button>
+              );
+            })}
           </section>
         ))
       ) : (
@@ -190,6 +331,13 @@ function PickerOptions({
       )}
     </div>
   );
+}
+
+function chatStateWord(chat: SidePanelChat): string {
+  if (chat.parked) return "Parked";
+  if (chat.waiting) return "Waiting";
+  if (chat.running) return "Working";
+  return "";
 }
 
 function groupChatsByRecency(

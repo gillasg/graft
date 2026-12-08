@@ -14,6 +14,8 @@ import {
 const nativeOrigin = new URL(chrome.runtime.getURL("/")).origin;
 const OWN_PAGES = ["/home.html", "/sidepanel.html", "/chat.html", "/viewer.html", "/orb.html"];
 const OPEN_PAGES = ["/home.html", "/sidepanel.html", "/chat.html", "/orb.html"];
+/** Chat pages that exist only to be captured (`graft run --typed`); they never stay as a tab. */
+const CAPTURE_PAGE = "/chat.html";
 type OpenRequest = Extract<
   ReturnType<typeof NativeExtensionRequestSchema.parse>,
   { kind: "graft.native.open-chat" }
@@ -28,6 +30,8 @@ export function isPageScopeAllowed(
   if (matchesPage(url, "/viewer.html"))
     return scope.kind === "chat" && url.searchParams.get("chatId") === scope.chatId;
   if (scope.kind === "management") return matchesPage(url, "/home.html");
+  if (matchesPage(url, "/sidepanel.html"))
+    return scope.kind === "catalog" || url.searchParams.get("chatId") === scope.chatId;
   // The orb starts a chat (catalog) and then follows that chat, so it may open either scope.
   return (
     scope.kind === "catalog" ||
@@ -65,11 +69,10 @@ export async function openNativeChat(
 }
 
 function isOpenRequestAllowed(senderUrl: URL, request: OpenRequest): boolean {
-  if (request.reuseCurrentTab && !["/home.html", "/chat.html"].includes(senderUrl.pathname))
-    return false;
+  const own = ["/home.html", "/chat.html", "/sidepanel.html"];
+  if (request.reuseCurrentTab && !own.includes(senderUrl.pathname)) return false;
   return (
-    !request.initialSubmit ||
-    (request.reuseCurrentTab === true && ["/home.html", "/chat.html"].includes(senderUrl.pathname))
+    !request.initialSubmit || (request.reuseCurrentTab === true && own.includes(senderUrl.pathname))
   );
 }
 
@@ -145,13 +148,22 @@ export async function findExistingChat(chatId: string): Promise<chrome.tabs.Tab 
     if (!tab.url) return false;
     try {
       const url = new URL(tab.url);
-      return url.pathname === "/chat.html" && url.searchParams.get("chatId") === chatId;
+      return (
+        (url.pathname === "/sidepanel.html" || url.pathname === CAPTURE_PAGE) &&
+        url.searchParams.get("chatId") === chatId
+      );
     } catch {
       return false;
     }
   });
 }
 
+/** A chat opens as the Side Panel (in a tab when the panel cannot open without a gesture). */
 export function chatUrl(chatId: string): string {
-  return `${chrome.runtime.getURL("chat.html")}?chatId=${encodeURIComponent(chatId)}`;
+  return `${chrome.runtime.getURL("sidepanel.html")}?chatId=${encodeURIComponent(chatId)}`;
+}
+
+/** The full chat page, used only with `--typed` so the prompt can be typed on camera. */
+export function captureChatUrl(chatId: string): string {
+  return `${chrome.runtime.getURL("chat.html")}?chatId=${encodeURIComponent(chatId)}&capture=1`;
 }

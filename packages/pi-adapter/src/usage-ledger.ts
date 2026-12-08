@@ -1,5 +1,6 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { spendFor } from "@graft/protocol";
 
 // Model calls made outside a chat (site_mapper build and explore, watcher setup, page.act picks,
 // extract) leave no chat session behind, so their tokens are written here, one line per call,
@@ -16,6 +17,7 @@ export interface ToolUsageLine {
   cacheRead: number;
   cacheWrite: number;
   output: number;
+  /** USD, from the provider when it says, else from the local price table. */
   cost?: number;
 }
 
@@ -47,6 +49,15 @@ export function usageLine(
     output: usage.output ?? 0,
   };
   if (typeof usage.cost?.total === "number") line.cost = usage.cost.total;
+  else {
+    const spend = spendFor(model.provider, model.id, {
+      input: line.input,
+      output: line.output,
+      cacheRead: line.cacheRead,
+      cacheWrite: line.cacheWrite,
+    });
+    if (spend.priced) line.cost = spend.usd;
+  }
   return line;
 }
 

@@ -347,11 +347,12 @@ async function sendListed(
 }
 function sendUpdated(socket: WebSocket, service: ChatService, request: CommandRequest): void {
   if (request.operation !== "chat.update") return;
-  const { chatId, title, pinned, archived } = request.payload;
+  const { chatId, title, pinned, archived, projectId } = request.payload;
   const patch = {
     ...(title !== undefined ? { title } : {}),
     ...(pinned !== undefined ? { pinned } : {}),
     ...(archived !== undefined ? { archived } : {}),
+    ...(projectId !== undefined ? { projectId } : {}),
   };
   const chat = service.updateMetadata(asChatId(chatId), patch);
   completeCommand(socket, request, {

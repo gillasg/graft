@@ -112,3 +112,17 @@ export function siteKey(tabId: number): string {
 }
 
 export const LAST_SITE = "graft-orb-site:last";
+
+/** The footer and line the box shows follow a run; equal bytes mean no repaint. */
+export function sameFooter(current: unknown, next: unknown): boolean {
+  return JSON.stringify(current ?? null) === JSON.stringify(next ?? null);
+}
+
+export function sameBoxLine(
+  current: { text: string; more?: boolean; title?: string } | undefined,
+  next: { text: string; more?: boolean; title?: string } | null,
+): boolean {
+  if (!current && !next) return true;
+  if (!current || !next) return false;
+  return current.text === next.text && current.more === next.more && current.title === next.title;
+}

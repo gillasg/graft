@@ -1,4 +1,9 @@
-import { NativeSettingsRequestSchema, type AgentSettings } from "@graft/protocol";
+import {
+  NativeSettingsRequestSchema,
+  PERMISSION_MODE_KEY,
+  isPermissionMode,
+  type AgentSettings,
+} from "@graft/protocol";
 import {
   applyHumanLikeInput,
   humanLikeInputOn,
@@ -34,9 +39,16 @@ async function applySettings(set: {
   if (set.hideAgentCursor !== undefined) changes[HIDE_AGENT_CURSOR_KEY] = set.hideAgentCursor;
   if (set.recordAgentTabs !== undefined) changes[RECORD_AGENT_TABS_KEY] = set.recordAgentTabs;
   if (set.humanLikeInput !== undefined) changes[HUMAN_LIKE_INPUT_KEY] = set.humanLikeInput;
+  if (set.permissionMode !== undefined) changes[PERMISSION_MODE_KEY] = set.permissionMode;
   if (Object.keys(changes).length) await chrome.storage.local.set(changes);
   if (set.humanLikeInput !== undefined) applyHumanLikeInput(humanLikeInputOn(set.humanLikeInput));
+  const stored = (await chrome.storage.local.get(PERMISSION_MODE_KEY).catch(() => ({}))) as Record<
+    string,
+    unknown
+  >;
+  const storedMode = stored[PERMISSION_MODE_KEY];
   return {
+    permissionMode: isPermissionMode(storedMode) ? storedMode : "guard",
     agentInFront: await readAgentFlag(AGENT_IN_FRONT_KEY),
     hideAgentCursor: await readAgentFlag(HIDE_AGENT_CURSOR_KEY),
     // Split screen is gone; the field stays in the CLI protocol and always reports thumbnails.

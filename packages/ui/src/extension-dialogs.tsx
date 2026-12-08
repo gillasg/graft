@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactElement } from "react";
 import type { PiUiSnapshotDto } from "@graft/protocol";
 import { ApprovalCard } from "./run-cards.js";
+import { DraftPreviewCard, parseDraftPreview } from "./draft-preview.js";
 
 type ExtensionDialog = PiUiSnapshotDto["extensionDialogs"][number];
 type Answer = (requestId: string, value: string | boolean | null) => void;
@@ -13,9 +14,11 @@ export function ExtensionDialogs({
   onAnswer: Answer;
 }): ReactElement {
   const [value, setValue] = useState(dialog.prefill ?? "");
+  const parsed = parseDraftPreview([dialog.message, dialog.title].filter(Boolean).join("\n\n"));
   return (
     <div className="extension-dialog">
-      <ApprovalCard title={dialog.title} message={dialog.message}>
+      {parsed.preview && <DraftPreviewCard preview={parsed.preview} />}
+      <ApprovalCard title={dialog.title} message={parsed.text || dialog.message}>
         <DialogFields dialog={dialog} value={value} setValue={setValue} onAnswer={onAnswer} />
       </ApprovalCard>
     </div>

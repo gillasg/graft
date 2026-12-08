@@ -109,11 +109,16 @@ const ChatUpdateRequestSchema = z
         title: z.string().trim().min(1).max(120).optional(),
         pinned: z.boolean().optional(),
         archived: z.boolean().optional(),
+        /** A project to move the chat into, or null to take it out of its project. */
+        projectId: z.string().uuid().nullable().optional(),
       })
       .strict()
       .refine(
         (patch) =>
-          patch.title !== undefined || patch.pinned !== undefined || patch.archived !== undefined,
+          patch.title !== undefined ||
+          patch.pinned !== undefined ||
+          patch.archived !== undefined ||
+          patch.projectId !== undefined,
       ),
   })
   .strict();

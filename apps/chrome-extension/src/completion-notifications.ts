@@ -100,8 +100,9 @@ chrome.notifications.onClicked.addListener((id) => {
   }
 });
 async function openCompletedChat(chatId: string): Promise<void> {
-  const url = chrome.runtime.getURL("chat.html") + "?chatId=" + encodeURIComponent(chatId);
-  const tabs = await chrome.tabs.query({ url: chrome.runtime.getURL("chat.html") + "*" });
+  // A finished chat opens where chats live: the side panel, or its page when it cannot open.
+  const url = chrome.runtime.getURL("sidepanel.html") + "?chatId=" + encodeURIComponent(chatId);
+  const tabs = await chrome.tabs.query({ url: chrome.runtime.getURL("sidepanel.html") + "*" });
   const tab = tabs.find(
     (item) => item.url && new URL(item.url).searchParams.get("chatId") === chatId,
   );

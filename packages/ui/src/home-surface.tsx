@@ -38,6 +38,8 @@ export interface NewTabHomeProps {
   modelLogin?: ModelLoginState;
   /** Opens the model sign-in page (every provider Pi supports). */
   onConnectModel?(): void;
+  /** First-run suggestions drawn from the user's own history, when they allowed it. */
+  historySuggestions?: readonly string[];
   /** Settings → Models: sign-ins, API keys and the default model. */
   modelAccounts?: ModelAccountsProps;
   openChatIds: ReadonlySet<string>;

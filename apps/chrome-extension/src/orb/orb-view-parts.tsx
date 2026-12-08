@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
+import { instantChips, type InstantAction } from "./orb-instant.js";
 
 // The cursor box's quiet parts: the `/` palette (Developer options), Teach's pill, the dot wave and
 // the answer's inline Copy icon. Neutral greys on one dark material; the only colour Graft ever
@@ -204,6 +205,35 @@ export function InlineCopyButton({ onCopy }: { onCopy(): void }): ReactElement {
 export interface OrbTargetChip {
   label: string;
   title: string;
+  kind?: "text" | "code" | "image";
+}
+
+export { instantChips, type InstantAction, type InstantChip } from "./orb-instant.js";
+
+export function InstantChips({
+  kind,
+  onPick,
+}: {
+  kind: OrbTargetChip["kind"];
+  onPick(action: InstantAction): void;
+}): ReactElement {
+  return (
+    <div className="isl-instant" role="group" aria-label="Selection actions">
+      {instantChips(kind).map((chip) => (
+        <button
+          key={chip.action}
+          type="button"
+          className="isl-instant-chip"
+          onMouseDown={(event) => {
+            event.preventDefault();
+            onPick(chip.action);
+          }}
+        >
+          {chip.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function TargetChip({

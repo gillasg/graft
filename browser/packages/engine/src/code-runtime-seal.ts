@@ -21,7 +21,9 @@ export async function sealStepResult<T>(
   chatId: string,
   step: Step,
   result: Promise<T>,
+  cookieExport?: { domain: string },
 ): Promise<T> {
+  if (rawCookieExport(cookieExport, step)) return result;
   return vaultFor(chatId).sealValue(await scrubSecrets(await result), tabUrl(step), step.op);
 }
 
@@ -91,4 +93,23 @@ export async function sealCallResult<T>(
   const site = typeof fetch?.url === "string" ? fetch.url : null;
   // Nothing that reaches agent code carries a password, whatever answered it.
   return vaultFor(chatId).sealValue(await scrubSecrets(out), site);
+}
+
+/**
+ * The bridge's cookie file export reads one domain's cookies raw, to write them to a 0600 file
+ * itself; only that exact `cookies list` step skips the seal.
+ */
+export function rawCookieExport(
+  cookieExport: { domain: string } | undefined,
+  step: unknown,
+): boolean {
+  const wanted = cookieExport?.domain;
+  const value = step as { op?: unknown; action?: unknown; domain?: unknown; url?: unknown };
+  return (
+    wanted !== undefined &&
+    value.op === "cookies" &&
+    value.action === "list" &&
+    value.domain === wanted &&
+    value.url === undefined
+  );
 }

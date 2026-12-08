@@ -134,7 +134,7 @@ class SqliteChatStore implements ChatStore, ThreadCoordinationStore {
 
   updateMetadata(chatId: ChatId, patch: ChatMetadataPatch): ChatRecord {
     const assignments: string[] = [];
-    const values: (string | number)[] = [];
+    const values: (string | number | null)[] = [];
     if (patch.title !== undefined) {
       const title = patch.title.trim();
       if (!title || title.length > 120) throw new Error("Chat title must be 1–120 characters.");
@@ -148,6 +148,10 @@ class SqliteChatStore implements ChatStore, ThreadCoordinationStore {
     if (patch.archived !== undefined) {
       assignments.push("archived = ?");
       values.push(patch.archived ? 1 : 0);
+    }
+    if (patch.projectId !== undefined) {
+      assignments.push("project_id = ?");
+      values.push(patch.projectId);
     }
     if (!assignments.length) throw new Error("Chat metadata update is empty.");
     assignments.push("updated_at = ?");

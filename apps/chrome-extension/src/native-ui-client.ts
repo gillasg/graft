@@ -1,8 +1,11 @@
 import {
   AuthHelloSchema,
   AuthReplySchema,
+  PERMISSION_MODE_KEY,
   SUPPORTED_PROTOCOL_VERSION,
+  isPermissionMode,
   type PageGrantScope,
+  type PermissionMode,
 } from "@graft/protocol";
 import {
   NativePageGrantRequestSchema,
@@ -46,6 +49,7 @@ export async function connectNativeUi(scope: PageGrantScope): Promise<UiConnectR
     clientInstanceId: response.data.clientInstanceId,
     browserRunId: response.data.browserRunId,
     pageInstanceId,
+    permissionMode: await storedPermissionMode(),
     connectionGrant: response.data.connectionGrant,
   });
   const socket = new WebSocket(response.data.endpoint);
@@ -56,6 +60,16 @@ export async function connectNativeUi(scope: PageGrantScope): Promise<UiConnectR
       code: reply?.kind === "auth.rejected" ? reply.code : "CONNECTION_TIMEOUT",
     };
   return { kind: "connected", client: new UiClient(socket, reply.missingChromeFlags) };
+}
+
+/** The user's permission choice travels with the connection, so the run follows it. */
+async function storedPermissionMode(): Promise<PermissionMode | undefined> {
+  const stored = (await chrome.storage.local.get(PERMISSION_MODE_KEY).catch(() => ({}))) as Record<
+    string,
+    unknown
+  >;
+  const value = stored[PERMISSION_MODE_KEY];
+  return isPermissionMode(value) ? value : undefined;
 }
 
 function authenticate(socket: WebSocket, hello: unknown) {

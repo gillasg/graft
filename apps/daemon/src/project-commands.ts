@@ -29,9 +29,16 @@ export async function sendProjectCommand(
         request.payload.projectId,
         request.payload.name,
         request.payload.folders,
+        request.payload.instructions,
+        request.payload.files,
       ),
     });
-  const project = await service.projects.create(request.payload.name, request.payload.folders);
+  const project = await service.projects.create(
+    request.payload.name,
+    request.payload.folders,
+    request.payload.instructions ?? "",
+    request.payload.files ?? [],
+  );
   completeCommand(socket, request, { kind: "project.created", project });
 }
 

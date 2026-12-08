@@ -109,7 +109,12 @@ export function applySummon(ux: SiteUx, info: SummonInfo | undefined): void {
   if (!info) return;
   ux.model.fillForm = info.fillForm === true;
   ux.session.target = info.target;
-  if (info.target) ux.model.target = { label: info.target.label, title: info.target.title };
+  if (info.target)
+    ux.model.target = {
+      label: info.target.label,
+      title: info.target.title,
+      kind: info.target.kind,
+    };
   else delete ux.model.target;
   ux.render();
 }

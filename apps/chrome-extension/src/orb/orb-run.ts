@@ -22,3 +22,8 @@ export type {
   RunStatus as OrbStatus,
   RunStep as OrbStep,
 } from "@graft/ui";
+
+/** A run that has settled: finished or failed. */
+export function runDone(run: { status: string }): boolean {
+  return run.status === "done" || run.status === "error";
+}

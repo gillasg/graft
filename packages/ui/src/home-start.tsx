@@ -12,7 +12,8 @@ import type { PiModelCatalogDto } from "@graft/protocol";
 import type { ComposerModel } from "./chat-composer.js";
 import { PiModelPicker, PiThinkingPicker, modelKey } from "./pi-model-picker.js";
 import { ConnectModelCard, type ModelLoginState } from "./connect-model-card.js";
-import { NewUserWelcome, markWelcomeDone } from "./new-user-welcome.js";
+import { NewUserWelcome, isWelcomeDone, markWelcomeDone } from "./new-user-welcome.js";
+import { FirstRunSetup, setupChecks } from "./first-run-setup.js";
 import { PromptField } from "./prompt-field.js";
 import { ReadinessStrip } from "./readiness-strip.js";
 import { platformName } from "./platform.js";
@@ -32,6 +33,8 @@ type HomeStartProps = Pick<
   missingChromeFlags?: readonly string[] | undefined;
   /** "What can Graft do?": the Learn page. */
   onLearn?(): void;
+  /** One or two tasks drawn from the sites this person already visits (opt-in history). */
+  historySuggestions?: readonly string[];
 };
 
 export function HomeStart({ props }: { props: HomeStartProps }): ReactElement {
@@ -48,10 +51,12 @@ export function HomeStart({ props }: { props: HomeStartProps }): ReactElement {
     setQuery(text);
     focusQuery();
   };
+  useHomeRun(ask, selection.model, selection.thinkingLevel);
   const needsModel = needsModelConnect(props);
   return (
     <section className="home-start" aria-label="Ask Graft">
       <p className="home-idle-line">Do anything on {pageHost(panelPage.record?.url)}</p>
+      <FirstRun props={props} onSuggestion={tryExample} />
       <NewUserWelcome needsModel={needsModel} onExample={tryExample} onLearn={props.onLearn} />
       <ProjectChip name={props.projectName} projectId={props.projectId} />
       <PageContextTray
@@ -92,6 +97,28 @@ export function HomeStart({ props }: { props: HomeStartProps }): ReactElement {
   );
 }
 
+/** First-run checks and history suggestions, before the examples take over. */
+function FirstRun({
+  props,
+  onSuggestion,
+}: {
+  props: HomeStartProps;
+  onSuggestion(text: string): void;
+}): ReactElement | null {
+  if (isWelcomeDone()) return null;
+  return (
+    <FirstRunSetup
+      checks={setupChecks({
+        connected: props.connected,
+        modelCount: props.modelCatalog?.models.length,
+        missingChromeFlags: props.missingChromeFlags,
+      })}
+      suggestions={props.historySuggestions ?? []}
+      onSuggestion={onSuggestion}
+    />
+  );
+}
+
 function useHomeSeed(setQuery: (value: string) => void): void {
   // The ⌘K palette puts a site action in the ask box ("graft.home.seed").
   useEffect(() => {
@@ -102,6 +129,23 @@ function useHomeSeed(setQuery: (value: string) => void): void {
     window.addEventListener("graft.home.seed", seed);
     return () => window.removeEventListener("graft.home.seed", seed);
   }, []);
+}
+
+/** The omnibox and other surfaces ask for a task to run at once, not just sit in the box. */
+function useHomeRun(
+  ask: (text: string) => void,
+  model: ComposerModel | null,
+  thinkingLevel: string,
+): void {
+  useEffect(() => {
+    const run = (event: Event): void => {
+      const text = String((event as CustomEvent<string>).detail ?? "").trim();
+      if (!text || !model || !thinkingLevel) return;
+      ask(text);
+    };
+    window.addEventListener("graft.home.run", run);
+    return () => window.removeEventListener("graft.home.run", run);
+  }, [model, thinkingLevel]);
 }
 
 function focusQuery(): void {

@@ -16,6 +16,7 @@ import { setClosingTab } from "./evidence/dialogs.js";
 import {
   forgetTabOwnership,
   isOwnedTab,
+  tabOwnerChat,
   noteChatClosedTab,
   setTabOwnership,
   type ClosedTabReason,
@@ -62,7 +63,7 @@ export function trackAgentTab(
     ...(options.popup ? { popup: true } : {}),
   });
   // The agent opened this tab: the tidy-up may close it, and closing it really closes it.
-  setTabOwnership(tabId, "owned");
+  setTabOwnership(tabId, "owned", chatId);
   if (chatId) {
     const entry = stats.get(chatId) ?? { opened: 0, closed: 0, popups: 0 };
     entry.opened += 1;
@@ -227,11 +228,13 @@ export function mineTabIds(chatId: string): number[] {
  * Close one explicit tab. A tab the agent opened closes. A tab the agent borrowed (the user's, or
  * another session's) is only let go: the debugger is released, the group is left, and the user's
  * tab stays open. A tab in Split View is unsplit first only when it is really being closed, because
- * Chrome refuses to remove a paired tab cleanly.
+ * Chrome refuses to remove a paired tab cleanly. `anyChat` is the raw CDP surface's
+ * Target.closeTarget: any agent tab closes there, whichever chat opened it.
  */
 export async function closeChatTab(
   chatId: string,
   tabId: number,
+  options: { anyChat?: boolean } = {},
 ): Promise<{ closed: number; detached?: boolean; note?: string }> {
   await restore();
   const ids = [...new Set([followReplacement(tabId), tabId])];
@@ -244,7 +247,17 @@ export async function closeChatTab(
     forgetAgentTab(tabId);
     throw new Error(`TARGET_LOST: tab ${tabId} is already closed`);
   }
-  if (!isOwnedTab(tabId) && !agentOpenedTab(tabId)) {
+  const owner = tabOwnerChat(tabId) ?? tracked.get(tabId)?.chatId;
+  if (!options.anyChat && owner !== undefined && owner !== chatId) {
+    // Another chat's tab: this chat only borrowed it. Leave it, and its owner's hold, untouched.
+    return {
+      closed: 0,
+      detached: true,
+      note: `tab ${tabId} belongs to another chat, so browser.closeTab let it go and left it open`,
+    };
+  }
+  const agentTab = isOwnedTab(tabId, options.anyChat ? owner : chatId) || agentOpenedTab(tabId);
+  if (!agentTab) {
     // Borrowed: hand it back, never close the user's tab.
     for (const tab of live) {
       const id = tab.id ?? tabId;

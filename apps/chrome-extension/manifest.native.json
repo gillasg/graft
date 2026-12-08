@@ -54,6 +54,9 @@
     "48": "graft-icon-48.png",
     "128": "graft-icon-128.png"
   },
+  "omnibox": {
+    "keyword": "graft"
+  },
   "commands": {
     "summon-orb": {
       "suggested_key": {

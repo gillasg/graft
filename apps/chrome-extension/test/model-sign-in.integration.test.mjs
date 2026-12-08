@@ -256,7 +256,7 @@ async function openChatPage(port, extensionId, endpoint) {
   );
   await browser(
     "Page.navigate",
-    { url: `chrome-extension://${extensionId}/chat.html?chatId=${chatId}` },
+    { url: `chrome-extension://${extensionId}/chat.html?chatId=${chatId}&host=panel` },
     sessionId,
   );
   return { browser, sessionId };

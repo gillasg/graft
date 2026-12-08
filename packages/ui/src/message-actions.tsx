@@ -22,12 +22,28 @@ export function MessageActions(props: MessageActionProps): ReactElement {
   );
 }
 
-/** Inline copy icon attached right after the last character of an assistant response. */
-export function InlineCopyAction({ text }: { text: string }): ReactElement | null {
+/**
+ * The hovering Copy at the end of an assistant response and, directly after it, Branch: this
+ * response forks the chat into a new one, so two ways of going on can be tried side by side.
+ */
+export function InlineCopyAction({
+  text,
+  entryId,
+  onBranch,
+  disabled = false,
+}: {
+  text: string;
+  entryId?: string | undefined;
+  onBranch?: ((entryId: string) => Promise<void> | void) | undefined;
+  disabled?: boolean;
+}): ReactElement | null {
   if (!text.trim()) return null;
   return (
     <span className="inline-copy-anchor">
       <CopyAction text={text} isUser={false} inline />
+      {entryId && onBranch && (
+        <EntryAction kind="branch" entryId={entryId} action={onBranch} disabled={disabled} inline />
+      )}
     </span>
   );
 }
@@ -116,11 +132,13 @@ function EntryAction({
   entryId,
   action,
   disabled,
+  inline = false,
 }: {
   kind: "edit" | "branch";
   entryId: string;
   action(entryId: string): Promise<void> | void;
   disabled: boolean;
+  inline?: boolean;
 }): ReactElement {
   const [pending, setPending] = useState(false);
   const run = async (): Promise<void> => {
@@ -132,22 +150,18 @@ function EntryAction({
       setPending(false);
     }
   };
-  const label = kind === "edit" ? "Edit" : "Branch";
+  const label = actionLabel(kind);
   const pendingLabel = kind === "edit" ? "Editing…" : "Branching…";
   return (
     <button
       type="button"
-      className={`message-action-link message-${kind}`}
-      aria-label={kind === "edit" ? "Edit message" : "Branch from response"}
+      className={`message-action-link message-${kind}${inline ? " inline-branch" : ""}`}
+      aria-label={actionAria(kind)}
       disabled={disabled || pending}
-      title={
-        disabled
-          ? `Wait for Pi to finish before ${kind === "edit" ? "editing" : "branching"}.`
-          : label
-      }
+      title={disabled ? `Wait for Pi to finish before ${label.toLowerCase()}.` : label}
       onClick={() => void run()}
     >
-      {pending ? (
+      {pending && !inline ? (
         pendingLabel
       ) : (
         <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -160,6 +174,14 @@ function EntryAction({
       )}
     </button>
   );
+}
+
+function actionLabel(kind: "edit" | "branch"): string {
+  return kind === "edit" ? "Edit" : "Branch";
+}
+
+function actionAria(kind: "edit" | "branch"): string {
+  return kind === "edit" ? "Edit message" : "Branch this chat from here";
 }
 
 function MessageTime({ entry }: { entry?: PiEntryDto | undefined }): ReactElement | null {

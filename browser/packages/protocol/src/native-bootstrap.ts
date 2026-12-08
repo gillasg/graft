@@ -86,6 +86,8 @@ export const AuthHelloSchema = z
     clientInstanceId: z.string().uuid(),
     browserRunId: z.string().uuid(),
     pageInstanceId: z.string().uuid().optional(),
+    /** The user's permission choice, so a run's instructions match what the engine enforces. */
+    permissionMode: z.enum(["read-only", "guard", "full-access"]).optional(),
     connectionGrant: GrantSchema,
   })
   .strict()

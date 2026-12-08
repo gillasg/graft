@@ -281,6 +281,8 @@ export const AgentSettingsSchema = z
     recordAgentTabs: z.boolean().default(false),
     /** Curved pointer and real keystrokes. Off by default so actions stay fast. */
     humanLikeInput: z.boolean().default(false),
+    /** read-only refuses page writes; guard asks before the unexpected; full-access acts. */
+    permissionMode: z.enum(["read-only", "guard", "full-access"]).default("guard"),
   })
   .strict();
 export type AgentSettings = z.infer<typeof AgentSettingsSchema>;

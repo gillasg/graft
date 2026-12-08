@@ -18,9 +18,11 @@ import {
   paletteMatches,
   verbPrefill,
   type OrbTargetChip,
+  type InstantAction,
   type PaletteVerb,
   type RunTab,
 } from "./orb-view-parts.js";
+import { InstantChips } from "./orb-view-parts.js";
 import {
   Glyph,
   GLYPHS,
@@ -136,6 +138,8 @@ export interface OrbViewActions {
   /** Opens the Manage tab, at a route like `#sites?host=…`. */
   openManage(route?: string): void;
   removeTarget(): void;
+  /** A selection chip: summarize, translate, rewrite, copy code, or search the image. */
+  instant(action: InstantAction): void;
   /** Shows the pointed-at element's outline on the page again, while the chip is hovered. */
   hoverTarget(on: boolean): void;
   /** Switches to a tab the run opened in the background. */
@@ -357,6 +361,9 @@ function Compose({
   return (
     <>
       <ContextLead model={model} actions={actions} />
+      {model.target && !model.busy ? (
+        <InstantChips kind={model.target.kind} onPick={actions.instant} />
+      ) : null}
       <div className="isl-input" data-warn={String(Boolean(model.notice))}>
         <AddTab model={model} actions={actions} />
         <textarea

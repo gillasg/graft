@@ -24,6 +24,7 @@ import { authorizeNativeUiScope } from "./native-ui-authz.js";
 import { BrowserControlService } from "./browser-control-service.js";
 import type { ThreadCoordinationService } from "./thread-coordination-service.js";
 import { createChromeFlagsProbe, type ChromeFlagsProbe } from "./chrome-flags-probe.js";
+import { setPermissionMode } from "@graft/pi-adapter";
 
 const MAX_BOOTSTRAP_BYTES = 16 * 1024;
 // Matches the browserkit bridge; the extension refuses messages over 24 MB itself.
@@ -162,6 +163,8 @@ function authenticateSocket(
     if (origin !== extensionOrigin) return rejectSocket(socket, "ORIGIN_NOT_ALLOWED");
     const check = grants.consume(origin, hello);
     if (!check.ok) return rejectSocket(socket, check.code);
+    // A page's permission choice is the user's, so the next chat's instructions follow it.
+    if (hello.role === "ui") setPermissionMode(hello.permissionMode);
 
     const missingChromeFlags = hello.role === "ui" ? chromeFlagsProbe?.current() : undefined;
     const ready = AuthReplySchema.parse({

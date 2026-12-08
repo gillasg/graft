@@ -5,7 +5,7 @@ import {
   trackAgentTab,
 } from "@browserkit/engine/native-browser-tab-cleanup";
 import { recordChatTab } from "@browserkit/engine/native-browser-takes";
-import { chatUrl, findExistingChat } from "./native-worker-tabs.js";
+import { captureChatUrl, chatUrl, findExistingChat } from "./native-worker-tabs.js";
 
 // The Graft CLI/MCP starts chats through Core; Core asks the extension to show each one as a tab
 // so the user can watch it work. Background by default; an open tab is reused, never duplicated.
@@ -59,7 +59,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * prompt is sent by the caller afterwards, so it never counts as the user typing.
  */
 async function typeIntoChat(chatId: string, text: string): Promise<{ recording: boolean }> {
-  const tabId = await openChat(chatId, false);
+  const tabId = await openChat(chatId, false, true);
   if (tabId === undefined) throw new Error("the chat tab did not open");
   await loaded(tabId);
   const recording = await recordChatTab(tabId, chatId);
@@ -91,7 +91,11 @@ async function loaded(tabId: number): Promise<void> {
 }
 
 /** Shows the chat's tab (an open one is reused); resolves with its tab id. */
-async function openChat(chatId: string, active: boolean): Promise<number | undefined> {
+async function openChat(
+  chatId: string,
+  active: boolean,
+  capture = false,
+): Promise<number | undefined> {
   const existing = await findExistingChat(chatId);
   if (existing?.id !== undefined) {
     if (active) {
@@ -104,8 +108,9 @@ async function openChat(chatId: string, active: boolean): Promise<number | undef
     .getLastFocused({ windowTypes: ["normal"] })
     .catch(() => undefined);
   if (active) expectNextAgentActivation();
+  const url = capture ? captureChatUrl(chatId) : chatUrl(chatId);
   const created = await chrome.tabs.create({
-    url: chatUrl(chatId),
+    url,
     active,
     ...(window?.id !== undefined ? { windowId: window.id } : {}),
   });
@@ -115,7 +120,7 @@ async function openChat(chatId: string, active: boolean): Promise<number | undef
   // a tab the user later clicks is still kept; only the user's own attention protects a chat tab.
   if (created.id !== undefined) {
     if (active) expectAgentActivation(created.id);
-    trackAgentTab(created.id, chatId, { url: chatUrl(chatId) });
+    trackAgentTab(created.id, chatId, { url });
   }
   return created.id;
 }
