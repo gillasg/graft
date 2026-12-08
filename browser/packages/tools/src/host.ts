@@ -8,7 +8,9 @@ import {
   isInboxRequest,
 } from "@browserkit/credentials";
 import { handleProfileRequest, isProfileRequest } from "./profile.js";
+import { activePersona } from "./personas.js";
 export { readProfile, removeProfileField, saveProfileValues } from "./profile.js";
+export * from "./personas.js";
 import { handleTableRequest, isTableRequest } from "./tables.js";
 import {
   answerLocate,
@@ -163,11 +165,15 @@ export function createHostHandler(
 ): (request: unknown, context: HostRequestContext) => Promise<unknown> | undefined {
   const home = options.dataDirectory ?? browserkitHome();
   return (request, context) => {
+    // Saved logins and the form profile are the active persona's own (personas.ts).
     if (isCredentialRequest(request))
-      return handleCredentialRequest(request, home, undefined, context.browser);
+      return activePersona(home).then((persona) =>
+        handleCredentialRequest(request, persona.home, undefined, context.browser),
+      );
     // The Agent Inbox: its permission tier is checked inside, whoever asks.
     if (isInboxRequest(request)) return handleInboxRequest(request, home);
-    if (isProfileRequest(request)) return handleProfileRequest(request, home);
+    if (isProfileRequest(request))
+      return activePersona(home).then((persona) => handleProfileRequest(request, persona.home));
     if (isTableRequest(request)) return handleTableRequest(request, home);
     if (isLocateRequest(request)) return answerLocate(request, options.model);
     if (isPageExtractRequest(request)) return answerPageExtract(request, options.model);

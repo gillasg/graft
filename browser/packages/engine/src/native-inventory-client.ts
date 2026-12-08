@@ -8,7 +8,7 @@ import {
   BrowserInventoryReplySchema,
   type BrowserInventoryDeltaMessage,
 } from "@browserkit/protocol";
-import type { BrowserIdentity } from "./native-worker-identity.js";
+import { isUuid, type BrowserIdentity } from "./native-worker-identity.js";
 import { graftUiPage } from "./native-browser-common.js";
 import { handoffFor } from "./native-browser-handoff-state.js";
 
@@ -504,11 +504,7 @@ async function writeTabMap(value: Record<string, TabIdentity>): Promise<void> {
 function identityFor(map: Record<string, TabIdentity>, tabId: number): TabIdentity {
   const key = String(tabId);
   const prior = map[key];
-  if (
-    prior &&
-    typeof prior.tabIncarnation === "string" &&
-    Number.isSafeInteger(prior.documentEpoch)
-  )
+  if (prior && isUuid(prior.tabIncarnation) && Number.isSafeInteger(prior.documentEpoch))
     return prior;
   return (map[key] = { tabIncarnation: crypto.randomUUID(), documentEpoch: 0 });
 }

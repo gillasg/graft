@@ -19,6 +19,7 @@ import {
   readRecipe,
   restoreAbility as restoreSavedAbility,
   runAbility,
+  runRemix,
   runRecipe,
   siteDir,
 } from "@browserkit/site-mapper";
@@ -58,6 +59,7 @@ export const LIBRARY_ACTIONS = [
   "run_site_operation",
   "run_site_recipe",
   "run_site_ability",
+  "run_remix",
   "export_recipes",
   "import_recipes",
   "clear_site_session",
@@ -137,6 +139,7 @@ export class LibraryActions {
     ["run_site_operation", (input) => this.runSiteOperation(input)],
     ["run_site_recipe", (input) => this.runSiteRecipe(input)],
     ["run_site_ability", (input) => this.runSiteAbility(input)],
+    ["run_remix", (input) => this.runRemix(input)],
     ["export_recipes", (input) => this.exportRecipes(input)],
     ["import_recipes", (input) => this.importRecipes(input)],
     ["clear_site_session", (input) => this.clearSession(required(input, "site"), false)],
@@ -277,7 +280,16 @@ export class LibraryActions {
   private async runSiteAbility(input: Record<string, unknown>): Promise<void> {
     const site = required(input, "site");
     const name = required(input, "name");
-    const host = abilityHostFor(site, {
+    const answer = await runAbility(site, name, (input.params as Record<string, unknown>) ?? {}, {
+      host: this.abilityHost(site),
+    });
+    const healed = answer.healed ? ` · fixed itself (v${answer.healed.toVersion})` : "";
+    const timing = answer.receipt ? ` (${answer.receipt})` : ` via ${answer.via}`;
+    noteAction(true, `${site}/${name}: ${preview(answer.result)}${timing}${healed}`);
+  }
+
+  private abilityHost(site: string): ReturnType<typeof abilityHostFor> {
+    return abilityHostFor(site, {
       session: SESSION,
       bridge: {
         run: (code, options) => this.run(code, options),
@@ -285,12 +297,16 @@ export class LibraryActions {
         close: () => undefined,
       },
     });
-    const answer = await runAbility(site, name, (input.params as Record<string, unknown>) ?? {}, {
-      host,
-    });
-    const healed = answer.healed ? ` · fixed itself (v${answer.healed.toVersion})` : "";
-    const timing = answer.receipt ? ` (${answer.receipt})` : ` via ${answer.via}`;
-    noteAction(true, `${site}/${name}: ${preview(answer.result)}${timing}${healed}`);
+  }
+
+  /** Manage → Sites → Remixes: run one and note its combined answer. */
+  private async runRemix(input: Record<string, unknown>): Promise<void> {
+    const name = required(input, "name");
+    const run = await runRemix(name, (site, ability, args) =>
+      runAbility(site, ability, args, { host: this.abilityHost(site) }),
+    );
+    const failed = run.parts.filter((part) => !part.ok).length;
+    noteAction(failed === 0, `${name}: ${preview(run.view)}${failed ? ` (${failed} failed)` : ""}`);
   }
 
   private async exportRecipes(input: Record<string, unknown>): Promise<void> {

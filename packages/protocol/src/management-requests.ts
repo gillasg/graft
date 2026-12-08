@@ -46,6 +46,7 @@ export const ManagementActionRequestSchema = z
           "run_site_operation",
           "run_site_recipe",
           "run_site_ability",
+          "run_remix",
           "export_recipes",
           "import_recipes",
           "clear_site_session",

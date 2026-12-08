@@ -260,9 +260,17 @@ const FormProfileSettingsRequestSchema = z
     operation: z.literal("settings.form-profile"),
     payload: z
       .object({
-        action: z.enum(["read", "save", "remove"]),
+        action: z.enum([
+          "read",
+          "save",
+          "remove",
+          "persona-use",
+          "persona-create",
+          "persona-delete",
+        ]),
         field: z.string().min(1).max(60).optional(),
         value: z.string().max(2000).optional(),
+        persona: z.string().min(1).max(32).optional(),
       })
       .strict(),
   })
