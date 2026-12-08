@@ -164,6 +164,12 @@ export const LEARN_ITEMS: readonly LearnItem[] = [
   },
   {
     topic: "sites",
+    title: "Switch accounts safely",
+    body: "graft session detach saves a site's sign-in to a private file, then signs Chrome out of it so another account can sign in.",
+    example: "Show me how to save my GitHub sign-in and switch to my work account",
+  },
+  {
+    topic: "sites",
     title: "Find a site's hidden API",
     body: "The data a page loads, found and replayed with new values.",
     example:
@@ -186,6 +192,36 @@ export const LEARN_ITEMS: readonly LearnItem[] = [
     title: "Call Graft on any page",
     body: `${summonShortcut} opens Graft with the page you're on as context.`,
     example: "Summarise the page I have open in five bullets",
+  },
+  {
+    topic: "shortcuts",
+    title: "Ask from the address bar",
+    body: "Type graft, a space and your task in Chrome's address bar. It starts on the tab you're on.",
+    example: "Summarise the reviews on this page",
+  },
+  {
+    topic: "shortcuts",
+    title: "Select, then ask",
+    body: "Select text, a code block or an image and Graft offers the next step: summarise, translate, rewrite, copy code or search the image.",
+    example: "Translate the paragraph I selected into Spanish",
+  },
+  {
+    topic: "shortcuts",
+    title: "Handle it with Graft",
+    body: "An opt-in button on Gmail, Slack and X starts a chat about the email, thread or post. Turn it on in Settings.",
+    example: "Draft a polite reply to the email I have open",
+  },
+  {
+    topic: "shortcuts",
+    title: "Projects, branches and cost",
+    body: "Group chats into projects, branch a chat from any answer to try another way, and see what each chat cost under the ask box.",
+    example: "Start a project for my apartment search and keep these chats in it",
+  },
+  {
+    topic: "shortcuts",
+    title: "Choose what Graft may do",
+    body: "Read-only, Guard or Full access, from the chip under the ask box. Before it sends anything you didn't describe, it shows the exact draft for you to approve.",
+    example: "Read my inbox and tell me what needs a reply, without changing anything",
   },
   {
     topic: "shortcuts",
