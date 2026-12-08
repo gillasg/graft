@@ -153,7 +153,7 @@ async function closeTab(id: string, tabId: number, chatId: string): Promise<void
   try {
     enabled.delete(tabId);
     holdBrowserDebugger(tabId, false);
-    await closeChatTab(chatId || "cdp", tabId);
+    await closeChatTab(chatId || "cdp", tabId, { anyChat: true });
     send({ kind: "cdp.tab", id, closed: true });
   } catch (error) {
     send({ kind: "cdp.tab", id, error: String(error instanceof Error ? error.message : error) });
