@@ -5,12 +5,14 @@ import {
   coverage,
   builtinSites,
   listAbilities,
+  listRemixes,
   listSites,
   loadModel,
   readHealth,
   readSession,
   readSiteFacts,
   untestedWays,
+  type RemixPattern,
   type SiteNote,
 } from "@browserkit/site-mapper";
 import { listRuns, listWorkflows, readWorkflow } from "@browserkit/tools/workflow-store";
@@ -347,4 +349,17 @@ function listStats(stats: NonNullable<AbilityCard["stats"]>): NonNullable<Abilit
     ...(lastOkAt ? { lastOkAt } : {}),
     ...(lastUsedAt ? { lastUsedAt } : {}),
   };
+}
+
+/** Manage → Sites → Remixes: name, pattern and the abilities each one runs. */
+export async function remixCards(): Promise<
+  { name: string; pattern: RemixPattern; parts: string[]; schedule?: string }[]
+> {
+  const remixes = await listRemixes().catch(() => []);
+  return remixes.slice(0, 100).map((remix) => ({
+    name: remix.name,
+    pattern: remix.pattern,
+    parts: remix.parts.slice(0, 12).map((part) => `${part.site}/${part.ability}`),
+    ...(remix.schedule ? { schedule: remix.schedule } : {}),
+  }));
 }

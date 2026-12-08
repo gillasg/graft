@@ -357,6 +357,20 @@ export const ManagementSnapshotSchema = z
     abilities: z.array(ManagementAbilitySchema).max(200).optional(),
     /** Saved workflows; deprecated by abilities. */
     workflows: z.array(ManagementWorkflowSchema).max(100).optional(),
+    /** Remixes: mini-apps that combine saved abilities (graft remix). */
+    remixes: z
+      .array(
+        z
+          .object({
+            name: z.string().max(120),
+            pattern: z.enum(["aggregate", "compare", "status", "action", "digest"]),
+            parts: z.array(z.string().max(300)).max(12),
+            schedule: z.string().max(100).optional(),
+          })
+          .strict(),
+      )
+      .max(100)
+      .optional(),
     /** Mapped sites, with health, recipes and the stored session. */
     sites: z.array(ManagementSiteSchema).max(200).optional(),
     /** Browser chat accounts: signed-in state, account when known, transport and last test. */

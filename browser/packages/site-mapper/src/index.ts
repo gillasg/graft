@@ -535,3 +535,16 @@ export {
   embedsProtectedAnswer,
   PROTECTED_MARKER,
 } from "./protected-marker.js";
+export {
+  REMIX_PATTERNS,
+  combine as combineRemix,
+  forgetRemix,
+  listRemixes,
+  readRemix,
+  runRemix,
+  saveRemix,
+  type Remix,
+  type RemixPart,
+  type RemixPattern,
+  type RemixRun,
+} from "./remixes.js";

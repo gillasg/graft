@@ -256,13 +256,15 @@ test(
         });
         assert.equal(opened.error, undefined);
         let frames = [];
-        for (let i = 0; i < 40 && !frames.includes(true); i++) {
+        // previews can read back undefined while the panel's listener is still starting.
+        const sawFrame = () => Array.isArray(frames) && frames.includes(true);
+        for (let i = 0; i < 40 && !sawFrame(); i++) {
           await sleep(100);
           frames = (
             await listener("Runtime.evaluate", { expression: "previews", returnByValue: true })
           ).result.result.value;
         }
-        assert.ok(frames.includes(true), JSON.stringify(frames));
+        assert.ok(sawFrame(), JSON.stringify(frames));
       });
 
       await t.test("a hand-off waits for the user, pausing Core's deadline", async () => {

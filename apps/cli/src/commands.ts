@@ -35,6 +35,8 @@ import { rollbackCommand } from "./rollback.js";
 import { reCommand } from "./re-cmd.js";
 import { listTools, runTool } from "./tools.js";
 import { abilitiesCommand } from "./abilities-cmd.js";
+import { personaCommand } from "./persona-cmd.js";
+import { remixCommand } from "./remix-cmd.js";
 import { probeDaemonActivity, runUpdateWhenIdle } from "./update-idle.js";
 import { recordCommand } from "./record-cmd.js";
 import { pdfCommand } from "./pdf-cmd.js";
@@ -712,6 +714,8 @@ browserkit, rebuilds Graft, updates the native host and waits for the extension 
     eventsCommand(),
     pdfCommand(),
     twinCommand(host),
+    personaCommand(),
+    remixCommand(),
   ];
   // A command Graft defines itself replaces browserkit's; help lists each name once.
   const taken = new Set(own.map((command) => command.name));

@@ -103,7 +103,11 @@ function __listedTab(entry) {
   });
 }
 function __isTargetKey(value) {
-  return !!value && typeof value === 'object' && typeof value.clientInstanceId === 'string' && typeof value.browserRunId === 'string' && typeof value.tabIncarnation === 'string' && typeof value.tabId === 'number';
+  // Every id must be a UUID: a key with a stale or malformed id is re-bound from its tabId instead of sent raw.
+  return !!value && typeof value === 'object' && __uuid(value.clientInstanceId) && __uuid(value.browserRunId) && __uuid(value.tabIncarnation) && typeof value.tabId === 'number';
+}
+function __uuid(value) {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 // Sync bind when this session has already listed or opened the tab. page() stays synchronous.
 function __targetNow(target) {
@@ -131,14 +135,14 @@ async function __boundTarget(target) {
     if (typeof target === 'object') {
       if (target.target) return await __tabTarget(target);
       var id = target.tabId ?? target.id;
-      if (typeof id === 'number' && !target.clientInstanceId) return await __tabTarget(id);
+      if (typeof id === 'number') return await __tabTarget(id);
     }
     return target;
   } finally { __binding--; }
 }
 async function __tabTarget(target) {
   // A tab id, a tab from browser.tabs(), a page, or a target itself.
-  if (target && typeof target === 'object' && target.target) return target.target;
+  if (target && typeof target === 'object' && target.target) return __isTargetKey(target.target) || typeof target.target.tabId !== 'number' ? target.target : __tabTarget(target.target.tabId);
   if (typeof target !== 'number') return target;
   if (__closedTabs.has(target)) {
     var closed = __closedTabs.get(target);

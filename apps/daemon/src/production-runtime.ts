@@ -37,6 +37,7 @@ import {
   providerCards,
   runningWorkflowCount,
   siteCards,
+  remixCards,
   workflowCards,
 } from "./management-library.js";
 import { LibraryActions, isLibraryAction } from "./library-actions.js";
@@ -287,6 +288,7 @@ async function readManagementSnapshot(
     abilities: await abilityCards(),
     workflows: await workflowCards(),
     sites: await siteCards(),
+    remixes: await remixCards(),
     providers: providerCards(),
     lastAction: lastActionNote(),
   };

@@ -57,6 +57,8 @@ const ChatCommandResultSchema = z.discriminatedUnion("kind", [
         .array(z.object({ name: z.string().max(60), value: z.string().max(2000) }).strict())
         .max(500),
       refused: z.string().max(300).optional(),
+      persona: z.string().max(32).optional(),
+      personas: z.array(z.string().max(32)).max(100).optional(),
     })
     .strict(),
   SignInSettingsResultSchema,

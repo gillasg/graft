@@ -279,3 +279,19 @@ test("browser.page(id) binds the live run and incarnation after Chrome reuses a 
     listed = null;
   }
 });
+
+test("a target with a malformed run or incarnation id is re-bound from its tab id, not sent raw", async () => {
+  const box = await realm(await sandboxSource());
+  const stale = JSON.stringify({ ...KEY, browserRunId: "run-1", tabIncarnation: "" });
+  const cell = await box.cell(
+    `await browser.tabs();\nreturn await browser.page(${stale}).evaluate(() => 'marker-eval');`,
+  );
+  assert.equal(cell.error, undefined, `${cell.error?.message}\n${cell.logs.join("\n")}`);
+  assert.deepEqual(targetOf(cell.steps, "evaluate", "marker-eval").target, KEY);
+  for (const step of cell.steps) if (step.target) assert.deepEqual(step.target, KEY, step.op);
+  const listed = await box.cell(
+    `const tab = {target: ${stale}};\nreturn await browser.page(tab).evaluate(() => 'marker-eval');`,
+  );
+  assert.equal(listed.error, undefined, `${listed.error?.message}\n${listed.logs.join("\n")}`);
+  assert.deepEqual(targetOf(listed.steps, "evaluate", "marker-eval").target, KEY);
+});

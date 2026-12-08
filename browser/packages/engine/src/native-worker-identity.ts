@@ -8,7 +8,18 @@ export interface BrowserIdentity {
   browserRunId: string;
 }
 
-export async function getBrowserIdentity(): Promise<BrowserIdentity> {
+let pending: Promise<BrowserIdentity> | undefined;
+
+/**
+ * One read at a time: two first calls racing on empty session storage would each mint a run id,
+ * so tabs listed under one would be checked against the other.
+ */
+export function getBrowserIdentity(): Promise<BrowserIdentity> {
+  pending ??= readIdentity().finally(() => (pending = undefined));
+  return pending;
+}
+
+async function readIdentity(): Promise<BrowserIdentity> {
   await migrateLegacyChromeStorage();
   const local = await chrome.storage.local.get(INSTANCE_KEY);
   const instance = isUuid(local[INSTANCE_KEY]) ? local[INSTANCE_KEY] : crypto.randomUUID();
@@ -52,7 +63,7 @@ export function nativeErrorCode(error: unknown): string {
     : "BOOTSTRAP_UNAVAILABLE";
 }
 
-function isUuid(value: unknown): value is string {
+export function isUuid(value: unknown): value is string {
   return (
     typeof value === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)

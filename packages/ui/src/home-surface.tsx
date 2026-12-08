@@ -19,6 +19,7 @@ import { BrowserAccounts } from "./browser-accounts.js";
 import { Segmented } from "./segmented.js";
 import { PasswordManagerSettings } from "./password-manager-settings.js";
 import type { SignInChange, SignInState } from "./sign-in-types.js";
+import { PersonaPicker } from "./persona-picker.js";
 import { FormsSettings, type FormField } from "./forms-settings.js";
 import type { ModelAccountsProps } from "./model-accounts-types.js";
 import { AdvancedSettings } from "./advanced-settings.js";
@@ -98,6 +99,9 @@ export interface NewTabHomeProps {
   formProfileRefused?: string;
   onFormFieldSave?(field: string, value: string): void;
   onFormFieldRemove?(field: string): void;
+  /** The active persona and the others; the form profile above belongs to the active one. */
+  persona?: { active: string; personas: readonly string[] };
+  onPersona?(action: "persona-use" | "persona-create" | "persona-delete", name: string): void;
   /** Manage → Sign-in: Agent Accounts and Agent Inbox, loaded through the daemon. */
   signIn?: SignInState | null;
   onSignInChange?(change: SignInChange): void;
@@ -298,6 +302,15 @@ function ChatsPage({
 function DetailsPage({ props }: { props: NewTabHomeProps }): ReactElement {
   return (
     <SectionPage title="My Details">
+      {props.persona && (
+        <PersonaPicker
+          active={props.persona.active}
+          personas={props.persona.personas}
+          onUse={(name) => props.onPersona?.("persona-use", name)}
+          onCreate={(name) => props.onPersona?.("persona-create", name)}
+          onDelete={(name) => props.onPersona?.("persona-delete", name)}
+        />
+      )}
       <FormsSettings
         fields={props.formProfile ?? []}
         refused={props.formProfileRefused}
