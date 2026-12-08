@@ -18,6 +18,8 @@ export interface BrowserCodeCellInput {
   ownerTitle?: string;
   /** Where this cell's tabs go unless a step chooses; decided from the chat's origin. */
   space?: "window" | "tabs";
+  /** Only the daemon's own cookie file export sets this: that one `cookies list` comes back raw. */
+  cookieExport?: { domain: string };
   /** Human-verification assistance is only for cells the user started. */
   onCall: (request: unknown) => Promise<unknown>;
   onProgress: (steps: Record<string, unknown>[]) => void;
@@ -231,6 +233,7 @@ export class BrowserCodeCells {
             timeoutMs: bounded.timeoutMs,
             ...(input.ownerTitle ? { ownerTitle: input.ownerTitle } : {}),
             ...(input.space ? { space: input.space } : {}),
+            ...(input.cookieExport ? { cookieExport: input.cookieExport } : {}),
           }),
         ),
       );

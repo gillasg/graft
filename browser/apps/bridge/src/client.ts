@@ -139,6 +139,14 @@ export class BridgeClient {
 /** A bridge request answered by the host: browser code runs there; the rest is bridge-only. */
 async function hostRequest(host: CliHost, kind: string, body: Json): Promise<Json> {
   if (kind === "status") return { browsers: 1 };
+  if (kind === "cookies.exportFile" && host.exportCookiesToFile)
+    try {
+      return {
+        ...(await host.exportCookiesToFile(String(body.domain ?? ""), String(body.out ?? ""))),
+      };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
   if (kind !== "run") return { error: `${kind} needs browserkit's own bridge` };
   try {
     const options = {

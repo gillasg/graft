@@ -194,6 +194,15 @@ export const CoreBrowserRunRequestSchema = z
     timeoutMs: z.number().int().min(1000).max(CORE_BROWSER_TIMEOUT_MAX).optional(),
     /** A name from `graft browsers`: the session runs only in that Chrome profile. */
     browser: z.string().min(1).max(40).optional(),
+    /**
+     * `graft cookies export --raw` and `graft session detach`: the daemon ignores `code`, reads
+     * this domain's raw cookies itself, writes them to `out` (mode 0600) and answers only
+     * `{ count, path }` as the value. The cookie values never come back over the socket.
+     */
+    cookieExport: z
+      .object({ domain: z.string().min(1).max(253), out: z.string().min(1).max(4096) })
+      .strict()
+      .optional(),
   })
   .strict();
 export const CoreBrowserRunResultSchema = z
