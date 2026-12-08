@@ -5,6 +5,12 @@ import { AgentInbox } from "./inbox/service.js";
 import { VaultGrants } from "./grants.js";
 import { changePasswordUrl } from "./password-rotation.js";
 import {
+  beginRotation,
+  finishRotation,
+  type RotationAnswer,
+  type RotationRequest,
+} from "./rotation-requests.js";
+import {
   ChallengeMethodMemory,
   isChallengeMethod,
   type ChallengeMethod,
@@ -17,6 +23,7 @@ export * from "./vault.js";
 export * from "./challenge-methods.js";
 export * from "./grants.js";
 export * from "./password-rotation.js";
+export type { RotationAnswer, RotationRequest } from "./rotation-requests.js";
 export * from "./inbox/index.js";
 
 // What the browser engine asks the machine for while it signs the agent in. The engine sends the
@@ -57,7 +64,9 @@ export type CredentialRequest =
   | { credential: "save-method"; url: string; username: string; authMethod: AuthMethod }
   /** The second-step method (sms, email, authenticator, passkey) the user picked on this site. */
   | { credential: "challenge-method"; url: string }
-  | { credential: "save-challenge-method"; url: string; method: ChallengeMethod };
+  | { credential: "save-challenge-method"; url: string; method: ChallengeMethod }
+  /** bu.changePassword(): the pending new password, then the site's answer (confirm/rollback). */
+  | RotationRequest;
 
 export type CredentialError = "KEYCHAIN_UNAVAILABLE" | "NO_SAVED_LOGIN" | "GRANT_REFUSED";
 
@@ -80,6 +89,8 @@ const KINDS = new Set([
   "challenge-method",
   "save-challenge-method",
   "change-password-url",
+  "rotation-begin",
+  "rotation-finish",
 ]);
 
 export function isCredentialRequest(value: unknown): value is CredentialRequest {
@@ -99,7 +110,8 @@ export type CredentialAnswer =
   | { saved: boolean; provider: string | null; error?: CredentialError }
   | { provider: string | null }
   | { methods: VaultMethod[] }
-  | { method: ChallengeMethod | null };
+  | { method: ChallengeMethod | null }
+  | RotationAnswer;
 
 export async function handleCredentialRequest(
   request: CredentialRequest,
@@ -139,6 +151,10 @@ export async function handleCredentialRequest(
       return saveChallenge(directory, request, browser);
     case "change-password-url":
       return { url: await changePasswordUrl(request.url).catch(() => null) };
+    case "rotation-begin":
+      return beginRotation(vault, request, browser);
+    case "rotation-finish":
+      return finishRotation(request, browser);
     default:
       return loginAnswer(vault, secrets, request, browser, new VaultGrants(directory));
   }

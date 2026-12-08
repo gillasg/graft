@@ -19,6 +19,7 @@ import { providerCommands } from "./provider-commands.js";
 import { dataDirectory } from "./client.js";
 import type { DaemonHost } from "./host.js";
 import { install } from "./install.js";
+import { skillCommand } from "./skill-cmd.js";
 import { mcpCommands } from "./mcp-commands.js";
 import { inspect, runTasks, type RunOptions } from "./run.js";
 import { nextDay, searchGraft } from "./search.js";
@@ -50,7 +51,7 @@ async function run(host: DaemonHost, args: Args): Promise<number> {
   );
   const results = await runTasks(client, prompts, {
     ...options,
-    origin: "cli",
+    origin: options.agent ? "agent" : "cli",
     onProgress: (line) => process.stderr.write(line + "\n"),
   });
   const report = await saveReport(results);
@@ -68,6 +69,8 @@ function runOptions(args: Args): Omit<RunOptions, "origin" | "onProgress" | "onS
     parallel: Math.max(1, Math.min(20, Number(flag(args, "parallel") ?? 5))),
     quiet: has(args, "quiet"),
     ...(has(args, "typed") ? { typed: true } : {}),
+    ...(flag(args, "agent") ? { agent: String(flag(args, "agent")) } : {}),
+    ...(flag(args, "title") ? { title: String(flag(args, "title")) } : {}),
     ...(flag(args, "browser") ? { browser: String(flag(args, "browser")) } : {}),
     ...(model && provider && id.length ? { model: { provider, id: id.join("/") } } : {}),
     ...(thinking ? { thinkingLevel: thinking } : {}),
@@ -474,6 +477,13 @@ function graftOnlyCommands(host: DaemonHost): Command[] {
       help: `Usage: graft run "<task>" ["<task>" ...] [--file tasks.txt|json] [--parallel 5]
        [--quiet] [--model provider/id] [--thinking level] [--timeout 20] [--json]
        [--max-steps n] [--max-minutes m] [--max-cost usd] [--typed] [--browser name]
+       [--agent name] [--title text]
+
+--agent names the outside agent that asked (the chat's origin is agent and its title starts
+with [name]); --title sets the chat's title instead of the start of the task.
+
+Results go to stdout (--json for machine output); progress and the report path go to stderr.
+Exit codes: 0 every task finished, 1 a task or the run failed, 2 a usage error.
 
 --browser keeps each chat in one Chrome profile, named with \`graft browsers name\`: its tab
 opens and its steps run only there (other connected profiles never see it).
@@ -596,6 +606,7 @@ is not a terminal.`,
       help: `Usage: graft install`,
       run: () => install(),
     },
+    skillCommand(),
   ];
 }
 

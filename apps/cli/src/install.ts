@@ -133,11 +133,15 @@ function linkTarget(path: string): string | undefined {
 }
 
 /** Links folder/graft to source, replacing an older link (never a real folder someone made). */
-async function linkSkill(folder: string, source: string): Promise<string | undefined> {
+export async function linkSkill(
+  folder: string,
+  source: string,
+  name = "graft",
+): Promise<string | undefined> {
   // A skills folder that is itself a link (to ~/.agents/skills) already has the skill.
   const own = linkTarget(folder);
   if (own !== undefined && own !== folder) return undefined;
-  const target = join(folder, "graft");
+  const target = join(folder, name);
   const current = linkTarget(target);
   if (current !== undefined && current !== target) await unlink(target).catch(() => rmdir(target));
   else if (current === target)

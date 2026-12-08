@@ -60,6 +60,7 @@ const routineCreate = Type.Object(
     webhookSecret: Type.Optional(Type.String({ maxLength: 200 })),
     webhookOnly: Type.Optional(Type.Boolean()),
     effect: Type.Optional(routineEffect),
+    slot: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -159,10 +160,8 @@ function createRoutineTools(
       chatId,
       host,
       "create_routine",
-      "Create a routine. Optionally require the browser's clientInstanceId from " +
-        "browser.tabs() in browser_code; absent instances are recorded unavailable before Pi starts. " +
-        "The user says it in plain words ('check this every 3 hours', 'tell me when it drops'); pick the " +
-        "cheapest form yourself and never ask them to choose: a check whenever a site's learned API or a " +
+      "Create a routine. Optional requiredBrowserInstanceId: a clientInstanceId from browser.tabs(). " +
+        "Pick the cheapest form yourself, never ask the user to choose: a check whenever a site's learned API or a " +
         "page read can tell whether there is something to report (no model call until it passes), " +
         "otherwise just the instruction, which runs the agent on schedule. " +
         "Watcher shape: {title, instruction, schedule: {kind: 'interval', everyMinutes: 5}, check: \"...\"}. " +
@@ -171,7 +170,7 @@ function createRoutineTools(
         "(e.g. const p = await browser.openTab(url); const price = await p.evaluate(() => ...); " +
         "await p.close(); price < 400 ? {price} : false). The schedule is the polling: never loop, sleep or wait inside a check, " +
         "and never wait for the condition yourself; 'tell me when' is this watcher, created now, then end the turn. " +
-        "Set everyMinutes from how fast the watched condition changes, not from how far off it is (watchers may run every minute): " +
+        "Set everyMinutes from how fast the watched condition changes, not from how far off it is: " +
         "a condition that can flip in minutes needs a minute-level poll, not 10-30 minutes; keep long intervals for steady things and one-time moments. " +
         "Event triggers: new items from a mapped API " +
         "(const r = await siteMapper.watch('shop.com', 'searchListings', {q: 'lamp'}); r.new.length ? r.new : false), " +
@@ -196,7 +195,7 @@ function createRoutineTools(
         "fire: async (page) => { await page.getByRole('button', {name: 'Book'}).click(); return 'clicked'; }, " +
         "done: async (page, result) => result === 'clicked', wait: true}). " +
         "It fires with no model call and its result wakes you; the options are exactly at, url, prepare, fire, done, wait (help('snipe')). " +
-        "webhook {url, secret?} POSTs {routineId, title, value, firedAt} when the check passes (HMAC-SHA256 in X-Graft-Signature when secret is set). webhookOnly delivers that and does not wake you. effect is read, write or irreversible (inferred when omitted).",
+        "webhook {url, secret?} POSTs {routineId, title, value, firedAt} when the check passes (HMAC-SHA256 in X-Graft-Signature when secret is set). webhookOnly delivers that and does not wake you. effect is read, write or irreversible (inferred when omitted). slot: true replaces the same-title routine, never duplicates it.",
       routineCreate,
     ),
     tool(

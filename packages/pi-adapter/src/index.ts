@@ -80,3 +80,10 @@ export {
   decisionUsage,
 } from "./decision-model.js";
 export { frameUntrusted, untrustedOutputFrame } from "./untrusted-output-frame.js";
+export {
+  PROMPT_BLOCKS,
+  parsePromptBlocks,
+  promptBlockText,
+  withPromptBlocks,
+  type PromptBlockName,
+} from "./prompt-blocks.js";

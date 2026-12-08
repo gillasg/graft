@@ -11,6 +11,7 @@ import { notePreviewActivity } from "./native-browser-preview.js";
 import { fillCodeOnPage, signInToPage } from "./native-browser-signin.js";
 import { rememberPasswordless } from "./native-browser-signin-passwordless.js";
 import { newPasswordOnPage, openVerifyLinkOnPage } from "./native-browser-signin-extras.js";
+import { browserChangeDeps, changePasswordOnPage } from "./native-browser-change-password.js";
 import { finishVerifiedSignup } from "./native-browser-vault.js";
 import { inboxCall, isInboxCall } from "./native-browser-inbox.js";
 import { saveAccountMethod } from "./native-browser-signin-method.js";
@@ -147,6 +148,17 @@ function signUpEffects(host: EffectHost): Effect<Cell>[] {
       match: has("newPassword"),
       tab: inner("newPassword"),
       run: async (_, __, tabId = 0) => newPasswordOnPage(tabId),
+    },
+    {
+      name: "secret.changePassword",
+      match: has("changePassword"),
+      tab: inner("changePassword"),
+      run: async (cell, value, tabId = 0) =>
+        changePasswordOnPage(
+          tabId,
+          value.changePassword as { account?: unknown },
+          browserChangeDeps((ask) => host.callCore(cell, ask)),
+        ),
     },
     {
       name: "secret.saveAccount",

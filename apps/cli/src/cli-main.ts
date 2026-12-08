@@ -7,19 +7,13 @@ import { out, printError } from "browserkit/dist/output.js";
 import { commandHelp, usageText, type Command } from "browserkit/dist/usage.js";
 import { graftCommands } from "./commands.js";
 import { DaemonHost, installGraftCliHost } from "./host.js";
+import { unknownCommandLine } from "./suggest.js";
+import { exitCodeFor } from "./exit-codes.js";
 
 // The full command line: the chat commands, and everything browserkit's command line can do, through Graft's daemon
 // and the user's own Chrome. Exit codes match browserkit's: 2 needs input, 3 signed out, 4 no
-// browser, 5 the API failed, 6 a bot wall answered.
-
-const EXIT_CODES: Record<string, number> = {
-  failed: 1,
-  "missing-input": 2,
-  "signed-out": 3,
-  "browser-offline": 4,
-  broken: 5,
-  challenged: 6,
-};
+// browser, 5 the API failed, 6 a bot wall answered. A usage error (an unknown command, a missing
+// argument) is 2. Machine output goes to stdout; usage errors, progress and warnings to stderr.
 
 const HELP = new Set(["help", "--help", "-h"]);
 const VERSION = new Set(["version", "--version", "-v", "-V"]);
@@ -48,8 +42,8 @@ async function main(argv: string[]): Promise<number> {
   }
   const command = commands.find((item) => item.name === name);
   if (!command) {
-    out(usageText(commands, "graft"));
-    return 1;
+    process.stderr.write(`${unknownCommandLine(name, visibleNames(commands))}\n`);
+    return 2;
   }
   if (has(args, "help")) {
     out(commandHelp(command, "graft"));
@@ -66,8 +60,16 @@ async function main(argv: string[]): Promise<number> {
 function printHelp(commands: Command[], rest: string[]): number {
   const name = rest[0];
   const command = name ? commands.find((item) => item.name === name) : undefined;
+  if (name && !command) {
+    process.stderr.write(`${unknownCommandLine(name, visibleNames(commands))}\n`);
+    return 2;
+  }
   out(command ? commandHelp(command, "graft") : usageText(commands, "graft"));
-  return command || !name ? 0 : 1;
+  return 0;
+}
+
+function visibleNames(commands: Command[]): string[] {
+  return commands.filter((item) => !item.hidden).map((item) => item.name);
 }
 
 async function close(): Promise<void> {
@@ -85,6 +87,7 @@ main(process.argv.slice(2)).then(
     const renamed =
       error instanceof Error ? new Error(error.message.replace(/\bbrowserkit\b/g, "graft")) : error;
     if (process.argv.includes("--json")) {
+      // Machine output: the error object is the command's result on stdout.
       out(
         JSON.stringify({
           ok: false,
@@ -98,6 +101,6 @@ main(process.argv.slice(2)).then(
       printError(renamed);
     }
     await close();
-    await exitAfterFlush(EXIT_CODES[errorKind(error)] ?? 1);
+    await exitAfterFlush(exitCodeFor(error, errorKind(error)));
   },
 );

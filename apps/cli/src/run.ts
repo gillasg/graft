@@ -8,7 +8,11 @@ export interface RunOptions {
   parallel: number;
   quiet: boolean;
   /** What started these chats: the CLI's own run, or an outside MCP agent's. */
-  origin: "cli" | "mcp";
+  origin: "cli" | "mcp" | "agent";
+  /** --title: the chat's title (numbered in a batch); else the start of the prompt. */
+  title?: string;
+  /** --agent: the outside agent that asked, named in the chat's title. */
+  agent?: string;
   /** Type each prompt into its chat's composer on camera before sending it (screen recordings). */
   typed?: boolean;
   /** The named browser (`graft browsers`) each chat opens and runs in; else any connected one. */
@@ -88,7 +92,7 @@ async function runOne(
   const started = Date.now();
   const finished = waitForIdle(client, options.timeoutMs);
   const created = await client.command("chat.create", {
-    title: prompt.slice(0, 80),
+    title: chatTitle(prompt, options, index),
     origin: options.origin,
   });
   const chatId = String((created.chat as { chatId: string }).chatId);
@@ -141,4 +145,15 @@ function waitForIdle(
     resolveDone(value);
   }
   return { track: (id) => (chatId = id), done };
+}
+
+/** The chat's title: --title (numbered after the first) or the prompt, with --agent in front. */
+export function chatTitle(
+  prompt: string,
+  options: Pick<RunOptions, "title" | "agent">,
+  index: number,
+): string {
+  const base = options.title ? (index ? `${options.title} (${index + 1})` : options.title) : prompt;
+  const named = options.agent ? `[${options.agent}] ${base}` : base;
+  return named.trim().slice(0, 80) || "Task";
 }

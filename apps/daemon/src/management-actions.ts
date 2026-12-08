@@ -1,5 +1,6 @@
 export type ManagementActionName =
   | "create_routine"
+  | "automation_create"
   | "update_routine"
   | "run_routine"
   | "delete_routine"

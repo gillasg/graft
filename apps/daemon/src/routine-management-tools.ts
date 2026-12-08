@@ -8,12 +8,14 @@ import {
   parseWebhook,
 } from "./routine-fields.js";
 import { optionalListen } from "./routine-listen.js";
+import { automationArgs, findSlot, slotReplaceArgs } from "./routine-automation.js";
 import { nextRoutineOccurrence, parseRoutineSchedule } from "./routine-schedule.js";
 import type { RoutineScheduler } from "./routine-scheduler.js";
 import { exploreForRoutine } from "@graft/pi-adapter";
 
 const ROUTINE_TOOLS = new Set([
   "create_routine",
+  "automation_create",
   "preview_routine_schedule",
   "update_routine",
   "list_routines",
@@ -34,7 +36,15 @@ export class RoutineManagementTools {
   execute(name: string, args: Record<string, unknown>, chatId: ChatId): unknown {
     switch (name) {
       case "create_routine":
-        return assertWebhookResolves(args.webhook).then(() => this.create(args, chatId));
+        return assertWebhookResolves(args.webhook).then(() =>
+          args.slot === true ? this.upsert(args, chatId) : this.create(args, chatId),
+        );
+      case "automation_create": {
+        const automation = automationArgs(args);
+        return assertWebhookResolves(automation.webhook).then(() =>
+          this.upsert(automation, chatId),
+        );
+      }
       case "preview_routine_schedule":
         return previewSchedule(args.schedule);
       case "update_routine":
@@ -57,6 +67,18 @@ export class RoutineManagementTools {
       default:
         throw new Error(`Unknown daemon routine tool '${name}'.`);
     }
+  }
+
+  /** A named slot: the live routine of the same title is replaced, never duplicated. */
+  private upsert(
+    args: Record<string, unknown>,
+    chatId: ChatId,
+  ): RoutineRecord & { warning?: string; replaced?: boolean } {
+    const fields = { ...args };
+    delete fields.slot;
+    const current = findSlot(this.store.listRoutines(chatId), fields.title);
+    if (!current) return this.create(fields, chatId);
+    return { ...this.update(slotReplaceArgs(current, fields), chatId), replaced: true };
   }
 
   private create(
