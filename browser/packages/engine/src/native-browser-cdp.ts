@@ -11,6 +11,11 @@ import { claimAgentTab, groupAgentTab } from "./native-browser-groups.js";
 import { closeChatTab, markAgentTabGrouped, trackAgentTab } from "./native-browser-tab-cleanup.js";
 import { noteLabel, noteSpace, spaceWindow } from "./native-browser-spaces.js";
 import { callClass, send as cdpSend } from "./cdp/send.js";
+import {
+  createBrowserContextNow,
+  createTargetInContextNow,
+  disposeBrowserContextNow,
+} from "./native-browser-isolated-contexts.js";
 
 // A local CDP client (Playwright, Puppeteer) drives agent tabs through the debugger sessions the
 // engine already owns. The bridge speaks CDP; this module forwards one command at a time to
@@ -40,7 +45,24 @@ export function handleCdpMessage(candidate: unknown): boolean {
     return true;
   }
   if (message.kind === "cdp.newTab") {
-    void newTab(String(message.id ?? ""), String(message.chatId ?? ""), String(message.url ?? ""));
+    void newTab(
+      String(message.id ?? ""),
+      String(message.chatId ?? ""),
+      String(message.url ?? ""),
+      message.browserContextId ? String(message.browserContextId) : undefined,
+    );
+    return true;
+  }
+  if (message.kind === "cdp.createBrowserContext") {
+    void browserContext(String(message.id ?? ""), "create");
+    return true;
+  }
+  if (message.kind === "cdp.disposeBrowserContext") {
+    void browserContext(
+      String(message.id ?? ""),
+      "dispose",
+      String(message.browserContextId ?? ""),
+    );
     return true;
   }
   if (message.kind === "cdp.closeTab") {
@@ -120,7 +142,36 @@ async function listTabs(id: string): Promise<void> {
   }
 }
 
-async function newTab(id: string, chatId: string, url: string): Promise<void> {
+/** Target.createBrowserContext / disposeBrowserContext for the local CDP endpoint. */
+async function browserContext(
+  id: string,
+  action: "create" | "dispose",
+  browserContextId = "",
+): Promise<void> {
+  try {
+    if (action === "create") {
+      const created = await createBrowserContextNow();
+      send({ kind: "cdp.result", id, result: { browserContextId: created } });
+      return;
+    }
+    if (!browserContextId) throw new Error("INVALID_CDP_COMMAND");
+    await disposeBrowserContextNow(browserContextId);
+    send({ kind: "cdp.result", id, result: {} });
+  } catch (error) {
+    send({
+      kind: "cdp.result",
+      id,
+      error: String(error instanceof Error ? error.message : error).slice(0, 4000),
+    });
+  }
+}
+
+async function newTab(
+  id: string,
+  chatId: string,
+  url: string,
+  browserContextId?: string,
+): Promise<void> {
   try {
     if (!chatId) throw new Error("INVALID_CDP_COMMAND");
     const { windowId } = await spaceWindow(chatId);
@@ -128,7 +179,11 @@ async function newTab(id: string, chatId: string, url: string): Promise<void> {
       !url || /^about:blank$/i.test(url)
         ? "data:text/html,%3C!doctype html%3E%3Ctitle%3E%3C/title%3E"
         : url;
-    const tab = await chrome.tabs.create({ windowId, url: target, active: true });
+    // In an isolated browser context the tab is a CDP target, not a chrome.tabs.create call;
+    // Chrome still gives it a tab id, and the normal tracking below takes over from there.
+    const tab = browserContextId
+      ? await tabInContext(browserContextId, target)
+      : await chrome.tabs.create({ windowId, url: target, active: true });
     // Let the initial document commit before a CDP client attaches; a blank frame tree makes
     // Playwright wait for a first navigation.
     await new Promise((done) => setTimeout(done, 300));
@@ -158,6 +213,20 @@ async function closeTab(id: string, tabId: number, chatId: string): Promise<void
   } catch (error) {
     send({ kind: "cdp.tab", id, error: String(error instanceof Error ? error.message : error) });
   }
+}
+
+/** The chrome tab behind a target created inside an isolated browser context. */
+async function tabInContext(browserContextId: string, url: string): Promise<chrome.tabs.Tab> {
+  const targetId = await createTargetInContextNow(browserContextId, url);
+  await new Promise((done) => setTimeout(done, 300));
+  const targets = await chrome.debugger.getTargets().catch(() => []);
+  const found = targets.find((target) => target.id === targetId && target.tabId !== undefined);
+  if (!found?.tabId)
+    throw new Error("ISOCTX_TAB_UNAVAILABLE: Chrome exposed no tab for the isolated target");
+  const tab = await chrome.tabs.get(found.tabId).catch(() => undefined);
+  if (!tab)
+    throw new Error("ISOCTX_TAB_UNAVAILABLE: Chrome exposed no tab for the isolated target");
+  return tab;
 }
 
 /** Chrome's own target id for the tab; clients match it against the main frame id. */

@@ -4,6 +4,7 @@
 
 import type { BrowserStep } from "@browserkit/protocol";
 import { chromeAccountJars, type AccountAction } from "./native-browser-accounts.js";
+import { chromeIsolatedContexts } from "./native-browser-isolated-contexts.js";
 
 export type CookieStep = Extract<BrowserStep, { op: "cookies" }>;
 
@@ -43,6 +44,11 @@ export async function executeCookies(step: CookieStep): Promise<unknown> {
       return removeCookies(step);
     case "clear":
       return clearCookies(step);
+    case "isolatedCreate":
+    case "isolatedLoad":
+    case "isolatedDispose":
+    case "isolatedList":
+      return isolatedStep(step);
     default:
       return accountStep(step);
   }
@@ -153,6 +159,41 @@ function filterOf(step: CookieStep): { url?: string; domain?: string; name?: str
     ...(step.domain ? { domain: step.domain } : {}),
     ...(step.name ? { name: step.name } : {}),
   };
+}
+
+/**
+ * Generalized isolated account contexts: isolatedCreate, isolatedLoad, isolatedDispose,
+ * isolatedList. The step's target tab is only the anchor browser-level CDP commands are sent
+ * from; the context gets its own tab inside an ephemeral browser context, and the main
+ * profile's cookies are never read or written. For a named jar, `url` is the jar's site and
+ * `account` its name in the browser.accounts store.
+ */
+async function isolatedStep(step: CookieStep): Promise<unknown> {
+  const contexts = chromeIsolatedContexts(step.target.tabId);
+  const source = {
+    ...(step.account ? { account: step.account } : {}),
+    ...((step.url ?? step.domain) ? { site: (step.url ?? step.domain) as string } : {}),
+    ...(step.jarText !== undefined ? { jarText: step.jarText } : {}),
+    ...(step.jarFormat ? { jarFormat: step.jarFormat } : {}),
+  };
+  switch (step.action) {
+    case "isolatedCreate":
+      return contexts.create({
+        ...source,
+        ...(step.contextName ? { name: step.contextName } : {}),
+        ...(step.targetUrl ? { url: step.targetUrl } : {}),
+      });
+    case "isolatedLoad":
+      if (!step.contextName) throw new Error("ISOCTX_NAME: isolatedLoad needs the context name");
+      return contexts.load(step.contextName, source);
+    case "isolatedDispose":
+      if (!step.contextName) throw new Error("ISOCTX_NAME: isolatedDispose needs the context name");
+      return contexts.dispose(step.contextName);
+    case "isolatedList":
+      return { contexts: contexts.list() };
+    default:
+      throw new Error("UNSUPPORTED");
+  }
 }
 
 /** Named account jars for one site: accountSave, accountSwitch, accountList, accountCurrent, accountRemove. */

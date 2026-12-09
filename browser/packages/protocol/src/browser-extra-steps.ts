@@ -152,6 +152,10 @@ export const browserExtraSteps = [
         "accountList",
         "accountCurrent",
         "accountRemove",
+        "isolatedCreate",
+        "isolatedLoad",
+        "isolatedDispose",
+        "isolatedList",
       ]),
       url: z.string().url().max(8192).optional(),
       account: z.string().min(1).max(64).optional(),
@@ -164,6 +168,13 @@ export const browserExtraSteps = [
       sameSite: z.enum(["no_restriction", "lax", "strict", "unspecified"]).optional(),
       expirationDate: z.number().optional(),
       values: z.boolean().optional(),
+      /** Isolated contexts: the context's handle name (create/load/dispose). */
+      contextName: z.string().min(1).max(64).optional(),
+      /** Isolated contexts: the URL the context's tab opens after its cookies are loaded. */
+      targetUrl: OpenUrlSchema.optional(),
+      /** Isolated contexts: imported cookie text (standard JSON or Netscape cookie-file format). */
+      jarText: z.string().max(524288).optional(),
+      jarFormat: z.enum(["json", "netscape"]).optional(),
     })
     .strict(),
   z
