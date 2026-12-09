@@ -30,14 +30,22 @@ function realm(browsers, extra = {}) {
   return context;
 }
 
-test("placement: background tabs default to the unfocused agent window", async () => {
+test("placement: background tabs default to this window's agent tab group", async () => {
   delete store[TAB_PLACEMENT_KEY];
-  assert.equal(await tabPlacement(), "background-window");
-  assert.equal(await placementSpace({ background: true }, () => "tabs"), "window");
+  assert.equal(await tabPlacement(), "current-window-group");
+  assert.equal(await placementSpace({ background: true }, () => "window"), "tabs");
 });
 
-test("placement: current-window-group keeps background tabs in this window", async () => {
+test("placement: the separate-window toggle still overrides the default", async () => {
+  store[TAB_PLACEMENT_KEY] = "background-window";
+  assert.equal(await tabPlacement(), "background-window");
+  assert.equal(await placementSpace({ background: true }, () => "tabs"), "window");
+  delete store[TAB_PLACEMENT_KEY];
+});
+
+test("placement: explicit current-window-group keeps background tabs in this window", async () => {
   store[TAB_PLACEMENT_KEY] = "current-window-group";
+  assert.equal(await tabPlacement(), "current-window-group");
   assert.equal(await placementSpace({ background: true }, () => "window"), "tabs");
   delete store[TAB_PLACEMENT_KEY];
 });

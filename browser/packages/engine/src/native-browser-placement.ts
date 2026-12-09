@@ -1,7 +1,8 @@
 // Where a new background tab goes (the tabPlacement setting). A tab the user already has open is
 // always worked in place; only a new background or fan-out tab (openTab {background: true}, the
-// pools) is placed: in the session's own unfocused window ("background-window", the default) or,
-// inactive, in the current window's agent tab group ("current-window-group").
+// pools) is placed: inactive, in the current window's agent tab group
+// ("current-window-group", the default) or, when the user opts in, in the session's own
+// unfocused window ("background-window").
 import { registerSetting } from "./native-browser-settings.js";
 
 export type TabPlacement = "background-window" | "current-window-group";
@@ -16,9 +17,9 @@ export async function tabPlacement(): Promise<TabPlacement> {
     string,
     unknown
   >;
-  return saved[TAB_PLACEMENT_KEY] === "current-window-group"
-    ? "current-window-group"
-    : "background-window";
+  return saved[TAB_PLACEMENT_KEY] === "background-window"
+    ? "background-window"
+    : "current-window-group";
 }
 
 /** The space a new tab opens in: an explicit space wins, then placement for background tabs. */

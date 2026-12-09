@@ -18,14 +18,17 @@ function toState(saved: Record<string, unknown>): PrivacyState {
     ports: Array.isArray(ports) ? ports.map(Number).filter((port) => port > 0) : DEFAULT_PORTS,
     neverSave: Array.isArray(neverSave) ? neverSave.map(String).filter(Boolean) : [],
     tabPlacement:
-      saved[TAB_PLACEMENT] === "current-window-group"
-        ? "current-window-group"
-        : "background-window",
+      saved[TAB_PLACEMENT] === "background-window" ? "background-window" : "current-window-group",
   };
 }
 
 export function followPrivacy(onChange: () => void): () => PrivacySettingsProps {
-  let state: PrivacyState = { privateNetwork: false, ports: DEFAULT_PORTS, neverSave: [] };
+  let state: PrivacyState = {
+    privateNetwork: false,
+    ports: DEFAULT_PORTS,
+    neverSave: [],
+    tabPlacement: "current-window-group",
+  };
   const read = () =>
     void chrome.storage.local
       .get([PRIVATE_NETWORK, PORTS, NEVER_SAVE, TAB_PLACEMENT])

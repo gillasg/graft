@@ -38,7 +38,7 @@ function TabPlacementSettings(props: PrivacySettingsProps): ReactElement | null 
     >
       <SwitchRow
         label="Open background tabs in a separate window"
-        checked={(props.state.tabPlacement ?? "background-window") === "background-window"}
+        checked={(props.state.tabPlacement ?? "current-window-group") === "background-window"}
         onChange={(on) => onTabPlacement(on ? "background-window" : "current-window-group")}
       />
     </SettingsGroup>
