@@ -228,6 +228,27 @@ function parseObject(value: string): Record<string, unknown> {
   }
 }
 
+/**
+ * The site's actual saved skill text (its SKILL.md), readable as written — the user's own notes,
+ * facts, helpers and ops. Honest empty state when nothing is saved yet, never just a count.
+ */
+export function SiteSkillSection({ skillText }: { skillText?: string | undefined }): ReactElement {
+  const text = skillText?.trim() ?? "";
+  return (
+    <section className="site-skill" aria-label="Site skill">
+      <h3 className="management-subheading">Site skill</h3>
+      {text ? (
+        <pre className="site-skill-text">{text}</pre>
+      ) : (
+        <p className="management-empty">
+          No saved skill text for this site yet. Graft writes readable notes here as it learns the
+          site — teach it, or let it work here, and they appear.
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function formatWhen(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();

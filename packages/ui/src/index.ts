@@ -63,6 +63,7 @@ export { ManagementSurface, type ManagementSurfaceProps } from "./management-sur
 export { AbilitiesPanel } from "./management-automations.js";
 export { AbilitySource, CodeBadge, SiteFacts } from "./ability-source.js";
 export { SitesPage, siteEntries, siteSummary } from "./management-site-page.js";
+export { SiteSkillSection } from "./management-sites.js";
 export {
   BlockedSitesSettings,
   blockedSitesKey,

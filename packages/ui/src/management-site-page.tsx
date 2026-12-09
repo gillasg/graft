@@ -8,7 +8,13 @@ import { ActionNote } from "./management-automations.js";
 import { BlockedSitesSettings } from "./blocked-sites-settings.js";
 import { Segmented } from "./segmented.js";
 import { SiteRemixes } from "./management-remixes.js";
-import { SiteActions, SiteAbilities, SiteRunForm, formatWhen } from "./management-sites.js";
+import {
+  SiteActions,
+  SiteAbilities,
+  SiteRunForm,
+  SiteSkillSection,
+  formatWhen,
+} from "./management-sites.js";
 import { SessionActions } from "./management-sessions.js";
 
 // Sites: one page per site Graft knows (mapped, signed in, watched, or with a rule). Each has four
@@ -378,6 +384,7 @@ function CanDo({
       {shown.abilities.length > 0 && (
         <SiteAbilities site={shown} onTry={tryAbility(host, suggest)} />
       )}
+      <SiteSkillSection skillText={site.skillText} />
       <SiteFacts notes={site.notes} />
       {site.suggestions.length > 0 && (
         <ul className="management-inputs">

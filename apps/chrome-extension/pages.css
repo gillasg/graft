@@ -1038,6 +1038,20 @@
   color: var(--graft-faint);
   font-family: inherit;
 }
+.site-skill {
+  margin-top: var(--graft-s-3);
+}
+.site-skill-text {
+  max-height: 320px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--graft-r-8);
+  background: var(--graft-c-000000-28);
+  color: var(--graft-text);
+  font-size: var(--graft-fs-sm);
+  white-space: pre-wrap;
+}
 .ability-form {
   display: flex;
   flex-wrap: wrap;

@@ -11,13 +11,14 @@ import {
   readHealth,
   readSession,
   readSiteFacts,
+  readSiteSkill,
   untestedWays,
   type RemixPattern,
   type SiteNote,
 } from "@browserkit/site-mapper";
 import { listRuns, listWorkflows, readWorkflow } from "@browserkit/tools/workflow-store";
 
-// What the Automations and Sites pages show: workflows with their inputs and last run, mapped
+// What the Sites page shows: workflows with their inputs and last run, mapped
 // sites with recipes, health and the stored session. Read-only reads; actions live next door.
 
 /** browserkit's data folder, where workflows and runs live (same rules as the bridge). */
@@ -173,6 +174,8 @@ export interface SiteCard {
   notes: SiteNote[];
   recording: boolean;
   suggestions: string[];
+  /** The site's readable SKILL.md text, as saved. Empty when the site has none yet. */
+  skillText?: string;
 }
 
 const HEALTH_ORDER = ["broken", "signed-out", "drift", "challenged", "skipped", "ok"];
@@ -271,12 +274,13 @@ function abilityInputs(schema: Record<string, unknown>): AbilityCard["inputs"] {
 }
 
 async function siteCard(site: SiteSummary): Promise<SiteCard> {
-  const [health, session, abilities, model, notes] = await Promise.all([
+  const [health, session, abilities, model, notes, skillText] = await Promise.all([
     readHealth(site.site).catch(() => undefined),
     readSession(site.site).catch(() => undefined),
     listAbilities(site.site).catch(() => []),
     loadModel(site.site).catch(() => undefined),
     readSiteFacts(site.site).catch(() => []),
+    readSiteSkill(site.site).catch(() => ""),
   ]);
   const stored = session as
     { account?: unknown; savedAt?: unknown; updatedAt?: unknown } | undefined;
@@ -292,6 +296,7 @@ async function siteCard(site: SiteSummary): Promise<SiteCard> {
     notes,
     recording: isSiteRecording(site.site),
     suggestions: suggestionsOf(model),
+    ...(skillText.trim() ? { skillText: skillText.slice(0, 20_000) } : {}),
   };
 }
 
