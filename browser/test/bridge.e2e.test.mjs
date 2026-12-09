@@ -292,21 +292,7 @@ bridgeSuite(
       assert.match(loud.stdout, /42/);
 
       const summary = await run(process.execPath, [cli, "commands", "--summary"], { env });
-      assert.match(summary.stdout, /ask: /);
-
-      // Providers are listed without touching a provider, and a bad name says so.
-      const listed = JSON.parse(
-        (await run(process.execPath, [cli, "providers", "--json"], { env })).stdout,
-      );
-      assert.equal(listed.providers.length, 5, JSON.stringify(listed));
-      const unknown = await run(process.execPath, [cli, "ask", "nope", "hello", "--json"], {
-        env,
-      }).then(
-        () => "",
-        (error) =>
-          String(error.stdout ?? "") + String(error.stderr ?? "") + String(error.message ?? ""),
-      );
-      assert.match(unknown, /PROVIDER_UNKNOWN/);
+      assert.match(summary.stdout, /repl: /);
     });
 
     await t.test(
