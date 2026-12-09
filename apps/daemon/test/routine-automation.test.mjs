@@ -6,7 +6,7 @@ import test from "node:test";
 import { openChatStore } from "@graft/store";
 import { ChatService } from "../dist/chat-service.js";
 import { RoutineManagementTools } from "../dist/routine-management-tools.js";
-import { automationArgs, emailCheck, parseTrigger } from "../dist/routine-automation.js";
+import { automationArgs, parseTrigger } from "../dist/routine-automation.js";
 import { FakePiPort } from "./fake-pi-port.mjs";
 
 async function fixture(t) {
@@ -51,22 +51,21 @@ test("a slot replaces the routine of the same title instead of adding a second o
   assert.equal(store.listRoutines(chatId).filter((r) => !r.deletedAt).length, 2);
 });
 
-test("automation_create is idempotent and maps an email trigger with push delivery", async (t) => {
+test("automation_create is idempotent and maps a check trigger with push delivery", async (t) => {
   const { store, tools, chatId } = await fixture(t);
   const input = {
-    title: "Invoice mail",
-    instruction: "An invoice arrived: summarise it.",
-    trigger: { kind: "email", from: "billing@", subject: "Invoice" },
+    title: "Price watch",
+    instruction: "The price dropped: tell me.",
+    trigger: { kind: "check", check: "return (await page.read()).price < 40" },
     deliver: { push: "https://ntfy.sh/graft-test" },
   };
   const one = await tools.execute("automation_create", input, chatId);
   const two = await tools.execute("automation_create", input, chatId);
   assert.equal(two.routineId, one.routineId);
   assert.equal(store.listRoutines(chatId).filter((r) => !r.deletedAt).length, 1);
-  assert.match(two.check, /bu\.inbox\.watch\("automation:invoice-mail"\)/);
+  assert.match(two.check, /price < 40/);
   assert.equal(two.webhook.url, "https://ntfy.sh/graft-test");
   assert.equal(two.webhookOnly, true);
-  assert.equal(two.effect, "read");
 });
 
 test("triggers: page listens, agent runs the instruction, bad kinds are refused", () => {
@@ -92,5 +91,4 @@ test("triggers: page listens, agent runs the instruction, bad kinds are refused"
     }).webhookOnly,
     false,
   );
-  assert.match(emailCheck({ subject: 'say "hi"' }, "x"), /"say \\"hi\\""/);
 });

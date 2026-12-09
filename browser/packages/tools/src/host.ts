@@ -1,16 +1,9 @@
 import { join } from "node:path";
 import { abilityHostFor, learnAbout, readLearned, learnedHint } from "@browserkit/site-mapper";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import {
-  handleCredentialRequest,
-  handleInboxRequest,
-  isCredentialRequest,
-  isInboxRequest,
-} from "@browserkit/credentials";
+import { handleCredentialRequest, isCredentialRequest } from "@browserkit/credentials";
 import { handleProfileRequest, isProfileRequest } from "./profile.js";
-import { activePersona } from "./personas.js";
 export { readProfile, removeProfileField, saveProfileValues } from "./profile.js";
-export * from "./personas.js";
 import { handleTableRequest, isTableRequest } from "./tables.js";
 import {
   answerLocate,
@@ -50,7 +43,7 @@ import {
   withRestrictionNotices,
 } from "@browserkit/site-mapper";
 
-// One answer for what a browser cell asks the machine: a login from Agent Accounts, the
+// One answer for what a browser cell asks the machine: a login (never kept by Graft), the
 // sites this run must stay off, and a mapped site's API. Every host (the bridge, Graft's chats,
 // routine checks and outside MCP sessions) goes through this handler and adds only its own
 // storage (workspace files, saved reads, site skills) through `extra`.
@@ -165,15 +158,10 @@ export function createHostHandler(
 ): (request: unknown, context: HostRequestContext) => Promise<unknown> | undefined {
   const home = options.dataDirectory ?? browserkitHome();
   return (request, context) => {
-    // Saved logins and the form profile are the active persona's own (personas.ts).
+    // Graft keeps no passwords: sign-in requests answer from Chrome and the user's own webmail.
     if (isCredentialRequest(request))
-      return activePersona(home).then((persona) =>
-        handleCredentialRequest(request, persona.home, undefined, context.browser),
-      );
-    // The Agent Inbox: its permission tier is checked inside, whoever asks.
-    if (isInboxRequest(request)) return handleInboxRequest(request, home);
-    if (isProfileRequest(request))
-      return activePersona(home).then((persona) => handleProfileRequest(request, persona.home));
+      return handleCredentialRequest(request, home, context.browser);
+    if (isProfileRequest(request)) return handleProfileRequest(request, home);
     if (isTableRequest(request)) return handleTableRequest(request, home);
     if (isLocateRequest(request)) return answerLocate(request, options.model);
     if (isPageExtractRequest(request)) return answerPageExtract(request, options.model);

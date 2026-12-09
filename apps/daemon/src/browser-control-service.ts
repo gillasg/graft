@@ -44,6 +44,8 @@ interface Association {
 export class BrowserControlService {
   private inventories: BrowserInventoryRegistry | undefined;
   private readonly executors = new Map<string, WebSocket>();
+  /** When the last browser went away: a recent drop is worth waiting for, none is not. */
+  private lastDrop: number | undefined;
   private readonly pending = new Map<string, BrowserPending>();
   private readonly associations = new Map<string, Map<string, Association>>();
   private readonly claims = new Map<string, string>();
@@ -221,6 +223,7 @@ export class BrowserControlService {
     socket.once("close", () => {
       realms.socketClosed(socket);
       if (this.executors.get(clientInstanceId) === socket) {
+        this.lastDrop = Date.now();
         this.executors.delete(clientInstanceId);
         this.actionClients.delete(clientInstanceId);
         this.runtimeClients.delete(clientInstanceId);
@@ -316,9 +319,10 @@ export class BrowserControlService {
     input: BrowserCodeCellInput,
     signal?: AbortSignal,
   ): Promise<string> {
-    const deadline = Date.now() + 60_000;
+    const deadline = Date.now() + browserWaitMs(this.lastDrop);
     let { clientInstanceId, available } = this.pickCodeClient(chatId);
-    // Waiting helps a browser that is reconnecting; several connected ones answer at once.
+    // Waiting helps a browser that is reconnecting; several connected ones answer at once. With
+    // no browser at all, the cell fails within seconds instead of a minute.
     while (!clientInstanceId && !available.length && !signal?.aborted && Date.now() < deadline) {
       await new Promise((done) => setTimeout(done, 250));
       ({ clientInstanceId, available } = this.pickCodeClient(chatId));
@@ -366,7 +370,7 @@ export class BrowserControlService {
       error: available.length ? "AMBIGUOUS_BROWSER" : "BROWSER_OFFLINE",
       detail: available.length
         ? "Several browsers are connected: pick one (graft tool/repl --browser <name>, names from graft browsers), or attach a tab from the intended browser first."
-        : "No connected browser can run browser_code. Reload Graft in chrome://extensions.",
+        : "Chrome is not connected to Graft. Open Chrome with the Graft extension loaded (graft setup installs it), or reload Graft in chrome://extensions, then try again.",
     });
   }
   private namedCell(chatId: string, input: BrowserCodeCellInput): BrowserCodeCellInput {
@@ -770,4 +774,14 @@ export class BrowserControlService {
     const association = this.associations.get(chatId)?.get(targetIdentity(target));
     return association && sameTarget(association.target, target) ? association : undefined;
   }
+}
+
+/** A browser that dropped in the last minute may be reconnecting; otherwise fail fast. */
+export const RECONNECT_GRACE_MS = 60_000;
+export const NO_BROWSER_WAIT_MS = 4_000;
+
+export function browserWaitMs(lastDrop: number | undefined, now = Date.now()): number {
+  return lastDrop !== undefined && now - lastDrop < RECONNECT_GRACE_MS
+    ? RECONNECT_GRACE_MS - (now - lastDrop)
+    : NO_BROWSER_WAIT_MS;
 }

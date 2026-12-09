@@ -1,10 +1,10 @@
 import { WebSocket } from "ws";
 import { BrowserControlService } from "./browser-control-service.js";
 
-// Chrome offers its own "Save password?" on every submitted password. Agent Accounts
-// keeps only the logins the agent makes, never the user's own, so the moment a profile connects
-// Graft hands Chrome back the user's own setting: their own logins keep Chrome's prompt. The
-// engine switches the offer off just before a submit of a password the agent typed itself.
+// Chrome offers its own "Save password?" on every submitted password. Graft keeps no passwords of
+// its own, so the moment a profile connects Graft hands Chrome back the user's own setting: their
+// own logins keep Chrome's prompt. The engine switches the offer off just before a submit of a
+// password the agent typed itself.
 
 /** Tells one connected browser to use the user's own Chrome password-saving setting. */
 export async function syncPasswordSaving(

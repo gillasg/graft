@@ -43,7 +43,10 @@ export async function setupPrompts(deps: PromptDeps): Promise<string[]> {
   const agents = await deps.detectAgents().catch(() => []);
   if (
     agents.length &&
-    (await question(`Connect Graft MCP to your coding agents (${agents.join(", ")})?`, true))
+    (await question(
+      `Add Graft's MCP server to these coding agents' configs (${agents.join(", ")})?`,
+      false,
+    ))
   )
     await deps.connectAgents();
   const models = await deps.connectedModels().catch(() => undefined);

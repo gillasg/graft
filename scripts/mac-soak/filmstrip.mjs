@@ -208,7 +208,7 @@ export function phaseLabelFor(name) {
   if (name.startsWith("site-")) return "phase6-real-big-sites";
   if (/^(ux|sp|macos)-/.test(name)) return "phase6b-macos-ux-resilience";
   if (/^(cursor-box|handoff|side-panel)/.test(name)) return "phase2-cursor-box";
-  if (/^(post-features|boost|watcher)/.test(name)) return "phase5-boosts-watchers-record-keychain";
+  if (/^(post-features|boost|watcher)/.test(name)) return "phase5-boosts-watchers-record";
   if (name.startsWith("mac-soak-") && name.endsWith("-grid.png")) return "phase8-filmstrip";
   return "unlabelled";
 }

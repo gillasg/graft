@@ -42,7 +42,13 @@ async function main(argv: string[]): Promise<number> {
   }
   const command = commands.find((item) => item.name === name);
   if (!command) {
-    process.stderr.write(`${unknownCommandLine(name, visibleNames(commands))}\n`);
+    // Hidden commands still exist, so suggest them too: a typo of `chats` should find it.
+    process.stderr.write(
+      `${unknownCommandLine(
+        name,
+        commands.map((item) => item.name),
+      )}\n`,
+    );
     return 2;
   }
   if (has(args, "help")) {
@@ -61,15 +67,17 @@ function printHelp(commands: Command[], rest: string[]): number {
   const name = rest[0];
   const command = name ? commands.find((item) => item.name === name) : undefined;
   if (name && !command) {
-    process.stderr.write(`${unknownCommandLine(name, visibleNames(commands))}\n`);
+    // Hidden commands still exist, so suggest them too: a typo of `chats` should find it.
+    process.stderr.write(
+      `${unknownCommandLine(
+        name,
+        commands.map((item) => item.name),
+      )}\n`,
+    );
     return 2;
   }
   out(command ? commandHelp(command, "graft") : usageText(commands, "graft"));
   return 0;
-}
-
-function visibleNames(commands: Command[]): string[] {
-  return commands.filter((item) => !item.hidden).map((item) => item.name);
 }
 
 async function close(): Promise<void> {

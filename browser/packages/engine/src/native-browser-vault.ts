@@ -10,7 +10,7 @@ import { rememberSecrets } from "./native-browser-secrets.js";
 import { SessionMap } from "./native-session-map.js";
 
 // Vault login capture: after a password form is filled and submitted, remember the values only
-// long enough to ask Agent Accounts to save them. Only a login the agent made is
+// long enough to see whether Chrome saved them. Only a login the agent made is
 // kept there; a password a person typed stays with Chrome's own prompt. Success comes from the page itself (the
 // password field is gone after a navigation or an in-page submit), never from a toast. The value
 // never enters a step, progress, result or journal; only the save request carries it, from the
@@ -472,7 +472,7 @@ export function unlockToSave(provider: string): string {
 export const SAVED_AFTER_UNLOCK =
   "the system keychain was locked; the user unlocked it and the login was saved; nothing to check";
 export const MANAGER_DID_NOT_SAVE =
-  "Agent Accounts could not save the login (the system keychain did not answer); tell the user in your answer the login is not saved";
+  "Graft keeps no passwords and the login was not saved in Chrome; tell the user in your answer the login is not saved";
 
 /** The manager that failed to save this tab's login, if one is waiting to be saved again. */
 export function failedSave(tabId: number): string | undefined {
@@ -498,15 +498,14 @@ export async function noteUserLogin(tabId: number): Promise<void> {
 
 /** What the kernel asks the user when no password manager saved a login the agent made. */
 export const SAVE_IN_CHROME =
-  "Graft made a login the system keychain could not keep. Click Save in Chrome's password prompt (the key icon in the address bar reopens it), then Done.";
+  "Graft made a new login and keeps no passwords itself. Click Save in Chrome's password prompt (the key icon in the address bar reopens it), then Done.";
 export const VAULT_PENDING =
   "the login is not saved yet: the site still waits on its email code or link; finish it with bu.fillCode or bu.openVerifyLink in this tab and it is saved then";
-export const VAULT_SAVED =
-  "the login (the password you typed) was saved to Agent Accounts; nothing to check";
+export const VAULT_SAVED = "the login (the password you typed) was saved; nothing to check";
 export const UNSAVED_LOGIN_SAVED =
-  "Agent Accounts could not save the password you typed, so the user was asked to save it in Chrome's prompt and said done";
+  "the user was asked to save the password you typed in Chrome's prompt and said done";
 export const UNSAVED_LOGIN_NOTE =
-  "Agent Accounts could not save the password you typed and the user did not confirm saving it in Chrome's prompt; tell them in your answer that the login may not be saved";
+  "the user did not confirm saving the password you typed in Chrome's prompt; tell them in your answer that the login may not be saved";
 
 /** After a submit-like action: save the login unless the user's never-save list names the site. */
 export async function finishVaultCapture(

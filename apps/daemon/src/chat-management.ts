@@ -40,7 +40,6 @@ export class ChatManagementCommands {
         capabilities: [],
         resources: null,
         resourceError: null,
-        signIn: { provider: null, state: "not_set_up" },
       })
     );
   }

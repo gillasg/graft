@@ -102,3 +102,22 @@ function once(socket, event) {
     });
   });
 }
+
+test("raw cookie reads are refused before they reach the browser", async () => {
+  const { RAW_COOKIE_READS } = await import("../packages/cdp/dist/server.js");
+  const sent = [];
+  const server = new CdpServer("t", {
+    openTab: async () => ({ tabId: 1, targetId: "t1", url: "about:blank", title: "x" }),
+    closeTab: async () => undefined,
+    listTabs: async () => [],
+    command: async (_session, _tab, method) => {
+      sent.push(method);
+      return {};
+    },
+  });
+  for (const method of RAW_COOKIE_READS)
+    await assert.rejects(server.forward("s", 1, method, {}), /never hands out raw cookies/);
+  assert.deepEqual(sent, []);
+  await server.forward("s", 1, "Page.navigate", { url: "about:blank" });
+  assert.deepEqual(sent, ["Page.navigate"]);
+});

@@ -17,7 +17,6 @@ import { keepGroup } from "./site-keep.js";
 import { blockGroup } from "./block-sites.js";
 import { formsCommand } from "./forms.js";
 import { tablesCommand } from "./tables.js";
-import { signinCommand } from "./signin.js";
 import { useGroup } from "./site-use.js";
 import { siteToolsCommand } from "./site-tools.js";
 import { capabilitiesCommand } from "./capabilities.js";
@@ -31,8 +30,6 @@ import { sessionCommand } from "./session.js";
 import { commandsCommand } from "./help.js";
 import { tabGroupsCommand, windowsCommand, zoomCommand } from "./windows.js";
 import { recordCommand } from "./record.js";
-import { askCommand, providersCommand } from "./ask.js";
-import { mediaCommand } from "./media.js";
 import { dnsCommand } from "./dns.js";
 import { profileCommand } from "./profile.js";
 import { cdpCommand } from "./cdp.js";
@@ -62,7 +59,6 @@ export const COMMANDS: Command[] = [
   ...blockGroup,
   formsCommand,
   tablesCommand,
-  signinCommand,
   boostsCommand,
   workflowCommand,
   cookiesCommand,
@@ -72,9 +68,6 @@ export const COMMANDS: Command[] = [
   tabGroupsCommand,
   zoomCommand,
   recordCommand,
-  askCommand,
-  providersCommand,
-  mediaCommand,
   dnsCommand,
   profileCommand,
   cdpCommand,

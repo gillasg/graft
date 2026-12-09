@@ -142,7 +142,6 @@ test("help lists every command, and each command has its own help", async () => 
       "boosts",
       "rest",
       "session",
-      "signin",
       "block",
       "unblock",
       "blocked",

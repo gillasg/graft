@@ -57,11 +57,11 @@ writeJson(join(root, "host-config.json"), {
   dataDirectory: data,
 });
 writeManifests();
-installService();
+const service = installService();
 say(`Registered com.graft.native_host for chrome-extension://${EXTENSION_ID}/`);
 say(`Browser extension: ${dirname(extensionManifest)}`);
 say(`Daemon data: ${data}`);
-say(`Service: ${servicePath()}`);
+if (service) say(`Service: ${servicePath()}`);
 
 function checkBuild() {
   if (!existsSync(hostEntry) || !existsSync(daemonEntry))
@@ -126,9 +126,29 @@ function nativeMessagingFolders() {
   );
 }
 
+/** Installs the login service, and says so when this machine has none to install into. */
 function installService() {
-  if (process.platform === "darwin") installLaunchAgent();
-  else installSystemdUserService();
+  if (process.platform === "darwin") {
+    installLaunchAgent();
+    return true;
+  }
+  // Containers and some WSL images have no systemd; a clean install must still finish there.
+  if (!systemdAvailable()) {
+    say("No systemd here, so Graft did not install a background service.");
+    say(`Start the daemon yourself, in the foreground: ${node} ${daemonEntry} --daemon-supervisor`);
+    return false;
+  }
+  installSystemdUserService();
+  return true;
+}
+
+function systemdAvailable() {
+  try {
+    execFileSync("systemctl", ["--user", "show-environment"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function installSystemdUserService() {

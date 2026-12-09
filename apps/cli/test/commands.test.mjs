@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { COMMANDS } from "browserkit/dist/commands/index.js";
+import { CORE } from "../dist/commands.js";
 import { buildSiteModel, parseCapture, saveModel } from "@browserkit/tools/site-to-api";
 
 const run = promisify(execFile);
@@ -87,32 +87,29 @@ async function mapped(home, origin) {
   return model;
 }
 
-test("every browserkit command has a graft command", async () => {
+test("help lists the core commands and every command keeps its own help", async () => {
   const commands = await run(process.execPath, [cli, "--help"]).then(({ stdout }) => stdout);
-  for (const command of COMMANDS.filter((item) => !item.hidden))
-    assert.match(commands, new RegExp(`\\b${command.name}\\b`), `${command.name} is missing`);
+  // The launch surface is a short, curated list; the rest stay callable but unlisted.
+  for (const name of ["run", "otp", "map", "call", "abilities", "remix", "mcp"])
+    assert.match(commands, new RegExp(`\\b${name}\\b`), `${name} is missing`);
+  for (const name of CORE)
+    assert.match(commands, new RegExp(`\\b${name}\\b`), `core command ${name} is missing`);
+  for (const name of ["chats", "inbox", "personas", "twin"])
+    assert.doesNotMatch(commands, new RegExp(`^\\s+${name}\\s`, "m"), `${name} is not listed`);
 });
 
-test("help groups commands like browserkit, and every command has its own help", async () => {
+test("help groups commands, and every command has its own help", async () => {
   const home = await mkdtemp(join(tmpdir(), "graft-cli-"));
   try {
     const usage = await graft(home, ["--help"]);
     assert.equal(usage.code, 0, usage.stderr);
-    for (const group of [
-      "Graft",
-      "Browser",
-      "Read the web",
-      "Map a site",
-      "Use a site",
-      "Keep a site working",
-      "Blocked sites",
-      "Sign in",
-      "Change sites",
-    ])
+    for (const group of ["Graft", "Browser", "Map a site", "Use a site"])
       assert.match(usage.stdout, new RegExp(`^${group}$`, "m"), `${group} in the help`);
     const single = await graft(home, ["call", "--help"]);
     assert.equal(single.code, 0);
     assert.match(single.stdout, /Usage: graft call/);
+    const hidden = await graft(home, ["chats", "--help"]);
+    assert.equal(hidden.code, 0, "a hidden command still has its own help");
     const unknown = await graft(home, ["nonsense"]);
     assert.equal(unknown.code, 2, "an unknown command is a usage error");
     assert.match(unknown.stderr, /Unknown command 'nonsense'/);

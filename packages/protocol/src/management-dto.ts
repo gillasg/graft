@@ -118,14 +118,6 @@ const ManagementRoutineSchema = z
   })
   .strict();
 
-const PasswordManagerSchema = z
-  .object({
-    /** The password manager that answers sign-in requests, by name; never its keys or items. */
-    provider: z.string().min(1).max(40).nullable(),
-    state: z.enum(["unlocked", "locked", "not_set_up", "unavailable"]),
-  })
-  .strict();
-
 const ManagedCapabilitySchema = z
   .object({
     id: z.string().min(1).max(120),
@@ -351,8 +343,6 @@ export const ManagementSnapshotSchema = z
     capabilities: z.array(ManagedCapabilitySchema).max(100),
     resources: EffectivePiResourcesSchema.nullable(),
     resourceError: z.string().max(300).nullable(),
-    /** Which password manager signs in, and whether it is unlocked. Name and state only. */
-    signIn: PasswordManagerSchema,
     /** Site abilities for the Automations page. */
     abilities: z.array(ManagementAbilitySchema).max(200).optional(),
     /** Saved workflows; deprecated by abilities. */
@@ -373,24 +363,6 @@ export const ManagementSnapshotSchema = z
       .optional(),
     /** Mapped sites, with health, recipes and the stored session. */
     sites: z.array(ManagementSiteSchema).max(200).optional(),
-    /** Browser chat accounts: signed-in state, account when known, transport and last test. */
-    providers: z
-      .array(
-        z
-          .object({
-            id: z.string().max(40),
-            name: z.string().max(80),
-            host: z.string().max(200),
-            signedIn: z.boolean(),
-            cookies: z.number().int().nonnegative(),
-            account: z.string().max(200).nullable(),
-            transport: z.string().max(80),
-            lastTest: z.string().max(500).nullable(),
-          })
-          .strict(),
-      )
-      .max(20)
-      .optional(),
     /** The result of the last run/import/export/session action, for the page to show. */
     lastAction: ManagementActionNoteSchema.nullable().optional(),
   })

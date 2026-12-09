@@ -10,14 +10,12 @@ import {
   serve,
   siteName,
 } from "@browserkit/tools/site-to-api";
-import { runMcpServer, startMcpServer, type McpSurface } from "./mcp.js";
-import { serveMcpHttp } from "./mcp-http.js";
-import { runWebMcpServer } from "./mcp-webmcp.js";
+import { runMcpServer, type McpSurface } from "./mcp.js";
 import { MCP_SERVER_ACTIONS, MCP_SERVERS_HELP, mcpServersCommand } from "./mcp-servers-cmd.js";
 import { createToken, readTokens, revokeToken, verifyToken } from "./mcp-tokens.js";
 
-// `graft mcp` (stdio or Streamable HTTP, code or full surface), its per-client tokens,
-// `graft rest` (the local REST server, on the same tokens) and `graft compile`.
+// `graft mcp` (stdio: code, full or read-only memory surface), its per-client tokens for
+// `graft rest` (the local REST server) and `graft compile`.
 
 const out = (line: string) => process.stdout.write(`${line}\n`);
 
@@ -62,7 +60,6 @@ async function tokenCommand(args: Args): Promise<number> {
 
 async function mcpCommand(args: Args): Promise<number> {
   if (args.positional[0] === "token") return tokenCommand(args);
-  if (args.positional[0] === "webmcp") return webmcpCommand(args);
   // The raw words keep `-- <command> --its-flags` and repeated --header intact.
   if (MCP_SERVER_ACTIONS.has(args.positional[0] ?? "")) {
     const argv = process.argv.slice(2);
@@ -71,38 +68,11 @@ async function mcpCommand(args: Args): Promise<number> {
   const surface = surfaceOf(args);
   if (surface === "memory" && (flag(args, "site") ?? args.positional[0]))
     throw new Error("--memory serves the browser's own memory; it takes no site");
-  if (!has(args, "http")) {
-    await runMcpServer(flag(args, "site") ?? args.positional[0], { surface });
-    return 0;
-  }
-  let broadcast: (message: Record<string, unknown>) => void = () => undefined;
-  const session = await startMcpServer({ surface }, (message) => broadcast(message));
-  const server = await serveMcpHttp({
-    port: Number(flag(args, "port") ?? 4790),
-    receive: (message, send) => session.receive(message, send),
-  });
-  broadcast = server.broadcast;
-  const tokens = await readTokens();
-  out(`MCP (Streamable HTTP) at ${server.url}`);
-  out(
-    tokens.length
-      ? `Clients send Authorization: Bearer <token>; tokens: ${tokens.map((token) => token.name).join(", ")}`
-      : "No client tokens yet. Create one: graft mcp token create --name <client>",
-  );
-  await waitForSignal();
-  await server.close();
-  await session.close();
-  return 0;
-}
-
-async function webmcpCommand(args: Args): Promise<number> {
-  const site = flag(args, "site") ?? args.positional[1];
-  const tab = flag(args, "tab");
-  await runWebMcpServer({
-    ...(site ? { site } : {}),
-    ...(tab ? { tab: Number(tab) } : {}),
-    shim: has(args, "shim"),
-  });
+  if (has(args, "http") || args.positional[0] === "webmcp")
+    throw new Error(
+      "HTTP and WebMCP were removed: graft mcp is stdio only, and `graft rest` serves a local API.",
+    );
+  await runMcpServer(flag(args, "site") ?? args.positional[0], { surface });
   return 0;
 }
 
@@ -173,25 +143,16 @@ export function mcpCommands(map: Command | undefined): Command[] {
     {
       name: "mcp",
       group: "Browser",
-      summary:
-        "MCP server (stdio or HTTP), or add/list/remove the MCP servers Graft's chats can call",
+      summary: "Graft as an MCP server (stdio), or the MCP servers Graft's chats can call",
       help: `Usage: graft mcp [site] [--surface code|full] [--memory]
-       graft mcp --http [--port 4790] [--surface code|full] [--memory]
        graft mcp token create|list|revoke --name <client>
-       graft mcp webmcp [site] [--tab <id>] [--shim]
 
-Without a site: Graft for another agent. The default surface is five fixed tools (browser_code,
-graft_find, graft_call, graft_resume, graft_run); --surface full lists every tool, one per mapped
-operation too. --memory (same as --surface memory) is read-only: it lists only memory_lookup (open
-tabs, history, bookmarks, downloads, top sites), memory_top and memory_saved_sites, with no tool
-that opens, clicks, types or runs page code. With a site: that site's operations as MCP tools. --http serves Streamable HTTP
-on 127.0.0.1 only; each client sends its own revocable token as Authorization: Bearer.
-
-webmcp: a stdio MCP server over one tab (the active one, or --tab). It lists the WebMCP tools the
-page registered with navigator.modelContext as page_<name>, and with a site that site's mapped
-operations as site_<operation>; each tools/list reads the page again. Inputs are checked against
-each tool's schema before they run. Reading changes nothing on the page; --shim adds the standard
-navigator.modelContext to a page that has none, so tools it registers later can be called.
+Without a site: Graft for another agent, over stdio. The default surface is five fixed tools
+(browser_code, graft_find, graft_call, graft_resume, graft_run); --surface full lists every tool,
+one per mapped operation too. --memory (same as --surface memory) is read-only: it lists only
+memory_lookup (open tabs, history, bookmarks, downloads, top sites), memory_top and
+memory_saved_sites, with no tool that opens, clicks, types or runs page code. With a site: that
+site's operations as MCP tools. Tokens are for graft rest and compiled clients.
 
 ${MCP_SERVERS_HELP}`,
       run: mcpCommand,

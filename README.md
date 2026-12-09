@@ -15,7 +15,12 @@ graft call shop.example search '{"q":"iphone 16"}'
 graft heal shop.example --repair # probe every operation for drift, sign-out or a bot wall
 ```
 
-**2. Real Chrome, real sessions, clean handoff.** A native extension in your own Chrome profile. Input is real input events, paced and curved like a person's. Interstitial checks are waited out passively. When a check or a login really needs you, Graft takes a `widgetShot` of the widget and returns a structured `humanHandoff` instead of guessing. Passwords and one-time codes are filled from Agent Accounts (only accounts Graft made or you granted it, sealed in your OS keychain) inside the browser, and an optional Agent Inbox reads sign-in codes over local IMAP with permissions you choose; the model is only told that you are signed in.
+**2. Real Chrome, real sessions, clean handoff.** A native extension in your own Chrome profile. Input is real input events, paced and curved like a person's. Interstitial checks are waited out passively. When a check or a login really needs you, Graft takes a `widgetShot` of the widget and returns a structured `humanHandoff` instead of guessing. Graft keeps no passwords of its own: a saved login is filled by Chrome's own password manager, and a one-time code or magic link is read by the **Fast OTP skill** straight from the webmail tab you are already signed in to (Gmail, Outlook or Proton) or Google Messages for web, then typed into the page. Nothing is connected or stored, and the code is never shown to the model.
+
+```sh
+graft otp fill          # put the code the site just mailed into the page
+graft otp link          # open the verification link from the site's own domain
+```
 
 **3. Watchers and boosts.** "Tell me when it's back in stock" becomes a scheduled check that runs as plain code and wakes the model only when the condition is met. Boosts are lasting changes to a site ("hide Shorts", "add a price-per-kg column"), managed under Settings → Site customizations.
 
@@ -34,7 +39,7 @@ graft login                # connect a model account
 graft mcp                  # stdio MCP server
 ```
 
-The MCP server exposes `browser_code`, `browser_tabs`, `browser_context`, `crawl`, `site_mapper` and `extract` (the same tools Graft's chats use; calls with the same `session` share variables, tabs and files), plus `graft_run`, `graft_run_status`, `graft_result` and `graft_trace` to hand Graft a whole task. When the client supports MCP sampling, Graft can use the client's model for its own calls (`graft settings set mcpUseClientModel=true`).
+The MCP server's default surface is five fixed tools: `browser_code`, `graft_find`, `graft_call`, `graft_resume` and `graft_run`. `--surface full` adds every chat tool (`browser_tabs`, `browser_context`, `crawl`, `site_mapper`, `extract`) and one tool per mapped operation; `--memory` is read-only over tabs, history, bookmarks, downloads and saved sites. Calls with the same `session` share variables, tabs and files. When the client supports MCP sampling, Graft can use the client's model for its own calls (`graft settings set mcpUseClientModel=true`).
 
 ### Add Graft to your agent
 

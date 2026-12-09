@@ -15,7 +15,6 @@ import { converseCommands } from "./converse-commands.js";
 import { browserCommands } from "./browser-commands.js";
 import { fetchCommand } from "./fetch-cmd.js";
 import { liveCommand } from "./live-cmd.js";
-import { providerCommands } from "./provider-commands.js";
 import { dataDirectory } from "./client.js";
 import type { DaemonHost } from "./host.js";
 import { install } from "./install.js";
@@ -25,8 +24,6 @@ import { inspect, runTasks, type RunOptions } from "./run.js";
 import { nextDay, searchGraft } from "./search.js";
 import type { ChatResult } from "./results.js";
 import { settingsCommand } from "./settings.js";
-import { accountsCommandSpec, signinCommandSpec } from "./signin.js";
-import { inboxCommandSpec } from "./inbox-cmd.js";
 import { attentionCommand } from "./attention-cmd.js";
 import { setupCommands } from "./setup.js";
 import { loginCommands } from "./model-login-cmd.js";
@@ -35,15 +32,15 @@ import { rollbackCommand } from "./rollback.js";
 import { reCommand } from "./re-cmd.js";
 import { listTools, runTool } from "./tools.js";
 import { abilitiesCommand } from "./abilities-cmd.js";
-import { personaCommand } from "./persona-cmd.js";
 import { remixCommand } from "./remix-cmd.js";
 import { probeDaemonActivity, runUpdateWhenIdle } from "./update-idle.js";
 import { recordCommand } from "./record-cmd.js";
 import { pdfCommand } from "./pdf-cmd.js";
-import { twinCommand } from "./twin-cmd.js";
+import { otpCommand } from "./otp-cmd.js";
 
-// Every command Graft has: its own chat commands, then browserkit's commands in the same groups,
-// with the few that are about a bridge or a password-manager folder replaced by Graft's own.
+// Every command Graft has: its own chat commands, then browserkit's commands in the same groups.
+// Help and the README list only CORE: real Chrome control, the site-to-API compiler, Remix,
+// watchers and Fast OTP. The rest stay callable for scripts and agent guidance, unlisted.
 
 async function run(host: DaemonHost, args: Args): Promise<number> {
   const prompts = await readPrompts(args);
@@ -401,8 +398,8 @@ function automationCommand(host: DaemonHost, name: string): Command {
        graft automation list [--json] | run <routineId> | pause <routineId> | delete <routineId>
 
 Creates the automation in a new chat (or --chat, one this CLI created). --browser pins a connected
-Chrome profile. --webhook POSTs {routineId, title, value, firedAt} when the check passes
-(X-Graft-Signature when a secret is set). --webhook-only does not wake the agent. A watcher
+Chrome profile. --webhook POSTs {id, routineId, title, value, firedAt} when the check passes,
+with X-Graft-Delivery: <id>; a secret adds X-Graft-Signature: t=<unix>,v1=<hex HMAC of t.body>. --webhook-only does not wake the agent. A watcher
 (--check) is a read unless --effect says otherwise. list shows each one's last run and error;
 run starts one now.
 \`graft routine\` is the same command.`,
@@ -662,15 +659,11 @@ export function graftCommands(host: DaemonHost): Command[] {
     ...setupCommands(host),
     ...loginCommands(host),
     ...browserCommands(host),
-    ...providerCommands(host),
     ...blockedCommands(host),
     ...decideCommands(host),
   ])
     overrides.set(command.name, command);
-  overrides.set("signin", signinCommandSpec);
-  overrides.set("inbox", inboxCommandSpec);
   overrides.set("attention", attentionCommand(host));
-  overrides.set("accounts", accountsCommandSpec);
   for (const command of mcpCommands(BROWSERKIT_COMMANDS.find((item) => item.name === "map")))
     overrides.set(command.name, command);
   overrides.set("cdp", {
@@ -687,7 +680,7 @@ connect({browserURL: url}). Tabs opened through the endpoint close when the clie
   overrides.set("update", {
     name: "update",
     group: "Browser",
-    summary: "update Graft and browserkit, rebuild, and set everything up again",
+    summary: "update Graft, rebuild, and set everything up again",
     help: `Usage: graft update
 
 Waits until no chat, ability, or routine is running, then runs scripts/setup.mjs in this checkout
@@ -713,9 +706,8 @@ browserkit, rebuilds Graft, updates the native host and waits for the extension 
     liveCommand(host),
     eventsCommand(),
     pdfCommand(),
-    twinCommand(host),
-    personaCommand(),
     remixCommand(),
+    otpCommand(host),
   ];
   // A command Graft defines itself replaces browserkit's; help lists each name once.
   const taken = new Set(own.map((command) => command.name));
@@ -725,8 +717,32 @@ browserkit, rebuilds Graft, updates the native host and waits for the extension 
   // An override browserkit has no command for (login) is Graft's own; keep it rather than drop it.
   const known = new Set([...taken, ...BROWSERKIT_COMMANDS.map((command) => command.name)]);
   const extra = [...overrides.values()].filter((command) => !known.has(command.name));
-  return [...own, ...extra, ...commands];
+  return [...own, ...extra, ...commands].map((command) =>
+    CORE.has(command.name) ? { ...command, hidden: false } : { ...command, hidden: true },
+  );
 }
+
+/** The commands help and the README list: the launch surface. */
+export const CORE: ReadonlySet<string> = new Set([
+  "setup",
+  "login",
+  "doctor",
+  "status",
+  "update",
+  "run",
+  "tabs",
+  "repl",
+  "tool",
+  "map",
+  "sites",
+  "call",
+  "compile",
+  "abilities",
+  "remix",
+  "automation",
+  "otp",
+  "mcp",
+]);
 
 const SCOPED = new Set(["boosts", "map", "cookies"]);
 const BROWSER_NOTE =

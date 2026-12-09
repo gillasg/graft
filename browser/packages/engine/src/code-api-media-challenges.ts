@@ -96,7 +96,7 @@ var __CHALLENGE_ADVICE = {
   'captcha-touch': 'A one-touch check: try it like a person with page.clickAt on the checkbox (page.hold(target, {ms}) or page.holdAt(x, y, {ms}) for press-and-hold), then wait a few seconds. If a puzzle opens or the check stays, try solving it a few times (up to 3 tries) with page.widgetShot() / page.screenshot(), a refreshed/audio/accessibility challenge, or an alternate route before calling bu.handoff(message, {wait: true}).',
   blocked: 'The site refused this request; repeating it will not help. Use another route (its API, another source) or tell the user.',
   'rate-limit': 'Slow down: wait before the next request and stop parallel requests to this site.',
-  login: 'The user is signed out here: await bu.signIn() signs in from Agent Accounts (it returns {signedIn, reason}); if it cannot (reason NO_SAVED_LOGIN, KEYCHAIN_UNAVAILABLE, NEEDS_CODE, PHONE_ONLY, GOOGLE_SIGN_IN_NEEDED), bu.handoff("Please sign in") and continue after; reason CAPTCHA: try passing the check yourself first (up to 3 tries), then bu.signIn() again.',
+  login: "The user is signed out here: await bu.signIn() signs in with Chrome's saved login and a Fast OTP code read from the user's signed-in webmail tab (it returns {signedIn, reason}); if it cannot (reason NO_SAVED_LOGIN, NEEDS_CODE, PHONE_ONLY, GOOGLE_SIGN_IN_NEEDED), bu.handoff('Please sign in') and continue after; reason CAPTCHA: try passing the check yourself first (up to 3 tries), then bu.signIn() again.",
 };
 var __ONE_TOUCH = new Set(['checkbox', 'Turnstile widget', 'press-and-hold check']);
 function __challengeAdvice(c) {

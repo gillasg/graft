@@ -9,7 +9,6 @@ import {
   waitFor,
 } from "./cli-exec.mjs";
 import { listTabCount, tabLeak } from "./graft-tabs.mjs";
-import { runKeychainPhase } from "./phase-keychain.mjs";
 
 async function verifyBoostLifecycle(outDir) {
   const boostPath = join(outDir, "soak-boost.json");
@@ -242,7 +241,6 @@ export async function runFeaturesPhase(ctx) {
   const boosts = await verifyBoostLifecycle(ctx.outDir);
   const watcher = await verifyWatcherLifecycle();
   const record = await verifyRecordTake(ctx.outDir);
-  const keychain = await runKeychainPhase();
   if (process.platform === "darwin") {
     await execAsync("screencapture", ["-x", join(ctx.outDir, "screenshots", "post-features.png")], {
       timeoutMs: 10_000,
@@ -251,11 +249,10 @@ export async function runFeaturesPhase(ctx) {
   const afterTabs = await listTabCount();
   const tabs = tabLeak(beforeTabs, afterTabs);
   return {
-    ok: boosts.ok && watcher.ok && record.ok && keychain.ok && tabs.leakedTabs === 0,
+    ok: boosts.ok && watcher.ok && record.ok && tabs.leakedTabs === 0,
     boosts,
     watcher,
     record,
-    keychain,
     tabHygiene: tabs,
   };
 }

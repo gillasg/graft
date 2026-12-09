@@ -11,11 +11,6 @@ export interface CliHost {
     code: string,
     options?: { session?: string; timeoutMs?: number; browser?: string },
   ): Promise<unknown>;
-  /**
-   * Writes one domain's raw cookies to a private file (mode 0600) in the process that holds the
-   * browser link, and answers only the count and path. Absent, `cookies export --raw` needs the bridge.
-   */
-  exportCookiesToFile?(domain: string, out: string): Promise<{ count: number; path: string }>;
   /** Connected browsers, when the host can see more than one. */
   browsers?(): Promise<unknown>;
   /** The model the AI commands use (describe, edit, name, find, explore), when the host has one. */

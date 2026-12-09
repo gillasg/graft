@@ -108,7 +108,7 @@ test("Manage hash routes and nav order", () => {
   assert.deepEqual(parseHashRoute(""), { page: "", host: "" });
   assert.deepEqual(
     MANAGE_NAV.map((item) => item.label),
-    ["Automations", "Sites", "My Details", "Sign-in", "Settings", "Advanced"],
+    ["Automations", "Sites", "My Details", "Settings", "Advanced"],
   );
 });
 

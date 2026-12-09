@@ -11,9 +11,7 @@ import { notePreviewActivity } from "./native-browser-preview.js";
 import { fillCodeOnPage, signInToPage } from "./native-browser-signin.js";
 import { rememberPasswordless } from "./native-browser-signin-passwordless.js";
 import { newPasswordOnPage, openVerifyLinkOnPage } from "./native-browser-signin-extras.js";
-import { browserChangeDeps, changePasswordOnPage } from "./native-browser-change-password.js";
 import { finishVerifiedSignup } from "./native-browser-vault.js";
-import { inboxCall, isInboxCall } from "./native-browser-inbox.js";
 import { saveAccountMethod } from "./native-browser-signin-method.js";
 import { fillProfileOnPage } from "./native-browser-profile.js";
 import { parsePageCall, preparePageCall, runPageCall } from "./native-browser-page-call.js";
@@ -117,10 +115,8 @@ function secretEffects(host: EffectHost): Effect<Cell>[] {
           fields?: unknown;
         };
         const result = value.fillCode
-          ? await withVerifiedSave(
-              tabId,
-              fillCodeOnPage(tabId, request, (ask) => host.callCore(cell, ask)),
-              (ask) => host.callCore(cell, ask),
+          ? await withVerifiedSave(tabId, fillCodeOnPage(tabId, request), (ask) =>
+              host.callCore(cell, ask),
             )
           : await fillProfileOnPage(tabId, request, (ask) => host.callCore(cell, ask));
         const filled = isObject(result)
@@ -140,7 +136,7 @@ function secretEffects(host: EffectHost): Effect<Cell>[] {
   ];
 }
 
-/** Sign-up helpers and the Agent Inbox: secrets stay in the engine, a send waits for the user. */
+/** Sign-up helpers: secrets stay in the engine. */
 function signUpEffects(host: EffectHost): Effect<Cell>[] {
   return [
     {
@@ -148,17 +144,6 @@ function signUpEffects(host: EffectHost): Effect<Cell>[] {
       match: has("newPassword"),
       tab: inner("newPassword"),
       run: async (_, __, tabId = 0) => newPasswordOnPage(tabId),
-    },
-    {
-      name: "secret.changePassword",
-      match: has("changePassword"),
-      tab: inner("changePassword"),
-      run: async (cell, value, tabId = 0) =>
-        changePasswordOnPage(
-          tabId,
-          value.changePassword as { account?: unknown },
-          browserChangeDeps((ask) => host.callCore(cell, ask)),
-        ),
     },
     {
       name: "secret.saveAccount",
@@ -177,16 +162,10 @@ function signUpEffects(host: EffectHost): Effect<Cell>[] {
         const ask = (request: unknown) => host.callCore(cell, request);
         return withVerifiedSave(
           tabId,
-          openVerifyLinkOnPage(tabId, value.verifyLink as { waitMs?: unknown }, ask),
+          openVerifyLinkOnPage(tabId, value.verifyLink as { waitMs?: unknown }),
           ask,
         );
       },
-    },
-    {
-      name: "secret.inbox",
-      match: isInboxCall,
-      run: (cell, value) =>
-        inboxCall(value as { inbox: Record<string, unknown> }, (ask) => host.callCore(cell, ask)),
     },
   ];
 }

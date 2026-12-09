@@ -125,10 +125,16 @@ test("non-interactive (--yes / no TTY) asks nothing and does nothing", async () 
   assert.deepEqual(done, []);
 });
 
-test("defaults: flags off, agents and login on", async () => {
+test("defaults: flags off, other agents' configs untouched, login on", async () => {
   const { done, deps: d } = deps(["", "", ""]);
   assert.equal((await setupPrompts(d)).length, 3);
-  assert.deepEqual(done, ["agents", "login"]);
+  assert.deepEqual(done, ["login"]);
+});
+
+test("other agents' configs change only on an explicit yes", async () => {
+  const { done, deps: d } = deps(["", "y", "n"]);
+  await setupPrompts(d);
+  assert.deepEqual(done, ["agents"]);
 });
 
 test("no agents and a connected model skip those questions", async () => {

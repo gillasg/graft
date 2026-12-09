@@ -27,3 +27,18 @@ export function withoutTrace(result: ChatResult): Omit<ChatResult, "trace"> {
   delete copy.trace;
   return copy as Omit<ChatResult, "trace">;
 }
+
+/**
+ * A tool call that fails answers an error result instead of breaking the session: browser and
+ * site failures are an expected part of an agent's day.
+ */
+export async function runToolSafely(
+  run: () => Promise<unknown>,
+  wrap: (message: string) => { content: { type: string; text: string }[] },
+): Promise<unknown> {
+  try {
+    return await run();
+  } catch (error) {
+    return { ...wrap(error instanceof Error ? error.message : String(error)), isError: true };
+  }
+}

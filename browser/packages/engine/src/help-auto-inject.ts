@@ -17,8 +17,8 @@ export const AUTO_INJECT_MAX_CHARS = 2200;
 export const HELP_AUTO_INJECT: Record<string, AutoInject> = {
   x: { url: ["x.com", "twitter.com"], keywords: ["tweet", "tweets", "replies"] },
   "ai-sites": {
-    url: ["chatgpt.com", "gemini.google.com", "grok.com", "perplexity.ai", "kimi.com"],
-    keywords: ["chatgpt", "gemini", "grok", "perplexity"],
+    url: ["gemini.google.com", "grok.com"],
+    keywords: ["gemini", "grok"],
   },
   commerce: {
     url: ["amazon.com", "amazon.in", "flipkart.com", "ebay.com", "walmart.com"],

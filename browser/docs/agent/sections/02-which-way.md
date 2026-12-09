@@ -40,4 +40,3 @@ build <site> "<task>"` in a shell. It is tested before it is saved, or says why 
 - **Long or wide work**: the same steps on a few sites, `Promise.all` or `browser.pool`
   (`help('parallel')`); many pages, `browser.job` (`help('jobs')`); hundreds of sites, a sweep
   (`help('sweep')`); a background window that never takes over the screen, `help('spaces')`.
-- **An AI the user already pays for** (ChatGPT, Gemini, Grok, Perplexity, Kimi): `browserkit ask`.

@@ -4,7 +4,7 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { exactHost, profileKey, writeIndex } from "./vault.js";
+import { exactHost, profileKey, writeIndex } from "./store.js";
 
 export type ChallengeMethod = "sms" | "email" | "authenticator" | "passkey";
 export const CHALLENGE_METHODS: readonly ChallengeMethod[] = [

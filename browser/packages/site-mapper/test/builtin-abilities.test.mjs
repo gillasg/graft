@@ -13,31 +13,23 @@ const { builtinAbilities, builtinSites, listAbilities, saveAbility, abilityPlan 
 
 const parses = (code) => new Function(`return (${code});`);
 
-test("AI sites and X have their built-in abilities", async () => {
-  assert.deepEqual(
-    (await listAbilities("chatgpt.com")).map((ability) => ability.name),
-    ["ask"],
-  );
+test("Gemini and X have their built-in abilities; chatbots have no ask built-in", async () => {
+  assert.deepEqual(await listAbilities("chatgpt.com"), []);
   const gemini = builtinAbilities("https://gemini.google.com/app").map((ability) => ability.name);
-  assert.deepEqual(gemini.sort(), ["ask", "ask_about_video", "edit_image", "make_image"]);
+  assert.deepEqual(gemini.sort(), ["ask_about_video", "edit_image", "make_image"]);
   assert.deepEqual(
     builtinAbilities("twitter.com")
       .map((ability) => ability.name)
       .sort(),
     ["research", "thread"],
   );
-  assert.ok(builtinSites().includes("perplexity.ai"));
+  assert.ok(!builtinSites().includes("perplexity.ai"));
   assert.deepEqual(builtinAbilities("shop.example"), []);
   for (const ability of builtinAbilities("x.com")) assert.equal(ability.createdBy, "builtin");
 });
 
 test("every built-in's code parses, with the inputs as data", async () => {
   const cases = [
-    ["chatgpt.com", "ask", { prompt: 'say "hi"\n`${x}`', effort: "pro", withPage: true }],
-    ["gemini.google.com", "ask", { prompt: "hi", files: ["a.pdf"], model: "gemini-2.5-pro" }],
-    ["perplexity.ai", "ask", { prompt: "hi", mode: "research" }],
-    ["grok.com", "ask", { prompt: "hi", deepSearch: true, withPage: 12 }],
-    ["kimi.com", "ask", { prompt: "hi", mode: "researcher" }],
     ["gemini.google.com", "make_image", { prompt: "a fox", aspectRatio: "16:9" }],
     ["gemini.google.com", "edit_image", { prompt: "make it blue", images: ["media/a.png"] }],
     ["gemini.google.com", "ask_about_video", { url: "https://youtu.be/dQw4w9WgXcQ" }],
@@ -50,13 +42,12 @@ test("every built-in's code parses, with the inputs as data", async () => {
     assert.equal(plan.opensOwnTab, true);
     assert.doesNotThrow(() => parses(plan.code), `${site} ${name} parses`);
   }
-  const ask = await abilityPlan("chatgpt.com", "ask", { prompt: 'say "hi"', effort: "pro" });
-  assert.match(ask.code, /model=gpt-5-pro/);
-  assert.match(ask.code, /let askPrompt = "say \\"hi\\""/);
+  const image = await abilityPlan("gemini.google.com", "make_image", { prompt: 'say "hi"' });
+  assert.match(image.code, /say \\"hi\\"/);
 });
 
 test("bad inputs fail before any tab opens", async () => {
-  await assert.rejects(abilityPlan("chatgpt.com", "ask", {}), /INVALID_INPUT/);
+  await assert.rejects(abilityPlan("gemini.google.com", "make_image", {}), /INVALID_INPUT/);
   await assert.rejects(abilityPlan("gemini.google.com", "edit_image", { prompt: "x" }), /images/);
   await assert.rejects(abilityPlan("x.com", "thread", { url: "https://x.com/home" }), /post link/);
 });
@@ -64,8 +55,8 @@ test("bad inputs fail before any tab opens", async () => {
 test("a stored ability of the same name replaces the built-in one", async () => {
   const now = new Date().toISOString();
   await saveAbility({
-    name: "ask",
-    site: "grok.com",
+    name: "make_image",
+    site: "gemini.google.com",
     kind: "read",
     description: "my own",
     inputs: { prompt: { type: "string" } },
@@ -76,10 +67,15 @@ test("a stored ability of the same name replaces the built-in one", async () => 
     createdAt: now,
     updatedAt: now,
   });
-  const listed = (await listAbilities("grok.com")).filter((ability) => ability.name === "ask");
+  const listed = (await listAbilities("gemini.google.com")).filter(
+    (ability) => ability.name === "make_image",
+  );
   assert.equal(listed.length, 1);
   assert.equal(listed[0].description, "my own");
-  assert.equal((await abilityPlan("grok.com", "ask", { prompt: "x" })).local, false);
+  assert.equal(
+    (await abilityPlan("gemini.google.com", "make_image", { prompt: "x" })).local,
+    false,
+  );
   await rm(home, { recursive: true, force: true });
 });
 

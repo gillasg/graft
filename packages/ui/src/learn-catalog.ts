@@ -66,13 +66,6 @@ export const LEARN_ITEMS: readonly LearnItem[] = [
   },
   {
     topic: "browse",
-    title: "Ask several AIs at once",
-    body: "ChatGPT, Gemini, Grok, Perplexity and Kimi in your own accounts, answers side by side.",
-    example:
-      "Ask ChatGPT, Gemini and Perplexity which laptop to buy for travel and compare their answers",
-  },
-  {
-    topic: "browse",
     title: "Ask about a video",
     body: "Questions about a YouTube video, answered with the moment it happens.",
     example: "In the YouTube video I have open, when does he explain the formula?",
@@ -159,14 +152,8 @@ export const LEARN_ITEMS: readonly LearnItem[] = [
   {
     topic: "sites",
     title: "Signs in for you",
-    body: "Your password manager fills the form, codes included. Graft never sees the password.",
+    body: "Chrome's saved login fills the form, and the code is read from your webmail. Graft never stores a password.",
     example: "Sign in to my electricity account and download the latest bill",
-  },
-  {
-    topic: "sites",
-    title: "Switch accounts safely",
-    body: "graft session detach saves a site's sign-in to a private file, then signs Chrome out of it so another account can sign in.",
-    example: "Show me how to save my GitHub sign-in and switch to my work account",
   },
   {
     topic: "sites",

@@ -12,7 +12,6 @@ import { beginSubmit } from "./dev-chat-submit.js";
 import { createAndSubmitChat } from "./chat-first-submit.js";
 import { applyBlockedSites } from "./blocked-sites-settings.js";
 import { applyFormProfile } from "./form-profile-settings.js";
-import { applySignInSettings } from "./sign-in-settings.js";
 import {
   type BrowserContextAttachStatus,
   type CommandRequest,
@@ -45,8 +44,6 @@ async function answerSettings(
   }
   if (request.operation === "settings.form-profile")
     return completeCommand(socket, request, await applyFormProfile(request.payload));
-  if (request.operation === "settings.sign-in")
-    return completeCommand(socket, request, await applySignInSettings(request.payload));
   if (request.operation === "settings.outside-context")
     return answerOutsideContext(socket, service, request);
 }

@@ -23,8 +23,6 @@ import {
   runRecipe,
   siteDir,
 } from "@browserkit/site-mapper";
-import { PROVIDER_IDS, PROVIDERS, isProviderId } from "@browserkit/tools/providers";
-import { askProviderWith } from "@browserkit/tools/providers-run";
 import { runWorkflow, validateWorkflow, type WorkflowDefinition } from "@browserkit/tools/workflow";
 import { workflowActions } from "@browserkit/tools/workflow-actions";
 import {
@@ -42,9 +40,6 @@ import {
   markWorkflowProgress,
   markWorkflowRunning,
   noteAction,
-  noteProviderTest,
-  providerCards,
-  setProviderCards,
 } from "./management-library.js";
 
 // What the Automations and Sites pages can do: run and cancel workflows, import and export
@@ -147,8 +142,6 @@ export class LibraryActions {
     ["test_site_logged_out", (input) => this.testLoggedOut(required(input, "site"))],
     ["start_site_recording", (input) => this.startRecording(input)],
     ["stop_site_recording", (input) => this.stopRecording(input)],
-    ["check_providers", () => this.checkProviders()],
-    ["test_provider", (input) => this.testProvider(input)],
     ["rename_ability", (input) => this.renameAbility(input)],
     ["forget_ability", (input) => this.forgetAbility(input)],
     ["list_ability_versions", (input) => this.listAbilityVersions(input)],
@@ -444,75 +437,6 @@ export class LibraryActions {
       "error" in rebuilt ? false : true,
       `Saved ${file}` +
         ("error" in rebuilt ? `; rebuild failed: ${rebuilt.error}` : `; ${site} rebuilt`),
-    );
-  }
-
-  /** Browser accounts: which providers have a session in Chrome, and an optional test query. */
-  private async checkProviders(): Promise<void> {
-    const cards = [];
-    for (const id of PROVIDER_IDS) {
-      const definition = PROVIDERS[id];
-      const cookies =
-        Number(
-          await this.run(
-            `(async () => {
-  const domains = ${JSON.stringify(definition.cookieDomains)};
-  let total = 0;
-  for (const domain of domains) {
-    const listed = await browser.cookies.list({ domain }).catch(() => ({ count: 0 }));
-    total += Number(listed.count || 0);
-  }
-  return total;
-})()`,
-            { session: SESSION, timeoutMs: 30_000 },
-          ),
-        ) || 0;
-      let account: string | null = null;
-      if (id === "chatgpt" && cookies > 0) {
-        const email = await this.run(
-          `(async () => {
-  const reply = await browser.fetch("https://chatgpt.com/api/auth/session").catch(() => null);
-  return reply && reply.json && reply.json.user ? reply.json.user.email ?? null : null;
-})()`,
-          { session: SESSION, timeoutMs: 30_000 },
-        ).catch(() => null);
-        account = typeof email === "string" ? email : null;
-      }
-      cards.push({
-        id,
-        name: definition.name,
-        host: definition.host,
-        signedIn: cookies > 0,
-        cookies,
-        account,
-        transport: "direct + page",
-        lastTest: providerCards().find((card) => card.id === id)?.lastTest ?? null,
-      });
-    }
-    setProviderCards(cards);
-    noteAction(true, `Checked ${cards.length} browser accounts`);
-  }
-
-  private async testProvider(input: Record<string, unknown>): Promise<void> {
-    const provider = required(input, "provider");
-    if (!isProviderId(provider)) throw new Error(`Unknown provider ${provider}`);
-    const prompt =
-      typeof input.prompt === "string" && input.prompt.trim()
-        ? input.prompt.trim()
-        : "Reply with the single word: ok";
-    const answer = await askProviderWith(
-      (code, options) => this.run(code, { session: SESSION, ...(options ?? {}) }),
-      provider,
-      prompt,
-      { timeoutMs: 60_000 },
-    );
-    noteProviderTest(
-      provider,
-      answer.ok ? answer.text : `${answer.reason ?? "failed"}: ${answer.detail ?? ""}`,
-    );
-    noteAction(
-      answer.ok,
-      `${provider}: ${answer.ok ? answer.text.slice(0, 200) : (answer.reason ?? "failed")}`,
     );
   }
 

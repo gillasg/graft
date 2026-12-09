@@ -12,7 +12,6 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import WebSocket from "ws";
 import { dataRoutes } from "./../data-site.mjs";
-import { fakeLoginVault, loginRoutes } from "./../login-site.mjs";
 import { chromePort } from "./chrome-port.mjs";
 
 export const chromePath =
@@ -48,10 +47,8 @@ function available() {
 export function bridgeSuite(title, body) {
   test(title, { skip: !available() }, async (t) => {
     const home = await mkdtemp(join(tmpdir(), "bue-home-"));
-    const vault = await fakeLoginVault(home, "127.0.0.1");
     const env = {
       ...process.env,
-      ...vault.env,
       BROWSER_USE_EXTENSION_HOME: home,
       SITE_TO_API_HOME: join(home, "site-to-api"),
     };
@@ -223,7 +220,6 @@ export function bridgeSuite(title, body) {
         return;
       }
       if (dataRoutes(request, response)) return;
-      if (loginRoutes(request, response)) return;
       response.setHeader("content-type", "text/html");
       response.end(
         `<title>Shop</title><h1>Shop</h1><button onclick="document.title='bought'">Buy</button>`,

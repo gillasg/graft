@@ -44,10 +44,6 @@
   "receipts.e2e.test.mjs": 41.5,
   "routes-replay.e2e.test.mjs": 0,
   "scoped-locks.e2e.test.mjs": 0.2,
-  "signin-answers.e2e.test.mjs": 47.5,
-  "signin-challenges.e2e.test.mjs": 53.1,
-  "signin-forms.e2e.test.mjs": 22.1,
-  "signin-session.e2e.test.mjs": 31.7,
   "signup-click.e2e.test.mjs": 14.3,
   "site-code.e2e.test.mjs": 5.8,
   "snapshot-v2.e2e.test.mjs": 3.7,
@@ -57,8 +53,6 @@
   "tab-placement-locks.e2e.test.mjs": 7.1,
   "target-resolver.e2e.test.mjs": 6,
   "unified-fill.e2e.test.mjs": 5.7,
-  "vault-save-shapes.e2e.test.mjs": 58.6,
-  "vault-save.e2e.test.mjs": 52.4,
   "virtual-list.e2e.test.mjs": 15.9,
   "wait-state.e2e.test.mjs": 6.1
 }

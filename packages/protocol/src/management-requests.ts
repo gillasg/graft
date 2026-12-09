@@ -55,8 +55,6 @@ export const ManagementActionRequestSchema = z
           "record_workflow_from_run",
           "start_site_recording",
           "stop_site_recording",
-          "check_providers",
-          "test_provider",
           "rename_ability",
           "forget_ability",
           "list_ability_versions",

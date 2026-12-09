@@ -233,7 +233,6 @@ export class GraftClient {
       session: string;
       timeoutMs?: number;
       browser?: string;
-      cookieExport?: { domain: string; out: string };
     },
     timeoutMs?: number,
   ): Promise<Json> {

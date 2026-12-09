@@ -1,7 +1,7 @@
 // The five-tool code surface: its footprint gate, parking a cell on a hand-off and resuming it,
-// per-client tokens, and the Streamable HTTP guard.
+// per-client tokens, and the stdio-only server (HTTP and WebMCP removed).
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +23,6 @@ import {
   revokeToken,
   verifyToken,
 } from "../dist/mcp-tokens.js";
-import { serveMcpHttp } from "../dist/mcp-http.js";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const FIVE = ["browser_code", "graft_find", "graft_call", "graft_resume", "graft_run"];
@@ -63,11 +62,22 @@ test("default tools/list is exactly the five code tools, within 3.5 KB", async (
   assert.ok(Buffer.byteLength(JSON.stringify(CODE_SURFACE_TOOLS)) <= BUDGET);
 });
 
-test("--surface full keeps the expanded list", async () => {
-  const names = (await listTools(["--surface", "full"])).map((tool) => tool.name);
-  assert.ok(names.includes("graft_run_status"));
-  assert.ok(names.includes("catalog_search"));
-  assert.ok(names.length > FIVE.length);
+test("graft mcp keeps its stdio surfaces and refuses the removed HTTP and WebMCP ones", async () => {
+  const full = await listTools(["--surface", "full"]);
+  assert.ok(full.length > FIVE.length, "--surface full lists every chat and mapped tool");
+  const memory = await listTools(["--memory"]);
+  assert.deepEqual(
+    memory.map((tool) => tool.name),
+    ["memory_lookup", "memory_top", "memory_saved_sites"],
+  );
+  for (const flag of [["--http"], ["webmcp"]]) {
+    const { status, stderr } = spawnSync(process.execPath, [cli, "mcp", ...flag], {
+      encoding: "utf8",
+      input: "",
+    });
+    assert.notEqual(status, 0, `${flag.join(" ")} is refused`);
+    assert.match(stderr, /removed/);
+  }
 });
 
 function deferred() {
@@ -188,55 +198,3 @@ test("client tokens: hashed at rest in a 0600 file, verified, revoked", async (t
   assert.equal(await revokeToken("agent-one", dir), true);
   assert.equal(await verifyToken(token, dir), undefined);
 });
-
-test("Streamable HTTP: loopback Host only, token required, JSON-RPC answered", async (t) => {
-  const lines = [];
-  const server = await serveMcpHttp({
-    port: 0,
-    verify: async (token) => (token === "graft_mcp_good" ? "tester" : undefined),
-    receive: async (message, send) => {
-      if (message.id !== undefined) send({ jsonrpc: "2.0", id: message.id, result: { ok: true } });
-    },
-    audit: (line) => lines.push(line),
-  });
-  t.after(() => server.close());
-  assert.match(server.url, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
-  const { port } = new URL(server.url);
-  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" });
-  const post = (headers) =>
-    rawRequest(
-      port,
-      { method: "POST", headers: { "content-type": "application/json", ...headers } },
-      body,
-    );
-  assert.equal(
-    (await post({ host: "evil.example:80", authorization: "Bearer graft_mcp_good" })).status,
-    403,
-  );
-  assert.equal(
-    (await post({ origin: "https://evil.example", authorization: "Bearer graft_mcp_good" })).status,
-    403,
-  );
-  assert.equal((await post({})).status, 401);
-  assert.equal((await post({ authorization: "Bearer graft_mcp_bad" })).status, 401);
-  const ok = await post({ authorization: "Bearer graft_mcp_good" });
-  assert.equal(ok.status, 200);
-  assert.deepEqual(JSON.parse(ok.body).result, { ok: true });
-  assert.ok(ok.headers["mcp-session-id"]);
-  assert.deepEqual(lines, ["mcp tester ping"]);
-});
-
-async function rawRequest(port, options, body) {
-  const { request } = await import("node:http");
-  return new Promise((resolve, reject) => {
-    const req = request({ host: "127.0.0.1", port, path: "/mcp", ...options }, (response) => {
-      let text = "";
-      response.on("data", (chunk) => (text += chunk));
-      response.on("end", () =>
-        resolve({ status: response.statusCode, headers: response.headers, body: text }),
-      );
-    });
-    req.on("error", reject);
-    req.end(body);
-  });
-}

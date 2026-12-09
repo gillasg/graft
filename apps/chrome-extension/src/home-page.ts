@@ -23,7 +23,7 @@ import {
   type ComposerAttachment,
 } from "@graft/ui";
 import { followPrivacy } from "./home-privacy.js";
-import { markActivityUndone, type ActivityEntry, type SignInChange } from "@graft/ui";
+import { markActivityUndone, type ActivityEntry } from "@graft/ui";
 import { readComposerAttachment } from "./chat-composer-attachments.js";
 import { sendComposerCommand } from "./composer-command.js";
 import { ModelSignIn } from "./model-sign-in.js";
@@ -35,7 +35,6 @@ import { sidePanelSelectionKey } from "./sidebar-selection.js";
 import { HomeCatalogController } from "./home-catalog-controller.js";
 import { HomeBlockedSites } from "./home-blocked-sites.js";
 import { HomeFormProfile } from "./home-form-profile.js";
-import { HomeSignIn } from "./home-sign-in.js";
 import { HomeOutsideContext } from "./home-outside-context.js";
 import { HomeManagementController } from "./home-management-controller.js";
 import { createManagementClient } from "./management-client.js";
@@ -93,11 +92,6 @@ const blockedSites = new HomeBlockedSites({
   onError: showError,
 });
 const formProfile = new HomeFormProfile({
-  client: () => client,
-  onChange: render,
-  onError: showError,
-});
-const signIn = new HomeSignIn({
   client: () => client,
   onChange: render,
   onError: showError,
@@ -175,8 +169,6 @@ function createView() {
     onBlockedSiteAdd: (site: string) => void blockedSites.add(site),
     onBlockedSiteRemove: (site: string) => void blockedSites.remove(site),
     ...formProfile.viewProps(),
-    signIn: signIn.state,
-    onSignInChange: (change: SignInChange) => void signIn.send(change),
     outsideContext: outsideContext.enabled,
     privacy: privacy(),
     onOutsideContext: (enabled: boolean) => void outsideContext.set(enabled),
@@ -221,7 +213,6 @@ async function start(): Promise<void> {
     loadModelCatalog(),
     blockedSites.load(),
     formProfile.load(),
-    signIn.load(),
     outsideContext.load(),
   ]);
   const selectedChat = new URL(location.href).searchParams.get("chatId");

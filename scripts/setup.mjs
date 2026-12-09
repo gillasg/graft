@@ -1,10 +1,11 @@
 // Sets Graft up from a fresh clone in one command (install.ps1 and install.sh run it): builds Graft,
 // installs the native host and the background service for this OS, puts the `graft` command and
-// skill in place, adds Graft's MCP server to the coding agents on this machine, then installs the
-// extension and waits for it.
+// skill in place, offers to add Graft's MCP server to the coding agents on this machine (only on a
+// yes, never silently), then installs the extension and waits for it.
 //
-//   node scripts/setup.mjs              everything
-//   node scripts/setup.mjs --no-agents  leave coding agents' configs alone
+//   node scripts/setup.mjs                  everything; asks before touching coding agents' configs
+//   node scripts/setup.mjs --connect-agents add Graft's MCP server to coding agents without asking
+//   node scripts/setup.mjs --no-agents      leave coding agents' configs alone, without asking
 //   node scripts/setup.mjs --no-wait    do not wait for the extension
 //   node scripts/setup.mjs --again      repeat only the pieces that are missing or broken
 //   node scripts/setup.mjs --extension  guided extension step only (used by `graft setup`)
@@ -69,12 +70,16 @@ if (!existsSync(cli)) {
   say("Graft is not built in this folder. Run the one-line installer first, then `graft setup`.");
   process.exit(1);
 }
-if ((await extensionConnected()) && !args.has("--no-wait")) {
-  say(connectedMessage());
-  process.exit(0);
-}
+// The new build always replaces the files Chrome loads, before anything else: an update with
+// Chrome open used to stop here when the old extension answered, so Chrome kept the old files and
+// reloaded them every time the build mismatch asked it to.
 copyToStableFolder(nativeDist, extension);
 if (!existsSync(join(extension, "manifest.json"))) throw new Error("The extension did not build.");
+if ((await extensionConnected()) && !args.has("--no-wait")) {
+  say(connectedMessage());
+  say("The extension files were updated; Chrome reloads them on its next check with Graft.");
+  process.exit(0);
+}
 await presentExtension(extension);
 say(loadInstructions());
 if (args.has("--no-wait")) process.exit(0);
@@ -116,16 +121,43 @@ function installWindowsHost() {
   ]);
 }
 
-/** The engine's setup pieces, built a moment ago. */
+/**
+ * Other agents' configs are theirs: Graft's MCP server goes in only on an explicit yes, either
+ * --connect-agents or an answer at the prompt. No terminal and no flag means they are left alone.
+ */
 async function connectAgents() {
   if (args.has("--no-agents")) return;
   const bridge = join(root, "browser", "apps", "bridge", "dist");
+  const table = await import(pathToFileURL(join(bridge, "agent-table.js")).href);
+  const found = table.agentTargets().map((target) => target.id);
+  if (!found.length) return;
+  if (!(await agentsConsent(found))) {
+    say(
+      `   Left coding agents alone (${found.join(", ")}). To add Graft's MCP server later: graft setup --connect-agents`,
+    );
+    return;
+  }
   const { connectAgents: connect } = await import(
     pathToFileURL(join(bridge, "connect-agents.js")).href
   );
   const results = await connect({ name: "graft", command: process.execPath, args: [cli, "mcp"] });
   for (const result of results)
     say(`   ${result.done ? "Connected" : "Could not connect"} ${result.agent} (${result.detail})`);
+}
+
+async function agentsConsent(found) {
+  if (args.has("--connect-agents")) return true;
+  if (yes || !process.stdin.isTTY || process.env.CI) return false;
+  const { createInterface } = await import("node:readline/promises");
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await rl.question(
+      `   Add Graft's MCP server to these coding agents' configs (${found.join(", ")})? [y/N] `,
+    );
+    return answer.trim().toLowerCase().startsWith("y");
+  } finally {
+    rl.close();
+  }
 }
 
 /** Exactly three short steps, then the installer confirms the connection itself. */

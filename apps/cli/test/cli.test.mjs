@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -115,8 +115,6 @@ test("the MCP server lists its tools without a running Graft", async () => {
       "graft_context",
       "graft_routine",
       "catalog_search",
-      "graft_inbox",
-      "graft_accounts",
       "browser_action",
     ],
   );
@@ -328,31 +326,4 @@ test("the report keeps enough of each tool result for a grader to see what was r
     "finished",
   );
   assert.match(result.trace[0].summary, /DEFINITION: perfect/);
-});
-
-test("inbox connect --oauth needs the user's own OAuth client, named per provider", async () => {
-  const home = await mkdtemp(join(tmpdir(), "graft-cli-"));
-  const env = {
-    GRAFT_DATA_DIR: home,
-    GRAFT_GOOGLE_OAUTH_CLIENT_ID: "",
-    GRAFT_MICROSOFT_OAUTH_CLIENT_ID: "",
-  };
-  try {
-    const google = await runCli(["inbox", "connect", "a@gmail.com", "--oauth"], env);
-    assert.equal(google.code, 1);
-    assert.match(google.stderr, /OAUTH_CLIENT_MISSING.*GRAFT_GOOGLE_OAUTH_CLIENT_ID/);
-    const outlook = await runCli(["inbox", "connect", "a@outlook.com", "--oauth"], env);
-    assert.match(outlook.stderr, /GRAFT_MICROSOFT_OAUTH_CLIENT_ID/);
-    const file = join(home, "client_secret.json");
-    await writeFile(file, "{}");
-    const bad = await runCli(
-      ["inbox", "connect", "a@gmail.com", "--oauth", "--client-file", file],
-      env,
-    );
-    assert.match(bad.stderr, /INVALID_CLIENT_FILE/);
-    const help = await runCli(["inbox", "help"], env);
-    assert.match(help.stdout, /--oauth/);
-  } finally {
-    await rm(home, { recursive: true, force: true });
-  }
 });

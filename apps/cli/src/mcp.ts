@@ -22,7 +22,6 @@ import {
 } from "@graft/protocol";
 import { modelAuthPath, modelSignedIn } from "./doctor-io.js";
 import { SamplingBridge, readUseClientModel, setSamplingBridge } from "./mcp-sampling.js";
-import { ACCOUNTS_TOOL, INBOX_TOOL, credentialTool, runToolSafely } from "./mcp-inbox.js";
 import {
   CATALOG_SEARCH_TOOL,
   catalogFingerprint,
@@ -43,7 +42,7 @@ import { CODE_SURFACE_NAMES, ParkingLot } from "./mcp-code-mode.js";
 import { codeSurfaceCall } from "./mcp-code-tools.js";
 import { FIXED_SURFACES, memoryCall } from "./mcp-memory.js";
 import { RESOURCES, resourceRequest, watchSkills } from "./mcp-resources.js";
-import { reply, text, withoutTrace } from "./mcp-reply.js";
+import { reply, runToolSafely, text, withoutTrace } from "./mcp-reply.js";
 
 // The Graft MCP server (stdio). Another agent can hand Graft tasks, watch them run as Chrome tabs,
 // and read the answers and traces; or drive the browser itself with the tools Graft's chats use
@@ -231,8 +230,6 @@ const tools = [
     },
   },
   CATALOG_SEARCH_TOOL,
-  INBOX_TOOL,
-  ACCOUNTS_TOOL,
   {
     name: "browser_action",
     description: browserActionDescription,
@@ -552,11 +549,7 @@ async function callToolResult(
   if (CHAT_TOOLS.has(params.name))
     return callChatTool(await graft(), params.name, params.arguments, session, signal);
   return runToolSafely(
-    async () =>
-      text(
-        (await credentialTool(params.name, args)) ??
-          (await callTool(params.name, args, graft, runs, session, signal)),
-      ),
+    async () => text(await callTool(params.name, args, graft, runs, session, signal)),
     text,
   );
 }
