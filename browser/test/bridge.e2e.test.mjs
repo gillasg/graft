@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { bridgeSuite, cli, run, sleep, nativeBootstrap } from "./helpers/bridge-suite.mjs";
-import { uiScript } from "../packages/tools/dist/providers.js";
+import { uiScript } from "../packages/site-mapper/dist/providers.js";
 
 bridgeSuite(
   "agents drive real Chrome through the bridge, the CLI and MCP",
