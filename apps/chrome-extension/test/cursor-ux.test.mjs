@@ -311,7 +311,7 @@ test("Manage reuses an open home.html tab, never the side panel's", () => {
   assert.equal(ux.manageRoute("javascript:alert(1)"), "");
 });
 
-test("first install opens Manage on Settings once; updates do not reopen it", async () => {
+test("first install opens Manage on Setup / Health once; updates do not reopen it", async () => {
   const created = [];
   let installed;
   const previous = globalThis.chrome;
@@ -338,7 +338,7 @@ test("first install opens Manage on Settings once; updates do not reopen it", as
     assert.deepEqual(created, []);
     installed({ reason: "install" });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.deepEqual(created, [{ url: "chrome-extension://id/home.html#settings" }]);
+    assert.deepEqual(created, [{ url: "chrome-extension://id/home.html#health" }]);
   } finally {
     globalThis.chrome = previous;
   }

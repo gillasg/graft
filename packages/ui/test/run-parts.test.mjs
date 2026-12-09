@@ -78,11 +78,15 @@ test("a paused watcher says why when its last checks failed", () => {
 });
 
 test("old Manage links land on the new pages", () => {
-  assert.equal(viewFromRoute("routines"), "automations");
+  // Automations is gone as a surface: its old links land on Sites, never an automations page.
+  assert.equal(viewFromRoute("routines"), "sites");
+  assert.equal(viewFromRoute("automations"), "sites");
   assert.equal(viewFromRoute("sessions"), "sites");
   assert.equal(viewFromRoute("blocked"), "sites");
-  assert.equal(viewFromRoute("forms"), "details");
-  assert.equal(viewFromRoute("models"), "settings");
-  assert.equal(viewFromRoute("capabilities"), "advanced");
+  assert.equal(viewFromRoute("forms"), "browser");
+  assert.equal(viewFromRoute("models"), "providers");
+  assert.equal(viewFromRoute("settings"), "browser");
+  assert.equal(viewFromRoute("capabilities"), "health");
+  assert.equal(viewFromRoute("advanced"), "health");
   assert.equal(viewFromRoute(null), "sites");
 });

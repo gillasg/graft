@@ -50,12 +50,12 @@ export async function openManage(route?: string): Promise<void> {
 }
 
 /**
- * First run only (`install`, never an update): open Manage on Settings, where the Setup &
+ * First run only (`install`, never an update): open Manage on Setup / Health, where the Setup &
  * Chrome Readiness cards live, so the one-time Chrome choices are seen once. The cards stay
- * permanently in Settings after that.
+ * permanently there after that.
  */
 export function installManageOnFirstRun(): void {
   chrome.runtime.onInstalled.addListener((details) => {
-    if (details.reason === "install") void openManage("#settings").catch(() => undefined);
+    if (details.reason === "install") void openManage("#health").catch(() => undefined);
   });
 }

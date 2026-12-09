@@ -27,8 +27,8 @@ test("the notice says Graft, not Chrome, can keep working", () => {
 });
 
 // Dismissing the notice hides it for that flag set only; the Mac launcher card stays in
-// Manage → Settings regardless, so the option is never lost.
-test("the Mac launcher stays in Settings after the notice is dismissed", async () => {
+// Manage → Setup / Health regardless, so the option is never lost.
+test("the Mac launcher stays in Setup / Health after the notice is dismissed", async () => {
   const store = new Map([["graftFlagsNoticeDismissed", MAC_FLAGS.join(" ")]]);
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
@@ -45,14 +45,16 @@ test("the Mac launcher stays in Settings after the notice is dismissed", async (
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { ReadinessStrip } = await import("../dist/readiness-strip.js");
-  const { SettingsPanel } = await import("../dist/management-settings.js");
+  const { SetupHealthSettings } = await import("../dist/management-settings.js");
   const strip = createElement(ReadinessStrip, {
     connected: true,
     missingChromeFlags: MAC_FLAGS,
     platform: "MacIntel",
   });
   assert.equal(renderToStaticMarkup(strip), "");
-  const settings = renderToStaticMarkup(createElement(SettingsPanel, { connectionLabel: "On" }));
+  const settings = renderToStaticMarkup(
+    createElement(SetupHealthSettings, { connectionLabel: "On", theme: "dark" }),
+  );
   assert.match(settings, /mac-launcher-card/);
   assert.match(settings, /graft setup --quiet-bar/);
 });

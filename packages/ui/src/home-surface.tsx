@@ -37,7 +37,7 @@ export interface NewTabHomeProps {
   onConnectModel?(): void;
   /** First-run suggestions drawn from the user's own history, when they allowed it. */
   historySuggestions?: readonly string[];
-  /** Settings → Models: sign-ins, API keys and the default model. */
+  /** Providers & API Keys: sign-ins, API keys and the default model. */
   modelAccounts?: ModelAccountsProps;
   openChatIds: ReadonlySet<string>;
   catalogOpen: boolean;
@@ -242,10 +242,9 @@ function ManagePage({
   if (view === "chats" || view === "activity")
     return <ChatsPage view={view} props={props} activity={activity} onView={onView} />;
   if (view === "sites") return <Management props={props} section="sites" />;
-  if (view === "automations") return <Management props={props} section="automations" />;
-  if (view === "details") return <DetailsPage props={props} />;
-  if (view === "advanced") return <AdvancedPage props={props} />;
-  return <SettingsPage props={props} />;
+  if (view === "providers") return <ProvidersPage props={props} />;
+  if (view === "health") return <HealthPage props={props} />;
+  return <BrowserPage props={props} />;
 }
 
 /** Chats and Activity (what Graft changed on sites) share one page, reached from ⌘K. */
@@ -287,10 +286,14 @@ function ChatsPage({
   );
 }
 
-/** My Details: the personal fields Graft fills forms with, and nothing else. */
-function DetailsPage({ props }: { props: NewTabHomeProps }): ReactElement {
+/**
+ * Browser & Privacy: how Graft runs in this browser, and My Details (the personal fields it
+ * fills forms with) folded in below — both are about this browser and what leaves it.
+ */
+function BrowserPage({ props }: { props: NewTabHomeProps }): ReactElement {
   return (
-    <SectionPage title="My Details">
+    <SectionPage title="Browser & Privacy">
+      <Management props={props} section="browser" subsection />
       <FormsSettings
         fields={props.formProfile ?? []}
         refused={props.formProfileRefused}
@@ -301,21 +304,28 @@ function DetailsPage({ props }: { props: NewTabHomeProps }): ReactElement {
   );
 }
 
-/** Settings: one page heading, the models Graft thinks with, then everything general. */
-function SettingsPage({ props }: { props: NewTabHomeProps }): ReactElement {
+/** Providers & API Keys: only the models Graft thinks with — sign-ins, keys, the default model. */
+function ProvidersPage({ props }: { props: NewTabHomeProps }): ReactElement {
   return (
-    <SectionPage title="Settings">
-      {props.modelAccounts && <ModelAccounts {...props.modelAccounts} />}
-      <Management props={props} section="settings" subsection />
+    <SectionPage title="Providers & API Keys">
+      {props.modelAccounts ? (
+        <ModelAccounts {...props.modelAccounts} />
+      ) : (
+        <p className="management-empty">No providers to show yet.</p>
+      )}
     </SectionPage>
   );
 }
 
-/** Advanced: Developer mode, CLI hints, MCPs and Pi extensions. */
-function AdvancedPage({ props }: { props: NewTabHomeProps }): ReactElement {
+/**
+ * Setup / Health: setup readiness and the helper first, then the developer internals that used
+ * to be Advanced (events, developer mode, CLI hints, CLIs & MCPs, Pi skills & extensions).
+ */
+function HealthPage({ props }: { props: NewTabHomeProps }): ReactElement {
   return (
     <>
-      <SectionPage title="Advanced">
+      <SectionPage title="Setup / Health">
+        <Management props={props} section="health" subsection />
         <AdvancedSettings />
       </SectionPage>
       <Management props={props} section="capabilities" subsection />

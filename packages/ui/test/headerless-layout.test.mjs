@@ -30,8 +30,14 @@ test("Manage is one sidebar and a page: no landing, no top bar, no composer", ()
   const html = renderToStaticMarkup(createElement(NewTabHome, homeProps));
   assert.match(html, /class="manage-sidebar"/);
   assert.doesNotMatch(html, /home-top-bar|home-core|placeholder="Ask Graft to do anything"/);
-  for (const page of ["Automations", "Sites", "My Details", "Settings", "Advanced"])
+  for (const page of [
+    "Providers &amp; API Keys",
+    "Browser &amp; Privacy",
+    "Sites",
+    "Setup / Health",
+  ])
     assert.match(html, new RegExp(`>${page}</button>`));
+  assert.doesNotMatch(html, />Automations<\/button>|>My Details<\/button>|>Advanced<\/button>/);
   assert.match(html, /aria-current="page"[^>]*>Sites</);
   delete globalThis.localStorage;
   delete globalThis.location;
