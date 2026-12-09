@@ -115,7 +115,7 @@ const DRY_PHASES = [
   "phase2-cursor-box",
   "phase3-browser-capabilities",
   "phase4-site-abilities-mcp",
-  "phase5-boosts-watchers-record-keychain",
+  "phase5-boosts-watchers-record",
   "phase6-real-big-sites",
   "phase7-hygiene",
   "phase8-filmstrip",
@@ -204,7 +204,7 @@ function livePhaseTable(ctx) {
     { name: "phase3-browser-capabilities", timeoutMs: 360_000, run: () => runBrowserPhase(ctx) },
     { name: "phase4-site-abilities-mcp", timeoutMs: 960_000, run: () => runMcpPhase(ctx) },
     {
-      name: "phase5-boosts-watchers-record-keychain",
+      name: "phase5-boosts-watchers-record",
       timeoutMs: 300_000,
       run: () => runFeaturesPhase(ctx),
     },

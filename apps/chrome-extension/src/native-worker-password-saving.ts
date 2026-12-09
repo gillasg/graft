@@ -1,7 +1,7 @@
 // The daemon says, when this profile connects, whether Chrome's own "Save password?" offer should
-// be off for it (managed) or follow the user's own setting. Agent Accounts keeps only
-// the agent's logins, so on connect the user's setting comes back; the engine turns the offer off
-// just before submitting a password the agent made, so it never pops up over a sign-up.
+// be off for it (managed) or follow the user's own setting. Graft keeps no passwords of its own,
+// so on connect the user's setting comes back; the engine turns the offer off just before
+// submitting a password the agent made, so it never pops up over a sign-up.
 
 export function handlePasswordSavingMessage(candidate: unknown): boolean {
   const message = candidate as { kind?: unknown; managed?: unknown } | null;

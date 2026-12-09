@@ -31,7 +31,6 @@ async function update(): Promise<number> {
     }
   } else {
     await extensionFolder(out, { fresh: true });
-    out("The CLI itself updates with: npx browserkit@latest setup");
   }
   out(
     (await reloadExtension())

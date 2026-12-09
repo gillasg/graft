@@ -3,17 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { AgentVault, OsKeychain } from "../packages/credentials/dist/index.js";
-import { fakeKeychain } from "../packages/credentials/test/fake-keychain.mjs";
 import {
   createHostHandler,
   readBlockedSites,
   saveBlockedSites,
 } from "../packages/tools/dist/host.js";
 
-const PASSWORD = "host-handler-credential-secret";
-
-test("the one host handler answers credentials, merges site rules, and only a chat lifts a block", async (t) => {
+test("the one host handler keeps no passwords, merges site rules, and only a chat lifts a block", async (t) => {
   const home = await mkdtemp(join(tmpdir(), "browserkit-home-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const previous = process.env.BROWSERKIT_HOME;
@@ -21,12 +17,6 @@ test("the one host handler answers credentials, merges site rules, and only a ch
   t.after(() => {
     if (previous === undefined) delete process.env.BROWSERKIT_HOME;
     else process.env.BROWSERKIT_HOME = previous;
-  });
-  await fakeKeychain(t);
-  await new AgentVault(home, new OsKeychain({ directory: home })).grant({
-    host: "shop.example",
-    username: "me@example.com",
-    password: PASSWORD,
   });
   await saveBlockedSites(["bank.example"], home);
   const rules = {
@@ -48,8 +38,11 @@ test("the one host handler answers credentials, merges site rules, and only a ch
     { credential: "login", url: "https://shop.example/" },
     { source: "bridge", scope: "s" },
   );
-  assert.equal(credential.logins[0]?.password, PASSWORD, "the engine gets the real login");
-  assert.ok(!JSON.stringify(credential.provider).includes(PASSWORD));
+  assert.deepEqual(credential, {
+    provider: null,
+    error: "NO_SAVED_LOGIN",
+    logins: [],
+  });
 
   const bridgeRules = await handler({ siteRules: true }, { source: "bridge", scope: "s" });
   assert.deepEqual(bridgeRules, {

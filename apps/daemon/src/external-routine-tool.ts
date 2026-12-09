@@ -62,12 +62,13 @@ export const EXTERNAL_ROUTINE_TOOL = {
         type: "string",
         maxLength: 2000,
         description:
-          "POST {routineId, title, value, firedAt} here when the check passes. Needs a check.",
+          "POST {id, routineId, title, value, firedAt} here when the check passes. Needs a check.",
       },
       webhookSecret: {
         type: "string",
         maxLength: 200,
-        description: "Signs the body as HMAC-SHA256 in X-Graft-Signature.",
+        description:
+          "Adds X-Graft-Signature: t=<unix>,v1=<hex HMAC-SHA256 of t.body> so the receiver can verify and reject an old delivery.",
       },
       webhookOnly: {
         type: "boolean",

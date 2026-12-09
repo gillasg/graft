@@ -34,23 +34,31 @@ test("reads run in parallel and writes queue per tab", async () => {
 });
 
 test("four tabs of clicks run together, and the lock table is tab, window, browser", async () => {
-  const started = Date.now();
+  // Count overlap directly instead of comparing wall time: a shared CI machine makes a
+  // wall-clock budget flaky while it says nothing about whether the tabs actually ran together.
+  let active = 0;
+  let peak = 0;
   const steps = [];
   for (let tab = 1; tab <= 4; tab += 1) {
     for (let n = 0; n < 20; n += 1) {
       const step = n === 0 ? { op: "paste" } : n === 1 ? { op: "upload" } : { op: "click" };
       steps.push(
-        scheduleStep(step, tab, () => new Promise((done) => setTimeout(done, 5)), tab + 10),
+        scheduleStep(
+          step,
+          tab,
+          async () => {
+            active += 1;
+            peak = Math.max(peak, active);
+            await new Promise((done) => setTimeout(done, 5));
+            active -= 1;
+          },
+          tab + 10,
+        ),
       );
     }
   }
   await Promise.all(steps);
-  const wall = Date.now() - started;
-  const aloneStarted = Date.now();
-  for (let n = 0; n < 20; n += 1)
-    await scheduleStep({ op: "click" }, 99, () => new Promise((done) => setTimeout(done, 5)));
-  const alone = Date.now() - aloneStarted;
-  assert.ok(wall < alone * 2, `wall ${wall} ms, one agent ${alone} ms`);
+  assert.ok(peak >= 2, `at most ${peak} step(s) ran at once`);
   assert.equal(lockScope({ op: "click" }, 3), "tab:3");
   assert.equal(lockScope({ op: "evaluate" }, 3), "tab:3");
   assert.equal(lockScope({ op: "paste" }, 3, 9), "browser");

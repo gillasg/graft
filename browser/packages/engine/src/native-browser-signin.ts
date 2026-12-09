@@ -13,7 +13,6 @@ import { finishSignIn, markVaultFill, prepareSignIn } from "./native-browser-pas
 import { messagesSnapshot, waitForInboxCode } from "./native-browser-inbox-code.js";
 import { chromeFill, inFront } from "./native-browser-signin-chrome.js";
 import { chooserShown, passAccountChooser } from "./native-browser-signin-chooser.js";
-import { agentInboxCode } from "./native-browser-signin-extras.js";
 import { showAgentCaption } from "./native-browser-cursor.js";
 import {
   checkStateInTab,
@@ -37,7 +36,7 @@ import {
   type SubmitMark,
 } from "./native-browser-signin-find.js";
 
-// bu.signIn(): sign in to the page the agent is on with a login from Agent Accounts
+// bu.signIn(): sign in to the page the agent is on with the login Chrome saved
 // (accounts the agent made or the user granted it, kept in the OS keychain). The machine looks
 // the login up by the tab's real address and Chrome profile; the engine types it into the page;
 // the agent's code only ever gets the outcome below, never the password or the code. With no
@@ -49,7 +48,7 @@ export interface SignInResult {
   site: string;
   provider?: string;
   account?: string;
-  /** The sign-in method used (Agent Accounts remembers it per site). */
+  /** The sign-in method used (Graft remembers it per site). */
   method?: AuthMethod;
   /** For NEEDS_CODE: the second-step method the user picked on this site before. */
   challengeMethod?: string;
@@ -104,7 +103,7 @@ interface LoginAnswer {
 type Ask = (request: unknown) => Promise<unknown>;
 type Inbox = { since: number; before: Set<string> };
 interface Attempt {
-  /** Agent Accounts's login; none means Chrome's own saved password fills each screen. */
+  /** Chrome's saved login; none means it fills each screen with its own password. */
   login?: Login;
   ask: Ask;
   url: string;
@@ -183,7 +182,7 @@ async function signInWithChrome(
   markVaultFill(tabId);
   const result = await inFront(tabId, () => fill(tabId, attempt, base));
   if (result.reason === "NO_SAVED_LOGIN")
-    // Neither store knows the site: answer as Agent Accounts did.
+    // No saved login for the site: answer as before.
     return {
       ...missed,
       detail: [missed.detail, "Chrome has no saved password for this site either"]
@@ -373,11 +372,7 @@ async function oneTimeCode(tabId: number, attempt: Attempt): Promise<string | un
   const site = siteOf(url);
   if (!site) return undefined;
   showAgentCaption({ tabId }, `Waiting for code from ${brandName(site)}`);
-  const found = await firstFound([
-    agentInboxCode(ask, url, inbox.since, 90_000),
-    waitForInboxCode(site, inbox).then((value) => value?.code),
-  ]);
-  return found;
+  return (await waitForInboxCode(site, inbox))?.code;
 }
 
 /** The first source that finds something; undefined once every source has given up. */
@@ -527,13 +522,13 @@ function siteOf(url: string): string | undefined {
 
 /**
  * bu.fillCode(): types a code the site just sent by email or text into the page's code field and
- * submits it. Agent code learns only whether it worked and where the code came from: the Agent
- * Inbox first (OTP & verification permission), else the user's Gmail or Google Messages.
+ * submits it. Agent code learns only whether it worked and where the code came from: the user's
+ * own signed-in webmail (Gmail, Outlook, Proton) or Google Messages. Graft keeps no mailbox
+ * credentials.
  */
 export async function fillCodeOnPage(
   tabId: number,
   options: { waitMs?: unknown },
-  ask: Ask,
 ): Promise<{ filled: boolean; from?: string; reason?: "NO_CODE_FIELD" | "NO_CODE" }> {
   const fields = await scanFields(tabId);
   const site = fields ? siteOf(fields.url) : undefined;
@@ -541,14 +536,8 @@ export async function fillCodeOnPage(
   const waitMs = Number(options.waitMs) || 90_000;
   const since = Date.now() - 180_000;
   showAgentCaption({ tabId }, `Waiting for code from ${brandName(site)}`);
-  const found = await firstFound<{ code: string; from: string }>([
-    agentInboxCode(ask, fields.url, since, waitMs).then((code) =>
-      code ? { code, from: "inbox" } : undefined,
-    ),
-    waitForInboxCode(site, { since, waitMs }).then((found) =>
-      found.code ? { code: found.code, from: found.from } : undefined,
-    ),
-  ]);
+  const read = await waitForInboxCode(site, { since, waitMs });
+  const found = read.code ? { code: read.code, from: read.from } : undefined;
   if (!found) return { filled: false, reason: "NO_CODE" };
   await typeCode(tabId, found.code, fields.codeBoxes ?? 0);
   return { filled: true, from: found.from };

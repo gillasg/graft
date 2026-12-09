@@ -1,10 +1,9 @@
 // Manage's one sidebar, consumer-first: Automations (schedules, watchers, snipers, webhooks),
-// Sites (Site APIs, replays, boosts and account per site), My Details (autofill), Sign-in
-// (password managers), Settings; Advanced sits below a divider. Chats and Activity stay reachable
+// Sites (Site APIs, replays, boosts and account per site), My Details (autofill), Settings; Advanced sits below a divider. Chats and Activity stay reachable
 // from ⌘K.
 
 export type ManageView =
-  "automations" | "sites" | "details" | "signin" | "settings" | "advanced" | "chats" | "activity";
+  "automations" | "sites" | "details" | "settings" | "advanced" | "chats" | "activity";
 
 export interface ManageNavItem {
   view: Exclude<ManageView, "chats" | "activity">;
@@ -17,7 +16,6 @@ export const MANAGE_NAV: readonly ManageNavItem[] = [
   { view: "automations", label: "Automations" },
   { view: "sites", label: "Sites" },
   { view: "details", label: "My Details" },
-  { view: "signin", label: "Sign-in" },
   { view: "settings", label: "Settings" },
   { view: "advanced", label: "Advanced", divided: true },
 ];
@@ -40,7 +38,7 @@ const ROUTES: Record<string, ManageView> = {
   details: "details",
   autofill: "details",
   forms: "details",
-  signin: "signin",
+  signin: "settings",
   settings: "settings",
   models: "settings",
   advanced: "advanced",

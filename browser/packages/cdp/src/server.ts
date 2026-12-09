@@ -4,6 +4,13 @@ import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import { localRefusal } from "./local-client.js";
 
+/** CDP methods that return cookie values: refused, so a client sees pages, never session tokens. */
+export const RAW_COOKIE_READS = new Set([
+  "Network.getAllCookies",
+  "Network.getCookies",
+  "Storage.getCookies",
+]);
+
 // A local DevTools Protocol endpoint over every tab. A client can read, drive and close any tab,
 // including the user's and another session's. Only browser-level Target.* bookkeeping is answered
 // here; every page command is passed unchanged to the debugger session the engine already has for
@@ -335,7 +342,7 @@ export class CdpServer {
       const session = String(params.sessionId ?? "");
       const target = client.sessions.get(session);
       if (!target) throw new Error(`Session not found: ${session}`);
-      return this.adapter.command(
+      return this.forward(
         client.session,
         target.tabId,
         String(params.message ? JSON.parse(String(params.message)).method : ""),
@@ -367,20 +374,29 @@ export class CdpServer {
       return { sessionId: this.rootSession(client, found.tabId) };
     }
     if (method === "Target.setAutoAttach") {
-      return this.adapter.command(
-        client.session,
-        route.tabId,
-        method,
-        params,
-        route.engineSessionId,
-      );
+      return this.forward(client.session, route.tabId, method, params, route.engineSessionId);
     }
     if (method === "Target.setDiscoverTargets") return {};
     if (method === "Target.getTargetInfo") {
       const tab = client.targets.get(route.tabId);
       return tab ? { targetInfo: targetInfo(tab) } : {};
     }
-    return this.adapter.command(client.session, route.tabId, method, params, route.engineSessionId);
+    return this.forward(client.session, route.tabId, method, params, route.engineSessionId);
+  }
+
+  /** Every page command goes through here: raw cookie reads never leave over this endpoint. */
+  private forward(
+    session: string,
+    tabId: number,
+    method: string,
+    params: Record<string, unknown>,
+    engineSessionId?: string,
+  ): Promise<unknown> {
+    if (RAW_COOKIE_READS.has(method))
+      return Promise.reject(
+        new Error(`${method} is not allowed over this endpoint: Graft never hands out raw cookies`),
+      );
+    return this.adapter.command(session, tabId, method, params, engineSessionId);
   }
 
   private rootSession(client: Client, tabId: number): string {

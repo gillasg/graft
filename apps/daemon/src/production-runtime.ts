@@ -29,12 +29,10 @@ import { CapabilityRegistry } from "./capability-registry.js";
 import { RoutineScheduler } from "./routine-scheduler.js";
 import { BrowserSiteRules } from "./browser-site-rules.js";
 import { type ActivityCounts } from "./daemon-activity.js";
-import { readPasswordManagerStatus } from "./password-manager-status.js";
 import { chatBrowserName, pin, pinInherited } from "./core-browsers.js";
 import {
   abilityCards,
   lastActionNote,
-  providerCards,
   runningWorkflowCount,
   siteCards,
   remixCards,
@@ -282,14 +280,12 @@ async function readManagementSnapshot(
     capabilities,
     resources,
     resourceError,
-    signIn: await readPasswordManagerStatus(),
     // The Automations and Sites pages: site abilities, and mapped sites with health and a
     // stored session. They read the shared browserkit folders.
     abilities: await abilityCards(),
     workflows: await workflowCards(),
     sites: await siteCards(),
     remixes: await remixCards(),
-    providers: providerCards(),
     lastAction: lastActionNote(),
   };
 }

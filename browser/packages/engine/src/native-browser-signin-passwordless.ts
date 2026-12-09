@@ -2,7 +2,7 @@ import { earlierIdentity } from "./native-browser-vault.js";
 import { rememberMethod } from "./native-browser-signin-method.js";
 
 // A sign-up or sign-in with no password (MakeMyTrip mails a code, Substack mails a link) has no
-// password for the vault to save, so it used to leave nothing in Agent Accounts and the next
+// password for the vault to save, so it used to leave nothing saved and the next
 // bu.signIn() hit NO_SAVED_LOGIN. Once bu.fillCode or bu.openVerifyLink finishes such a flow, the
 // email the agent typed on that site is saved with its method, so bu.signIn() can do it again.
 
@@ -33,7 +33,7 @@ export function siteOfUrl(url: string): string | undefined {
 
 /**
  * Saves the account a passwordless email step just finished. `url` is the page the step ran on
- * (before a link navigated away). Returns true when Agent Accounts saved it.
+ * (before a link navigated away). Returns true when Chrome kept the new login.
  */
 export async function rememberPasswordless(
   tabId: number,

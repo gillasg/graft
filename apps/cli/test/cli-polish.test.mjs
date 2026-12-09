@@ -29,10 +29,12 @@ test("an unknown command is a usage error: exit 2, message on stderr, stdout emp
   assert.equal(help.status, 2);
 });
 
-test("the skill command and run's attribution flags are in --help", () => {
+test("the launch commands and run's attribution flags are in --help", () => {
   const usage = spawnSync(process.execPath, [CLI, "--help"], { encoding: "utf8" });
   assert.equal(usage.status, 0);
-  assert.match(usage.stdout, /\bskill\b/);
+  assert.match(usage.stdout, /\botp\b/);
+  assert.match(usage.stdout, /\bremix\b/);
+  assert.doesNotMatch(usage.stdout, /\bbrowserkit\b/);
   const run = spawnSync(process.execPath, [CLI, "run", "--help"], { encoding: "utf8" });
   assert.match(run.stdout, /--agent name\] \[--title text\]/);
   const skill = spawnSync(process.execPath, [CLI, "skill", "--help"], { encoding: "utf8" });

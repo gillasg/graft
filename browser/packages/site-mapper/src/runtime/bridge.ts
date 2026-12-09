@@ -25,7 +25,7 @@ export interface CellResult {
 export class BrowserNotConnected extends Error {
   constructor(detail: string) {
     super(
-      `${detail} Install browserkit in Chrome or Edge and run \`npx browserkit setup\` once, then keep the browser open.`,
+      `${detail} Open Chrome with the Graft extension loaded (run \`graft setup\` from your Graft checkout if it is not installed), then try again.`,
     );
     this.name = "BrowserNotConnected";
   }

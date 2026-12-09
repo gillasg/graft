@@ -1,18 +1,10 @@
-// Abilities Graft ships with, on sites everyone uses: ask an AI site on the user's own account,
-// make or edit an image with Gemini, ask Gemini about a video, read an X thread, research X.
+// Abilities Graft ships with, on sites everyone uses: make or edit an image with Gemini, ask Gemini about a video, read an X thread, research X.
 // They are ordinary abilities (listed, run with site.run, shown on the site page); their code is
 // written for each call from the inputs, so a prompt is never spliced into code by hand. A
 // stored ability with the same name replaces the built-in one.
 
 import type { Ability, AbilityWayScript } from "./abilities.js";
-import {
-  PROVIDERS,
-  imagePrompt,
-  imageScript,
-  uiScript,
-  youtubePrompt,
-  type ProviderId,
-} from "./providers.js";
+import { PROVIDERS, imagePrompt, imageScript, uiScript, youtubePrompt } from "./providers.js";
 import { xResearchCode, xThreadCode } from "./builtin-x.js";
 import { CLIENT_BUILTINS } from "./builtin-clients.js";
 import { PLAYBOOKS, playbookFor, playbookUrl } from "./builtin-playbooks.js";
@@ -34,17 +26,6 @@ interface Builtin {
   code: (inputs: Inputs, host: string) => string;
 }
 
-const ASK_INPUTS = {
-  prompt: { type: "string", description: "What to ask" },
-  model: { type: "string", description: "A model the site offers (default: the site's own)" },
-  files: { type: "array", items: { type: "string" }, description: "Workspace files to attach" },
-  withPage: {
-    description: "true (the current page) or a tab id: its text goes with the prompt",
-  },
-  conversation: { type: "string", description: "A conversation URL from an earlier answer" },
-  timeoutMs: { type: "number", description: "How long to wait for the answer (max 300000)" },
-};
-
 const ANSWER = {
   type: "object",
   properties: {
@@ -54,102 +35,6 @@ const ANSWER = {
     skipped: { type: "array" },
   },
 };
-
-/** Site-specific options: how each one is applied, so the answer says which were. */
-const EXTRA_INPUTS: Partial<Record<ProviderId, Record<string, unknown>>> = {
-  chatgpt: {
-    effort: {
-      enum: ["pro", "thinking", "instant"],
-      description: "pro: the slowest, most careful answer (minutes); give timeoutMs 300000",
-    },
-  },
-  perplexity: {
-    mode: { enum: ["search", "research"], description: "research: Perplexity's deep research" },
-  },
-  grok: { deepSearch: { type: "boolean", description: "Grok's DeepSearch (slower, sourced)" } },
-  kimi: { mode: { enum: ["chat", "researcher"], description: "researcher: Kimi's deep research" } },
-};
-
-// A mode the site switches with one of its own buttons, found by its visible name.
-const MODE_BUTTONS: Record<string, string> = {
-  "perplexity:mode:research": "research|deep research",
-  "grok:deepSearch:true": "deep ?search",
-  "kimi:mode:researcher": "researcher|deep research",
-};
-
-const CHATGPT_EFFORT_MODELS: Record<string, string> = {
-  pro: "gpt-5-pro",
-  thinking: "gpt-5-thinking",
-  instant: "gpt-5-instant",
-};
-
-function chatUrl(provider: ProviderId, inputs: Inputs, applied: string[]): string {
-  if (typeof inputs.conversation === "string" && /^https:\/\//.test(inputs.conversation)) {
-    applied.push("conversation");
-    return inputs.conversation;
-  }
-  const url = new URL(PROVIDERS[provider].chatUrl);
-  const model =
-    provider === "chatgpt" && typeof inputs.effort === "string"
-      ? CHATGPT_EFFORT_MODELS[inputs.effort]
-      : undefined;
-  const wanted = model ?? (typeof inputs.model === "string" ? inputs.model : "");
-  // ChatGPT opens a chat on the model named in the address; the others pick in the page.
-  if (provider === "chatgpt" && wanted && wanted !== "auto") {
-    url.searchParams.set("model", wanted);
-    applied.push(model ? "effort" : "model");
-  }
-  return url.toString();
-}
-
-function modeButtons(provider: ProviderId, inputs: Inputs): { input: string; names: string }[] {
-  return Object.entries(MODE_BUTTONS)
-    .map(([key, names]) => ({ key: key.split(":"), names }))
-    .filter(({ key }) => key[0] === provider && String(inputs[key[1] as string]) === key[2])
-    .map(({ key, names }) => ({ input: key[1] as string, names }));
-}
-
-function askCode(provider: ProviderId, inputs: Inputs): string {
-  const prompt = String(inputs.prompt ?? "").trim();
-  if (!prompt) throw new Error("INVALID_INPUT: ask needs a prompt");
-  const applied: string[] = [];
-  const url = chatUrl(provider, inputs, applied);
-  const files = Array.isArray(inputs.files) ? inputs.files.map(String) : [];
-  const modes = modeButtons(provider, inputs);
-  const modelPicked = provider !== "chatgpt" && typeof inputs.model === "string";
-  const timeoutMs = Math.min(Math.max(Number(inputs.timeoutMs) || 120_000, 10_000), 300_000);
-  return `async (page, bu, args) => {
-  const applied = ${JSON.stringify(applied)}, skipped = [];
-  let askPrompt = ${JSON.stringify(prompt)};
-  ${withPageCode(inputs.withPage)}
-  page = await browser.openTab(${JSON.stringify(url)}, { newTab: true });
-  await page.waitForTimeout(1200);
-  ${files.length ? `await page.upload("input[type=file]", ${JSON.stringify(files)}); await page.waitForTimeout(2000); applied.push("files");` : ""}
-  for (const mode of ${JSON.stringify(modes)}) {
-    const button = page.getByRole("button", { name: new RegExp(mode.names, "i") }).first();
-    if (await button.count().catch(() => 0)) { await button.click(); applied.push(mode.input); }
-    else skipped.push(mode.input + ": no such control on the page now");
-  }
-  ${modelPicked ? `skipped.push("model: pick it on the page, then ask again (only ChatGPT takes a model in its address)");` : ""}
-  const text = await ${uiScript(provider, "\u0000PROMPT\u0000", { timeoutMs }).replace('"\\u0000PROMPT\\u0000"', "askPrompt")};
-  return { text, provider: ${JSON.stringify(provider)}, conversation: await page.url(), applied, skipped };
-}`;
-}
-
-/** The page the prompt is about: its text, read in one call, goes after the question. */
-function withPageCode(withPage: unknown): string {
-  if (withPage === undefined || withPage === false) return "";
-  const pick =
-    typeof withPage === "number"
-      ? `await bu.use(${withPage})`
-      : "page || (await bu.use((await browser.activeTab()).id))";
-  return `{
-    const source = ${pick};
-    const read = await source.read({ max: 60000 });
-    askPrompt += "\\n\\n--- The page (" + read.url + ") ---\\n" + read.markdown;
-    applied.push("withPage");
-  }`;
-}
 
 function imageCode(inputs: Inputs, edit: boolean): string {
   const prompt = String(inputs.prompt ?? "").trim();
@@ -185,20 +70,7 @@ const IMAGE_INPUTS = {
   out: { type: "string", description: "Workspace file name (default gemini-image.png)" },
 };
 
-function askBuiltins(): Builtin[] {
-  return (Object.keys(PROVIDERS) as ProviderId[]).map((provider) => ({
-    site: PROVIDERS[provider].host.replace(/^www\./, ""),
-    name: "ask",
-    description: `Ask ${PROVIDERS[provider].name} on the user's own account (their plan, their history): a second opinion, research, a file or page to read.`,
-    inputs: { ...ASK_INPUTS, ...(EXTRA_INPUTS[provider] ?? {}) },
-    required: ["prompt"],
-    outputs: ANSWER,
-    code: (inputs) => askCode(provider, inputs),
-  }));
-}
-
 const BUILTINS: Builtin[] = [
-  ...askBuiltins(),
   {
     site: "gemini.google.com",
     name: "make_image",
@@ -294,7 +166,6 @@ function openBuiltin(playbook: (typeof PLAYBOOKS)[number]): Builtin {
 
 const ALIASES: Record<string, string> = {
   "twitter.com": "x.com",
-  "kimi.moonshot.cn": "kimi.com",
   "m.youtube.com": "youtube.com",
   "youtu.be": "youtube.com",
   "app.slack.com": "slack.com",

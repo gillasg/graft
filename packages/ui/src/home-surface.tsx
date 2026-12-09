@@ -15,11 +15,7 @@ import { ActivityPanel } from "./activity-panel.js";
 import { type ActivityEntry, useActivityLog } from "./activity-log.js";
 import { hashRoute } from "./manage-route.js";
 import { ModelAccounts } from "./model-accounts.js";
-import { BrowserAccounts } from "./browser-accounts.js";
 import { Segmented } from "./segmented.js";
-import { PasswordManagerSettings } from "./password-manager-settings.js";
-import type { SignInChange, SignInState } from "./sign-in-types.js";
-import { PersonaPicker } from "./persona-picker.js";
 import { FormsSettings, type FormField } from "./forms-settings.js";
 import type { ModelAccountsProps } from "./model-accounts-types.js";
 import { AdvancedSettings } from "./advanced-settings.js";
@@ -99,12 +95,6 @@ export interface NewTabHomeProps {
   formProfileRefused?: string;
   onFormFieldSave?(field: string, value: string): void;
   onFormFieldRemove?(field: string): void;
-  /** The active persona and the others; the form profile above belongs to the active one. */
-  persona?: { active: string; personas: readonly string[] };
-  onPersona?(action: "persona-use" | "persona-create" | "persona-delete", name: string): void;
-  /** Manage → Sign-in: Agent Accounts and Agent Inbox, loaded through the daemon. */
-  signIn?: SignInState | null;
-  onSignInChange?(change: SignInChange): void;
   privacy?: PrivacySettingsProps;
   /** Outside agents may see the user's open tabs (opt-in, stored by the daemon). */
   outsideContext?: boolean;
@@ -254,7 +244,6 @@ function ManagePage({
   if (view === "sites") return <Management props={props} section="sites" />;
   if (view === "automations") return <Management props={props} section="automations" />;
   if (view === "details") return <DetailsPage props={props} />;
-  if (view === "signin") return <SignInPage props={props} />;
   if (view === "advanced") return <AdvancedPage props={props} />;
   return <SettingsPage props={props} />;
 }
@@ -302,15 +291,6 @@ function ChatsPage({
 function DetailsPage({ props }: { props: NewTabHomeProps }): ReactElement {
   return (
     <SectionPage title="My Details">
-      {props.persona && (
-        <PersonaPicker
-          active={props.persona.active}
-          personas={props.persona.personas}
-          onUse={(name) => props.onPersona?.("persona-use", name)}
-          onCreate={(name) => props.onPersona?.("persona-create", name)}
-          onDelete={(name) => props.onPersona?.("persona-delete", name)}
-        />
-      )}
       <FormsSettings
         fields={props.formProfile ?? []}
         refused={props.formProfileRefused}
@@ -321,33 +301,11 @@ function DetailsPage({ props }: { props: NewTabHomeProps }): ReactElement {
   );
 }
 
-/** Sign-in: Agent Accounts and Agent Inbox (the model never sees a secret); you otherwise. */
-function SignInPage({ props }: { props: NewTabHomeProps }): ReactElement {
-  return (
-    <SectionPage title="Sign-in">
-      <PasswordManagerSettings
-        state={props.signIn ?? null}
-        loading={props.managementLoading}
-        onChange={(change) => props.onSignInChange?.(change)}
-      />
-    </SectionPage>
-  );
-}
-
 /** Settings: one page heading, the models Graft thinks with, then everything general. */
 function SettingsPage({ props }: { props: NewTabHomeProps }): ReactElement {
   return (
     <SectionPage title="Settings">
-      {props.modelAccounts && (
-        <>
-          <ModelAccounts {...props.modelAccounts} />
-          <BrowserAccounts
-            snapshot={props.managementSnapshot ?? null}
-            chatId={props.managementSelectedChatId}
-            onAction={props.onManagementAction}
-          />
-        </>
-      )}
+      {props.modelAccounts && <ModelAccounts {...props.modelAccounts} />}
       <Management props={props} section="settings" subsection />
     </SectionPage>
   );

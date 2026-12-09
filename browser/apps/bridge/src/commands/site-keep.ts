@@ -1,4 +1,3 @@
-import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   checkHealth,
@@ -25,7 +24,6 @@ import { BridgeClient } from "../client.js";
 import { out, printJson, printRows } from "../output.js";
 import type { Command } from "../usage.js";
 import { mappedModel } from "./site-map.js";
-import { exportCookiesToFile } from "./cookies.js";
 
 // Keeping a mapped site working: probe it, see what changed, export it, keep its session.
 
@@ -85,73 +83,7 @@ async function showDiff(args: Args): Promise<number> {
   return 0;
 }
 
-/**
- * Safe session detach, in two phases so a failed write never loses the session:
- *  1. the bridge writes every cookie for the domain to a private file (0600, fsync'd, atomic);
- *     the file is checked on disk before anything else happens;
- *  2. only then are Chrome's local cookies for the domain cleared (the site's logout endpoint is
- *     never called, so the saved session keeps working), and with --reload the domain's open
- *     tabs are reloaded to its sign-in screen. Detach opens no tab of its own.
- */
-async function detachSession(args: Args): Promise<number> {
-  const domain = flag(args, "domain") ?? args.positional[1];
-  const outFlag = flag(args, "out");
-  if (!domain || !outFlag)
-    throw new Error("Usage: browserkit session detach --domain <host> --out <file> [--reload]");
-  const outPath = resolve(outFlag);
-  const bare = domain.replace(/^\./, "");
-  process.stderr.write(`Saving ${domain} cookies before clearing them...\n`);
-  const saved = await exportCookiesToFile(domain, outPath);
-  let size = 0;
-  try {
-    size = statSync(outPath).size;
-  } catch {
-    size = 0;
-  }
-  if (size === 0)
-    throw new Error(
-      `Detach stopped: ${outPath} was not written, so Chrome's cookies were left as they are.`,
-    );
-  const reload = has(args, "reload");
-  const code = `(async () => {
-    const host = ${JSON.stringify(bare)};
-    const same = (url) => {
-      try {
-        const name = new URL(url).hostname;
-        return name === host || name.endsWith("." + host);
-      } catch { return false; }
-    };
-    const cleared = await browser.cookies.clear({ domain: ${JSON.stringify(domain)} });
-    let reloaded = 0;
-    if (${reload}) {
-      for (const tab of await browser.tabs()) {
-        if (!same(tab.url)) continue;
-        await tab.reload().catch(() => {});
-        reloaded++;
-      }
-    }
-    return { cleared: cleared.cleared, reloaded };
-  })()`;
-  const bridge = await BridgeClient.connect();
-  let result: { cleared: number; reloaded: number };
-  try {
-    const reply = await bridge.request("run", { code, session: "browserkit-cli" });
-    if (reply.error) throw new Error(String(reply.error));
-    result = reply.value as typeof result;
-  } finally {
-    bridge.close();
-  }
-  out(
-    `Detached ${bare}: saved ${saved.count} cookies to ${saved.path} (owner-only, mode 0600), ` +
-      `cleared ${result.cleared} browser cookies` +
-      `${result.reloaded ? ` and reloaded ${result.reloaded} tab(s) to the sign-in page` : ""}. ` +
-      `The site's own session was not ended, so the saved cookies still work.`,
-  );
-  return 0;
-}
-
 async function session(args: Args): Promise<number> {
-  if (args.positional[0] === "detach") return detachSession(args);
   // "session export <site>" reads naturally too.
   const site = args.positional[0] === "export" ? args.positional[1] : args.positional[0];
   if (!site) throw new Error("Usage: browserkit session <site> [--status]");
@@ -311,18 +243,12 @@ export const sessionCommand: Command = {
   group: "Keep a site working",
   summary: "export a site's session for calls without a browser, or say whether one is fresh",
   help: `Usage: browserkit session <site> [--status] [--json]
-       browserkit session detach --domain <host> --out <file> [--reload]
 
 Saves the site's cookies (HttpOnly too) and web storage from your browser, for calls without
 it. Works on any site you are signed in to, mapped or not.
 
   --status      report whether a session was exported, how old it is, and whether it is fresh
-  --json        print where the session was saved and its cookie names (never their values)
-
-Detach is the safe way to switch accounts: it saves every cookie for the domain to a private
-file (owner-only, mode 0600), checks the file is on disk, and only then clears Chrome's local
-cookies for that domain. It never calls the site's logout endpoint, so the saved session keeps
-working. Pass --reload to reload the domain's open tabs to the sign-in screen.`,
+  --json        print where the session was saved and its cookie names (never their values)`,
   run: session,
 };
 

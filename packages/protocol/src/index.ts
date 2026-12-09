@@ -103,7 +103,6 @@ export * from "./rewind.js";
 export * from "./model-pricing.js";
 export * from "./permission-mode.js";
 export * from "./secret-scrub.js";
-export * from "./sign-in-settings.js";
 export {
   CHROME_FEATURE_FLAG,
   CHROME_FLAGS,

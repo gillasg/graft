@@ -3,9 +3,9 @@
 **Crawl anything, including behind your logins.** Turn a site into Markdown, JSON or a dataset: plain HTTP where it works, your own browser where a page needs JavaScript or a sign-in, and a site's own API when Graft has mapped it.
 
 ```bash
-npx browser-crawl crawl https://docs.example.com --limit 200 --out docs/
-npx browser-crawl scrape https://example.com/pricing --formats markdown,tables
-npx browser-crawl sync https://wiki.internal.example mirror/   # keeps a local copy current
+graft crawl https://docs.example.com --limit 200 --out docs/
+graft scrape https://example.com/pricing --formats markdown,tables
+graft sync https://wiki.internal.example mirror/   # keeps a local copy current
 ```
 
 ```ts
@@ -111,7 +111,7 @@ export default {
 Crawls run as jobs with an id, states (`running`, `paused`, `completed`, `failed`, `cancelled`), per-URL states and results you can read a page at a time. With `--state <folder>` a crawl survives restarts.
 
 ```bash
-npx browser-crawl serve --port 8787     # prints its token
+graft serve --port 8787     # prints its token
 ```
 
 | Request                                    |                                                                       |

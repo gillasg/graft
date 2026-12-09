@@ -38,7 +38,6 @@ import {
   ChatModelRequestSchema,
   ChatThinkingRequestSchema,
 } from "./chat-session-requests.js";
-import { SignInSettingsRequestSchema } from "./sign-in-settings.js";
 import {
   ManagementActionRequestSchema,
   ManagementGetRequestSchema,
@@ -260,17 +259,9 @@ const FormProfileSettingsRequestSchema = z
     operation: z.literal("settings.form-profile"),
     payload: z
       .object({
-        action: z.enum([
-          "read",
-          "save",
-          "remove",
-          "persona-use",
-          "persona-create",
-          "persona-delete",
-        ]),
+        action: z.enum(["read", "save", "remove"]),
         field: z.string().min(1).max(60).optional(),
         value: z.string().max(2000).optional(),
-        persona: z.string().min(1).max(32).optional(),
       })
       .strict(),
   })
@@ -318,7 +309,6 @@ export const ChatCommandRequestSchema = z.discriminatedUnion("operation", [
   ChatStopRequestSchema,
   BlockedSitesSettingsRequestSchema,
   FormProfileSettingsRequestSchema,
-  SignInSettingsRequestSchema,
   OutsideContextSettingsRequestSchema,
 ]);
 

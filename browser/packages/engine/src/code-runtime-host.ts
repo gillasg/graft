@@ -40,7 +40,6 @@ import { browserRun, browserSessionOwner } from "./native-browser-session.js";
 import { sendToBridge as send } from "./code-runtime-socket.js";
 import { currentInventoryTabs } from "./native-inventory-client.js";
 import { notePreviewActivity } from "./native-browser-preview.js";
-import { matchChromeSaving } from "./native-browser-chrome-saving.js";
 import {
   captureTypedPassword,
   failedSave,
@@ -381,7 +380,7 @@ async function serve(cell: Cell, request: unknown): Promise<unknown> {
   try {
     const { chatId, toolCallId } = cell.run;
     const ran = executeLocalBrowserStep(cell.identity, chatId, toolCallId, cell.operationId, step);
-    const result = await sealStepResult(chatId, step, ran, cell.run.cookieExport);
+    const result = await sealStepResult(chatId, step, ran);
     if (result.kind === "tab") {
       await guardCellTab(cell, result.tab.target.tabId);
       const key = targetIdentity(result.tab.target);
@@ -437,19 +436,14 @@ async function serve(cell: Cell, request: unknown): Promise<unknown> {
   }
 }
 
-/** Keeps a password a person typed, and matches Chrome's own save offer to the profile's manager. */
-async function beforeSubmit(cell: Cell, tabId: number): Promise<void> {
+/** Keeps a password a person typed, so the run can tell whether Chrome saved it. */
+async function beforeSubmit(_cell: Cell, tabId: number): Promise<void> {
   // Probing attaches the debugger, which costs a click its popup: skip tabs the agent typed nothing
   // in (a person's login during a hand-off is caught by the hand-off itself).
   if (agentTypedIn(tabId) && !vaultCandidate(tabId))
     await captureTypedPassword(tabId).catch(() => undefined);
   // Keyboard typing carries the value in its step; the trace never keeps a password.
-  hideTypedPassword(cell, tabId);
-  const candidate = vaultCandidate(tabId);
-  if (candidate)
-    await matchChromeSaving((request) => callCore(cell, request), candidate.url).catch(
-      () => undefined,
-    );
+  hideTypedPassword(_cell, tabId);
 }
 
 /**

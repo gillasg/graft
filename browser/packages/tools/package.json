@@ -41,14 +41,6 @@
       "types": "./dist/workflow-store.d.ts",
       "import": "./dist/workflow-store.js"
     },
-    "./providers": {
-      "types": "./dist/providers.d.ts",
-      "import": "./dist/providers.js"
-    },
-    "./providers-run": {
-      "types": "./dist/providers-run.d.ts",
-      "import": "./dist/providers-run.js"
-    },
     "./action": {
       "types": "./dist/action.d.ts",
       "import": "./dist/action.js"

@@ -22,7 +22,7 @@ The API pause after a bot check, the human volume cap, API pacing and the 10-min
 
 - `site_restrictions` shows what is in force and lifts it: `{site, unpauseApi?, volumeCap?, pace?, clear429?, persist?}`. `volumeCap` is `off`, `reset` or `{readsPerMinute, writesPerSecond, lanes}`; `pace` is `reset` or `{perSecond, burst}`.
 - The same object can ride on one call as `restrictions` (for example `call_operation`), applied to that call only.
-- In Graft's tool and `browserkit`: `site_mapper action=restrictions` and `browserkit restrictions <site>` with the same fields.
+- In Graft and its tool: `site_mapper action=restrictions` and `graft restrictions <site>` with the same fields.
 
 A write runs in the site's visible page tab, not a hidden API: the tool says why in plain English and does not wait for a second confirmation. The `irreversible` confirmation above is unchanged.
 
@@ -35,7 +35,7 @@ A write runs in the site's visible page tab, not a hidden API: the tool says why
 `graft automation create "<instruction>"` schedules a routine.
 
 - `--browser <name>` pins the connected Chrome profile the check and the run use.
-- `--webhook <url>` POSTs `{routineId, title, value, firedAt}` when the check passes. `--webhook-secret` signs the raw body as HMAC-SHA256 in `X-Graft-Signature` (`sha256=` plus hex). Delivery is tried three times. The run records delivered or failed.
+- `--webhook <url>` POSTs `{id, routineId, title, value, firedAt}` as JSON when the check passes, with `X-Graft-Delivery: <id>` so a receiver can drop a repeat. `--webhook-secret` adds `X-Graft-Signature: t=<unix>,v1=<hex>`, where `<hex>` is HMAC-SHA256 of the string `<t>.<body>` keyed by the secret (reject an old `t` and a seen `id`). A first try is immediate, then 10 s, 1 m, 5 m, 30 m and 2 h later before it gives up; a 3xx is not followed. The run records delivered or failed.
 - `--webhook-only` delivers the webhook and does not start the agent.
 - `--effect read|write|irreversible` overrides the inferred effect.
 

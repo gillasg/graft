@@ -9,7 +9,6 @@ import type { RoutineRecord } from "@graft/domain";
 //
 // `automation_create` takes a trigger and a delivery in plain terms and turns them into the
 // routine fields the scheduler already runs:
-// - trigger {kind: 'email', from?, subject?}: new Agent Inbox mail matching both (no model call).
 // - trigger {kind: 'page', url, type?}: a response on a tab the user keeps open (listen).
 // - trigger {kind: 'check', check}: any no-model browser check.
 // - trigger {kind: 'agent'} (default): the agent itself runs the instruction on the schedule.
@@ -17,7 +16,6 @@ import type { RoutineRecord } from "@graft/domain";
 //   the agent; {push, agent: true} does both.
 
 export type AutomationTrigger =
-  | { kind: "email"; from?: string; subject?: string }
   | { kind: "page"; url: string; type?: string }
   | { kind: "check"; check: string }
   | { kind: "agent" };
@@ -33,16 +31,14 @@ export function automationArgs(input: Record<string, unknown>): Record<string, u
   const args: Record<string, unknown> = {
     ...rest,
     schedule: input.schedule ?? DEFAULT_SCHEDULE,
-    ...triggerFields(trigger, String(input.title ?? "")),
+    ...triggerFields(trigger),
     ...deliverFields(input.deliver),
   };
   return args;
 }
 
-function triggerFields(trigger: AutomationTrigger, title: string): Record<string, unknown> {
+function triggerFields(trigger: AutomationTrigger): Record<string, unknown> {
   switch (trigger.kind) {
-    case "email":
-      return { check: emailCheck(trigger, title), effect: "read" };
     case "page":
       return {
         listen: { url: trigger.url, ...(trigger.type ? { type: trigger.type } : {}) },
@@ -53,18 +49,6 @@ function triggerFields(trigger: AutomationTrigger, title: string): Record<string
     case "agent":
       return {};
   }
-}
-
-/** A no-model check: new Agent Inbox mail since its last run, filtered by sender and subject. */
-export function emailCheck(trigger: { from?: string; subject?: string }, title: string): string {
-  const key = `automation:${title.toLowerCase().replace(/\s+/g, "-").slice(0, 60)}`;
-  const from = JSON.stringify((trigger.from ?? "").toLowerCase());
-  const subject = JSON.stringify((trigger.subject ?? "").toLowerCase());
-  return [
-    `const r = await bu.inbox.watch(${JSON.stringify(key)});`,
-    `const m = (r?.messages ?? []).filter((x) => String(x.from).toLowerCase().includes(${from}) && String(x.subject).toLowerCase().includes(${subject}));`,
-    "m.length ? m : false",
-  ].join("\n");
 }
 
 function deliverFields(value: unknown): Record<string, unknown> {
@@ -80,8 +64,6 @@ export function parseTrigger(value: unknown): AutomationTrigger {
   const input = asObject(value, "trigger must be an object with a kind.");
   const text = (key: string) => (typeof input[key] === "string" ? input[key].trim() : "");
   switch (input.kind) {
-    case "email":
-      return { kind: "email", from: text("from"), subject: text("subject") };
     case "page":
       if (!text("url")) throw new Error("trigger.url is required for a page trigger.");
       return { kind: "page", url: text("url"), ...(text("type") ? { type: text("type") } : {}) };
@@ -91,7 +73,7 @@ export function parseTrigger(value: unknown): AutomationTrigger {
     case "agent":
       return { kind: "agent" };
     default:
-      throw new Error("trigger.kind must be email, page, check or agent.");
+      throw new Error("trigger.kind must be page, check or agent.");
   }
 }
 

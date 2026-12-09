@@ -1,9 +1,8 @@
 // Real-Chrome timings for form fills: every field goes through the engine (bu.type, page.act and
-// page.fillForm), and a password still reaches the user's password manager. A local form with the
-// shape of a sign-up page: text, email, tel, selects, two password fields and a submit. The
-// timings are printed, not asserted: a shared machine makes wall-clock budgets flaky, so the test
-// asserts what the fill did (every field read back, real key events, the save) and leaves speed
-// visible in the output for a human or a benchmark to judge.
+// page.fillForm). A local form with the shape of a sign-up page: text, email, tel, selects, two
+// password fields and a submit. The timings are printed, not asserted: a shared machine makes
+// wall-clock budgets flaky, so the test asserts what the fill did (every field read back, real key
+// events) and leaves speed visible in the output for a human or a benchmark to judge.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
@@ -14,7 +13,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import WebSocket from "ws";
-import { fakeVault, NEW } from "./vault-site.mjs";
 import { chromePort } from "./helpers/chrome-port.mjs";
 
 const chromePath =
@@ -22,6 +20,7 @@ const chromePath =
   resolve("../.slice0-audit/chrome-for-testing-157.0.8103.78/chrome-win64/chrome.exe");
 const extension = resolve("apps/extension/build");
 const cli = resolve("apps/bridge/dist/cli.js");
+const NEW_PASSWORD = "fake-new-Passw0rd!";
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const execRun = promisify(execFile);
 const run = async (...args) => {
@@ -119,7 +118,7 @@ console.log('FILLTIMES ' + JSON.stringify({runs, finalMs}));
 `;
 
 test(
-  "a form fill reaches every field and keeps the password-manager save",
+  "a form fill reaches every field",
   {
     skip:
       !process.env.REQUIRE_E2E &&
@@ -127,10 +126,8 @@ test(
   },
   async () => {
     const home = await mkdtemp(join(tmpdir(), "fill-speed-home-"));
-    const vault = await fakeVault(home);
     const env = {
       ...process.env,
-      ...vault.env,
       BROWSER_USE_EXTENSION_HOME: home,
       SITE_TO_API_HOME: join(home, "site-to-api"),
     };
@@ -183,7 +180,7 @@ test(
           },
         );
       const timed = await cell(TIMING_CELL(url));
-      assert.ok(!timed.stdout.includes(NEW.password), "a password reached the output");
+      assert.ok(!timed.stdout.includes(NEW_PASSWORD), "a password reached the output");
       // One field in its own cell, minus an empty cell's process and connect time: what a
       // sign-in pays per fill, final observation included.
       const baselineAt = Date.now();
@@ -249,20 +246,16 @@ test(
       const saved = await cell(`
 page = await browser.openTab(${JSON.stringify(url)});
 await page.waitForLoadState('domcontentloaded').catch(() => {});
-await page.fillForm({Email: 'new-user@example.com', Password: ${JSON.stringify(NEW.password)}}, {observe: true});
+await page.fillForm({Email: 'new-user@example.com', Password: ${JSON.stringify(NEW_PASSWORD)}}, {observe: true});
 const before = await page.evaluate(() => document.querySelectorAll('input[type=password]').length);
 await page.getByRole('button', {name: 'Create account'}).click();
 console.log('VAULT ' + JSON.stringify({before, out: await page.evaluate(() => document.getElementById('out').textContent)}));
 `);
-      assert.ok(!saved.stdout.includes(NEW.password), "a password reached the output");
+      assert.ok(!saved.stdout.includes(NEW_PASSWORD), "a password reached the output");
       const after = JSON.parse(/VAULT (.*)/.exec(saved.stdout)?.[1] ?? "null");
       assert.ok(after, saved.stdout + saved.stderr);
       assert.equal(after.before, 2, saved.stdout);
       assert.equal(after.out, "Account created", saved.stdout);
-      const state = await vault.read();
-      assert.equal(state.writes.length, 1, "the login was not saved");
-      assert.equal(state.writes[0].item.login.username, "new-user@example.com");
-      assert.equal(state.writes[0].item.login.password, NEW.password);
 
       // A fill-only cell on a page whose background requests never stop: the cell must not wait
       // for a page observation. The cost is printed; the fill itself is read back.
@@ -287,9 +280,6 @@ console.log('VAULT ' + JSON.stringify({before, out: await page.evaluate(() => do
         () => {},
       );
       await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(
-        () => {},
-      );
-      await rm(vault.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(
         () => {},
       );
     }

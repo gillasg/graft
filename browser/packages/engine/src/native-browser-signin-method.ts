@@ -1,12 +1,12 @@
 import type { SignInResult } from "./native-browser-signin.js";
 import { scanFields, submitForm, typeInto, waitForChange } from "./native-browser-signin-page.js";
-import { agentInboxCode, openVerifyLinkOnPage } from "./native-browser-signin-extras.js";
+import { openVerifyLinkOnPage } from "./native-browser-signin-extras.js";
 import { waitForInboxCode } from "./native-browser-inbox-code.js";
 import { rememberSecrets } from "./native-browser-secrets.js";
 import { typeCodeBoxes } from "./native-browser-signin-page.js";
 import { signInWithGoogleInTab, type GoogleResult } from "./native-browser-signin-google.js";
 
-// The sign-in method Agent Accounts remembers for a site decides bu.signIn()'s path before it
+// The sign-in method Graft remembers for a site decides bu.signIn()'s path before it
 // looks for a password field: a code or a link mailed to the Agent Inbox, Google's button, or a
 // phone the agent cannot reach. A password site keeps the password path it always had.
 
@@ -78,7 +78,7 @@ export async function signInByMethod(
   method: SavedMethod,
   context: { site: string; url: string; ask: Ask },
 ): Promise<SignInResult | undefined> {
-  const base = { site: context.site, provider: "Agent Accounts", method: method.authMethod };
+  const base = { site: context.site, provider: "chrome", method: method.authMethod };
   const account = method.username ? { account: method.username } : {};
   switch (method.authMethod) {
     case "phone-only":
@@ -107,7 +107,7 @@ async function googleOutcome(
   return { ...base, ...result, provider: "google" };
 }
 
-/** Email in, then the code or the link the site mails to the Agent Inbox. */
+/** Email in, then the code or the link the site mails, read from the user's own webmail. */
 async function passwordless(
   tabId: number,
   method: SavedMethod,
@@ -122,19 +122,17 @@ async function passwordless(
   }
   if (fields?.captcha) return { signedIn: false, reason: "CAPTCHA" };
   if (method.authMethod === "magic-link") {
-    const opened = await openVerifyLinkOnPage(tabId, { waitMs: 120_000 }, context.ask);
+    const opened = await openVerifyLinkOnPage(tabId, { waitMs: 120_000 });
     return opened.opened
       ? { signedIn: true }
       : {
           signedIn: false,
           reason: "NO_VERIFY_LINK",
-          detail: "no sign-in link arrived in the Agent Inbox",
+          detail: "no sign-in link arrived in the user's webmail",
         };
   }
   if (!fields?.code) return { signedIn: false, reason: "NO_SIGN_IN_FORM" };
-  const code =
-    (await agentInboxCode(context.ask, fields.url, since, 120_000)) ??
-    (await waitForInboxCode(context.site, { since, waitMs: 30_000 }))?.code;
+  const code = (await waitForInboxCode(context.site, { since, waitMs: 120_000 }))?.code;
   if (!code) return { signedIn: false, reason: "NEEDS_CODE" };
   rememberSecrets([code]);
   if (fields.codeBoxes) await typeCodeBoxes(tabId, code, fields.codeBoxes);

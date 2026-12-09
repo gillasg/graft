@@ -313,33 +313,6 @@ function suggestionsOf(model: Awaited<ReturnType<typeof loadModel>> | undefined)
     .map((item) => item.message);
 }
 
-export interface ProviderCard {
-  id: string;
-  name: string;
-  host: string;
-  signedIn: boolean;
-  cookies: number;
-  account: string | null;
-  transport: string;
-  lastTest: string | null;
-}
-
-let providerState: ProviderCard[] = [];
-
-export function setProviderCards(cards: ProviderCard[]): void {
-  providerState = cards;
-}
-
-export function providerCards(): ProviderCard[] {
-  return providerState;
-}
-
-export function noteProviderTest(id: string, text: string): void {
-  providerState = providerState.map((card) =>
-    card.id === id ? { ...card, lastTest: text.slice(0, 500) } : card,
-  );
-}
-
 /** The list's stats fields only: stored stats also keep per-way counts the strict DTO rejects. */
 function listStats(stats: NonNullable<AbilityCard["stats"]>): NonNullable<AbilityCard["stats"]> {
   const { runs, failures, lastOkAt, lastUsedAt } = stats;

@@ -1,5 +1,5 @@
 // A daemon that drops the socket mid-request (a restart, a crash) must fail the waiting command
-// at once with a reason, never leave `graft cookies export --raw` or `session detach` silent.
+// at once with a reason, never leave a browser command silent.
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,9 +32,8 @@ test("a dropped daemon socket fails a pending browser run immediately", async ()
   await assert.rejects(
     client.browserRun({
       code: "null",
-      session: "cookie-export",
+      session: "dead-socket",
       timeoutMs: 30_000,
-      cookieExport: { domain: "example.com", out: join(dir, "c.json") },
     }),
     /closed the connection/,
   );

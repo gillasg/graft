@@ -3,7 +3,6 @@ import { dnsAnswers } from "./dns-answers.js";
 import { createHostHandler } from "@browserkit/tools/host";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { exportCookiesToFile } from "./cookie-export.js";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { dataDirectory, statePath, type BridgeState } from "./paths.js";
 import { CdpServer } from "@browserkit/cdp";
@@ -213,14 +212,13 @@ export class Bridge {
     request: Json,
     onEvent: (event: Json) => void = () => undefined,
     owner?: WebSocket,
-    cookieExport?: { domain: string },
   ): Promise<Json> {
     const session = sessionId(String(request.session ?? "default"));
     this.sessionQueued.set(session, (this.sessionQueued.get(session) ?? 0) + 1);
     const previous = this.sessionQueues.get(session) ?? Promise.resolve();
     const job = previous.then(
-      () => this.executeRun(request, onEvent, owner, cookieExport),
-      () => this.executeRun(request, onEvent, owner, cookieExport),
+      () => this.executeRun(request, onEvent, owner),
+      () => this.executeRun(request, onEvent, owner),
     );
     this.sessionQueues.set(
       session,
@@ -242,7 +240,6 @@ export class Bridge {
     request: Json,
     onEvent: (event: Json) => void = () => undefined,
     owner?: WebSocket,
-    cookieExport?: { domain: string },
   ): Promise<Json> {
     // A queued cell whose caller is already gone never starts.
     if (owner && owner.readyState !== WebSocket.OPEN) return { error: CLIENT_GONE };
@@ -290,7 +287,6 @@ export class Bridge {
         code: String(request.code ?? ""),
         targets,
         timeoutMs,
-        ...(cookieExport ? { cookieExport } : {}),
       });
     });
   }
@@ -458,10 +454,6 @@ export class Bridge {
         void this.run(request, (event) => send(socket, { id: request.id, ...event }), socket).then(
           respond,
         );
-      else if (request.kind === "cookies.exportFile")
-        void exportCookiesToFile(request, (run, cookieExport) =>
-          this.run(run, () => undefined, socket, cookieExport),
-        ).then(respond);
       else if (request.kind === "session.list") void this.sessionList().then(respond);
       else if (request.kind === "session.info")
         void this.sessionInfo(sessionId(String(request.session ?? "default"))).then(respond);

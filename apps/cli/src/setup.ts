@@ -3,8 +3,7 @@ import { existsSync } from "node:fs";
 import { access } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { OsKeychain } from "@browserkit/credentials";
-import { listSites, registryRoot, bridgeDataDirectory } from "@browserkit/tools/site-to-api";
+import { listSites, registryRoot } from "@browserkit/tools/site-to-api";
 import { has, type Args } from "browserkit/dist/args.js";
 import type { Command } from "browserkit/dist/usage.js";
 import { waitForBrowser } from "./browser-wait.js";
@@ -72,35 +71,39 @@ async function finishSetup(
   const interactive = !has(args, "yes") && process.stdin.isTTY === true && !process.env.CI;
   const bridge = join(root, "browser", "apps", "bridge", "dist");
   const connectedModels = async () => (await modelLoginStatus()).connected.length;
+  const connectAgents = async (): Promise<void> => {
+    const { connectAgents } = (await import(
+      pathToFileURL(join(bridge, "connect-agents.js")).href
+    )) as {
+      connectAgents: (server: {
+        name: string;
+        command: string;
+        args: string[];
+      }) => Promise<{ agent: string; done: boolean; detail: string }[]>;
+    };
+    const cli = join(root, "apps", "cli", "dist", "cli.js");
+    for (const row of await connectAgents({
+      name: "graft",
+      command: process.execPath,
+      args: [cli, "mcp"],
+    }))
+      say(`   ${row.done ? "Connected" : "Could not connect"} ${row.agent} (${row.detail})`);
+  };
+  // Other agents' configs change only when the user said so: this flag, or a yes at the prompt.
+  if (has(args, "connect-agents")) await connectAgents();
   await setupPrompts({
     interactive,
     ask: terminalAsk(),
     say,
     applyFlags: () => applyChromeFlags(flagEnv),
     detectAgents: async () => {
+      if (has(args, "connect-agents")) return [];
       const table = (await import(pathToFileURL(join(bridge, "agent-table.js")).href)) as {
         agentTargets: () => { id: string }[];
       };
       return table.agentTargets().map((target) => target.id);
     },
-    connectAgents: async () => {
-      const { connectAgents } = (await import(
-        pathToFileURL(join(bridge, "connect-agents.js")).href
-      )) as {
-        connectAgents: (server: {
-          name: string;
-          command: string;
-          args: string[];
-        }) => Promise<{ agent: string; done: boolean; detail: string }[]>;
-      };
-      const cli = join(root, "apps", "cli", "dist", "cli.js");
-      for (const row of await connectAgents({
-        name: "graft",
-        command: process.execPath,
-        args: [cli, "mcp"],
-      }))
-        say(`   ${row.done ? "Connected" : "Could not connect"} ${row.agent} (${row.detail})`);
-    },
+    connectAgents,
     connectedModels,
     login: () => login(host, { positional: [], flags: {} }),
   });
@@ -117,7 +120,6 @@ async function doctor(host: DaemonHost): Promise<number> {
     await browserCheck(host),
     await sitesCheck(),
     await modelCheck(),
-    await signInCheck(),
   ];
   return report(checks);
 }
@@ -188,19 +190,6 @@ async function modelCheck(): Promise<Check> {
   };
 }
 
-async function signInCheck(): Promise<Check> {
-  const state = await new OsKeychain({ directory: bridgeDataDirectory() })
-    .status()
-    .catch(() => ({ available: false, backend: "None", detail: "did not answer" }));
-  return {
-    status: state.available ? "ok" : "warn",
-    label: "agent accounts",
-    message: state.available
-      ? `OS keychain: ${state.backend}`
-      : `keychain unavailable (${state.detail ?? state.backend}); Graft hands sign-ins to you`,
-  };
-}
-
 function report(checks: Check[]): number {
   const status: Status = checks.some((item) => item.status === "fail")
     ? "fail"
@@ -224,13 +213,15 @@ export function setupCommands(host: DaemonHost): Command[] {
       name: "setup",
       group: "Browser",
       summary: "finish setup by loading the Graft extension in Chrome",
-      help: `Usage: graft setup [--no-register] [--again] [--yes] [--no-wait] [--quiet-bar] [--undo-flags]
+      help: `Usage: graft setup [--connect-agents] [--again] [--yes] [--no-wait] [--quiet-bar] [--undo-flags]
 
 Installs the graft command and the Graft skill, opens chrome://extensions, puts the extension
 folder on your clipboard, prints the three clicks and waits until Graft connects. No Chrome
 flags are needed. --again repeats any missing install step (native host, service, extension).
 --no-wait prints the clicks without waiting; --yes is the short, non-interactive wait for CI.
-On a terminal it then offers three opt-ins: Chrome launch flags, coding-agent MCP, model sign-in.
+On a terminal it then offers three opt-ins, each off unless you say yes: Chrome launch flags,
+adding Graft's MCP server to your coding agents' configs, model sign-in. Graft never edits another
+agent's config without that yes or --connect-agents.
 --quiet-bar adds the optional Chrome flags to your Chrome launcher (Linux .desktop, Windows
 shortcuts, macOS "Graft Chrome" app); --undo-flags removes them again.`,
       run: (args) => setup(host, args),

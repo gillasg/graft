@@ -5,8 +5,8 @@ import { browserkitHome, readBlockedSites, saveBlockedSites } from "@browserkit/
 // Graft used to keep its own blocked list in its data folder; it now lives in browserkit's home,
 // shared with browserkit. The old copy is merged once at startup and left in place.
 //
-// Sign-in no longer uses an external password manager (Agent Accounts lives in the
-// OS keychain), so the old password-manager.json files go: they held a Bitwarden session key.
+// Sign-in no longer uses a password manager at all (Chrome's own manager fills saved logins), so
+// the old password-manager.json files go: they held a Bitwarden session key.
 
 export async function migrateGraftSettings(dataDirectory: string): Promise<void> {
   const home = browserkitHome();

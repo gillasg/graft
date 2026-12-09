@@ -77,7 +77,9 @@ test("help packs auto-inject by site and by keyword, capped", () => {
   assert.match(onX[0].text, /replies/);
   const words = autoInjectPacks("find the cheapest price and export a csv", []);
   assert.deepEqual(words.map((p) => p.topic).sort(), ["commerce", "export"]);
-  const many = autoInjectPacks("cheapest price, csv export, captcha", ["https://chatgpt.com/"]);
+  const many = autoInjectPacks("cheapest price, csv export, captcha", [
+    "https://gemini.google.com/",
+  ]);
   assert.equal(many.length, AUTO_INJECT_CAP);
   assert.equal(many[0].topic, "ai-sites");
   assert.deepEqual(autoInjectPacks("what time is it", ["https://example.com/"]), []);

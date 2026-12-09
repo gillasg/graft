@@ -5,7 +5,6 @@ import { existsSync } from "node:fs";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { bridgeSuite, cli, mcpClient, PNG, run } from "./helpers/bridge-suite.mjs";
-import { LOGIN } from "./login-site.mjs";
 
 bridgeSuite(
   "agents drive real Chrome: data, MCP, media, sessions and saved flows",
@@ -627,38 +626,6 @@ bridgeSuite(
       assert.equal(result.path, "diff.png");
     });
 
-    await t.test(
-      "bu.signIn signs in from Agent Accounts without showing the password",
-      async () => {
-        const { stdout } = await run(
-          process.execPath,
-          [
-            cli,
-            "repl",
-            "--session",
-            "signin",
-            `page = await browser.openTab(${JSON.stringify(siteUrl + "login")});
-            await page.waitForSelector("input[type=email]");
-            const result = await bu.signIn();
-            let leaked = "no";
-            try { await __call({ credential: "login", url: page.url() }); leaked = "yes"; } catch (error) { leaked = String(error.message).slice(0, 40); }
-            console.log("RESULT " + JSON.stringify({ result, title: await page.title(), leaked }))`,
-          ],
-          { env },
-        ).catch((error) => {
-          console.log(error.stdout, error.stderr);
-          throw error;
-        });
-        assert.match(stdout, /RESULT /, stdout);
-        assert.ok(!stdout.includes(LOGIN.password), "the password never reaches agent output");
-        const { result, title, leaked } = JSON.parse(/RESULT (.*)/.exec(stdout)[1]);
-        assert.equal(result.signedIn, true, JSON.stringify(result));
-        assert.equal(result.provider, "Agent Accounts");
-        assert.equal(result.account, LOGIN.username);
-        assert.equal(title, "Account");
-        assert.match(leaked, /FORBIDDEN/);
-      },
-    );
     await t.test("blocked sites stay out of reach for the agent", async () => {
       await writeFile(join(home, "site-rules.json"), JSON.stringify({ blocked: ["localhost"] }));
       const blockedUrl = siteUrl.replace("127.0.0.1", "localhost");

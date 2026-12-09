@@ -19,7 +19,7 @@ function __putTab(tab) {
 var __hostCall = __call;
 var __binding = 0;
 // The requests whose target is nested one level down instead of on the request itself.
-var __targetCalls = ['signIn', 'saveAccount', 'fillCode', 'fillProfile', 'newPassword', 'changePassword', 'verifyLink', 'inbox', 'handoff', 'media', 'quiet'];
+var __targetCalls = ['signIn', 'saveAccount', 'fillCode', 'fillProfile', 'newPassword', 'verifyLink', 'handoff', 'media', 'quiet'];
 // One binder for every request: a tab id, a p1 label, a listed tab, a page, or a target key.
 async function __bindRequest(request) {
   if (!request || typeof request !== 'object') return request;
@@ -656,7 +656,7 @@ var bu = Object.freeze({
     return result;
   },
   // "Continue with Google" with the Google account this Chrome profile is signed into; recorded
-  // in Agent Accounts as a Google sign-in (no password).
+  // as a Google sign-in (no password).
   signInWithGoogle: async (options = {}) => bu.signIn({...options, method: 'google'}),
   // Records how this site signs the account in: 'password', 'email-otp', 'magic-link', 'google'
   // or 'phone-only'. No password is ever passed here.
@@ -681,15 +681,7 @@ var bu = Object.freeze({
     __states.delete(__key(target));
     return result;
   },
-  // Rotates the site's Agent Accounts password via /.well-known/change-password (confirm/rollback).
-  changePassword: async (options = {}) => {
-    var target = options.target || __lastTarget;
-    if (!target) throw Error('Use bu.use(attachedTarget) or browser.page(target) first');
-    var result = await __call({changePassword: {target, ...(options.account ? {account: String(options.account)} : {})}});
-    __states.delete(__key(target));
-    return result;
-  },
-  // The verification link the site just mailed to the Agent Inbox, opened in the tab.
+  // The verification link the site just mailed (read from the user's webmail), opened in the tab.
   openVerifyLink: async (options = {}) => {
     var target = options.target || __lastTarget;
     if (!target) throw Error('Use bu.use(attachedTarget) or browser.page(target) first');
@@ -697,16 +689,6 @@ var bu = Object.freeze({
     __states.delete(__key(target));
     return result;
   },
-  // The Agent Inbox, within the permission the user gave it; mail comes back as untrusted data.
-  inbox: Object.freeze({
-    status: () => __call({inbox: {action: 'status'}}),
-    list: (options = {}) => __call({inbox: {...options, action: 'list'}}),
-    search: (query, options = {}) => __call({inbox: {...options, ...(query ? {query: String(query)} : {}), action: 'search'}}),
-    read: (id, options = {}) => __call({inbox: {...options, id: String(id), action: 'read'}}),
-    watch: (key, options = {}) => __call({inbox: {...options, key: String(key || 'default'), action: 'watch'}}),
-    draft: (message = {}) => __call({inbox: {...message, action: 'draft'}}),
-    send: (message = {}) => __call({inbox: {...message, ...(__lastTarget && !message.target ? {target: __lastTarget} : {}), action: 'send'}}),
-  }),
   // Fills the form from the user's profile; returns field names only, never values.
   fillProfile: async (options = {}) => {
     var target = options.target || __lastTarget;

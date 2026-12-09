@@ -1,5 +1,5 @@
 // The sign-in broker: one place that hands a page its password, one-time code or passkey, so the
-// agent only ever sees the outcome. One-time codes come from Agent Accounts (through
+// agent only ever sees the outcome. One-time codes come from the user's webmail (through
 // @browserkit/credentials' `totp` request, an RFC 6238 code made from the keychain's secret) or, for an entry the user opted into the local vault,
 // from an RFC 6238 generator here (WebCrypto HMAC, no dependencies). A virtual WebAuthn
 // authenticator is created only when asked: until then no WebAuthn command is ever sent.
@@ -82,7 +82,7 @@ export interface LocalTotpEntry {
 }
 
 export interface AuthBrokerDeps {
-  /** Agent Accounts's answer to a `{credential: "totp", url, id}` request. */
+  /** The machine's answer to a `{credential: "totp", url, id}` request. */
   managerTotp?: (url: string, id: string) => Promise<string | undefined>;
   localEntries?: () => Promise<LocalTotpEntry[]>;
   /** Types a code into the page; the broker never returns it. */
