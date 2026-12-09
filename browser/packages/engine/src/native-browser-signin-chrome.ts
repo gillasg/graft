@@ -2,7 +2,10 @@ import { send } from "./cdp/send.js";
 import { withLock } from "./native-browser-scheduler.js";
 import { withBrowserDebugger } from "./native-browser-session.js";
 import { fieldPoint, scanFields, type SignInFields } from "./native-browser-signin-page.js";
-import { pickAutofillSuggestion } from "./native-browser-autofill-runtime.js";
+import {
+  pickAutofillSuggestion,
+  suppressChromeNativeAutofill,
+} from "./native-browser-autofill-runtime.js";
 
 // Chrome's own saved passwords, for bu.signIn() when no external password manager has a login.
 // Chrome never hands a saved password to an extension, but it fills one for a person: a real
@@ -86,6 +89,9 @@ export async function chromeFill(
   fields: SignInFields,
 ): Promise<ChromeFill | undefined> {
   if (fields.password && fields.passwordFilled) return { fields, submitted: false };
+  // Before any login field is focused or clicked: when password-manager autofill is on, keep
+  // Chrome's own saved-login dropdown off the field so it cannot cover the manager's menu.
+  await suppressChromeNativeAutofill(tabId).catch(() => false);
   // Opt-in only: the user's own password manager's menu, anchored to this field, takes the click
   // a person would make. Nothing is read from it; the field scan only says whether it filled.
   const picked = await pickAutofillSuggestion(tabId).catch(() => undefined);

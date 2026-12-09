@@ -1,6 +1,7 @@
 // page.glance(): the everyday look at a page. What is on screen now (headings, text, cards) and
 // the controls a next step can use, in one page call: no settle wait, no "Show more" clicks, no
 // walk of the whole document. page.read() stays the deep, whole-page extraction.
+import { maskTokenPatterns } from "./token-patterns.js";
 
 /** Query keys that only track a click: they are dropped from links shown to the agent. */
 const TRACKING_KEY =
@@ -57,6 +58,16 @@ export function readGlance(options: { maxChars?: number; maxControls?: number })
   const maxControls = Math.max(5, Math.min(200, Number(options.maxControls) || 60));
   const vh = innerHeight;
   const vw = innerWidth;
+  // Page-side copy of maskTokenPatterns (token-patterns.ts): this function is sent to the page
+  // by source, so it cannot close over a Node helper. A token sitting in a plain text or
+  // textarea field is masked here, before it ever leaves the page.
+  const maskTokens = (value: string): string =>
+    String(value ?? "")
+      .replace(/\bhf_[A-Za-z0-9]{15,}\b/g, "[redacted]")
+      .replace(/\bsk-[A-Za-z0-9_-]{15,}\b/g, "[redacted]")
+      .replace(/\bghp_[A-Za-z0-9]{20,}\b/g, "[redacted]")
+      .replace(/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, "[redacted]")
+      .replace(/\bxai-[A-Za-z0-9]{15,}\b/g, "[redacted]");
   const ours = (el: Element): boolean => !!el.closest("[data-v-7f3a2c1e]");
   const onScreen = (el: Element): boolean => {
     const box = el.getBoundingClientRect();
@@ -80,15 +91,18 @@ export function readGlance(options: { maxChars?: number; maxControls?: number })
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 100);
+  const maskedLabel = (el: Element): string => maskTokens(label(el));
   const blocks: string[] = [];
   let used = 0;
   const textSelector = "h1,h2,h3,h4,p,li,td,th,figcaption,blockquote,[role=heading],[role=option]";
   for (const el of Array.from(document.querySelectorAll(textSelector))) {
     if (used >= maxChars || ours(el) || !onScreen(el)) continue;
     if (el.parentElement?.closest(textSelector)) continue;
-    const text = String((el as HTMLElement).innerText || "")
-      .replace(/\s+/g, " ")
-      .trim();
+    const text = maskTokens(
+      String((el as HTMLElement).innerText || "")
+        .replace(/\s+/g, " ")
+        .trim(),
+    );
     if (text.length < 2) continue;
     const line = /^H[1-4]$/.test(el.tagName)
       ? "#".repeat(Number(el.tagName[1])) + " " + text
@@ -104,7 +118,7 @@ export function readGlance(options: { maxChars?: number; maxControls?: number })
     if (controls.length >= maxControls) break;
     if (ours(el) || !onScreen(el)) continue;
     const role = el.getAttribute("role") || el.tagName.toLowerCase();
-    const name = label(el);
+    const name = maskedLabel(el);
     if (!name && role !== "input" && role !== "textarea") continue;
     const href = el instanceof HTMLAnchorElement ? el.href : undefined;
     const value =
@@ -113,7 +127,7 @@ export function readGlance(options: { maxChars?: number; maxControls?: number })
       role,
       name,
       ...(href ? { href } : {}),
-      ...(value ? { value: value.slice(0, 80) } : {}),
+      ...(value ? { value: maskTokens(value.slice(0, 80)) } : {}),
     });
   }
   return {
@@ -138,11 +152,12 @@ export const browserGlanceApi = [
   "var __cleanMarkdownLinks = (() => { var cleanLinkUrl = __cleanLinkUrl; return " +
     cleanMarkdownLinks.toString() +
     "; })();",
+  "var __maskTokenPatterns = " + maskTokenPatterns.toString() + ";",
   "var __glanceSource = " + JSON.stringify(readGlance.toString()) + ";",
   "async function __glance(base, target, options = {}) {",
   "  __noteRead(target);",
   "  var page = await base.inspect('(' + __glanceSource + ')(' + JSON.stringify(options) + ')');",
-  "  var controls = (page.controls || []).map((control) => control.href ? {...control, href: __cleanLinkUrl(control.href)} : control);",
-  "  return {...page, controls, text: __cleanMarkdownLinks(String(page.text || ''))};",
+  "  var controls = (page.controls || []).map((control) => ({...control, ...(control.href ? {href: __maskTokenPatterns(__cleanLinkUrl(control.href))} : {}), ...(control.name ? {name: __maskTokenPatterns(control.name)} : {}), ...(control.value ? {value: __maskTokenPatterns(control.value)} : {})}));",
+  "  return {...page, controls, text: __maskTokenPatterns(__cleanMarkdownLinks(String(page.text || '')))};",
   "}",
 ].join("\n");

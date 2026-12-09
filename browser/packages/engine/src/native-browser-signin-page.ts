@@ -1,5 +1,7 @@
 import { send } from "./cdp/send.js";
 import { withBrowserDebugger } from "./native-browser-session.js";
+import { suppressChromeNativeAutofill } from "./native-browser-autofill-runtime.js";
+import { AUTOFILL_SUPPRESSED_ATTR } from "./native-browser-autofill.js";
 import { DEEP, MARK, evaluate, evaluateForm, scanDeep } from "./native-browser-signin-find.js";
 
 export { evaluate };
@@ -44,14 +46,14 @@ const SCAN = `(() => {
   const words = (el) => [el.name, el.id, el.placeholder, el.getAttribute("aria-label"), el.autocomplete].join(" ");
   const inputs = all("input").filter(shown);
   const password = inputs.find((el) => el.type === "password" && !/new-password/.test(el.autocomplete));
-  let code = inputs.find((el) => el !== password && ["text", "tel", "number", ""].includes(el.type) &&
+  let code = inputs.find((el) => el !== password && !el.hasAttribute("${AUTOFILL_SUPPRESSED_ATTR}") && ["text", "tel", "number", ""].includes(el.type) &&
     (/one-time-code/.test(el.autocomplete) || (/otp|totp|2fa|mfa|verif|passcode|security.?code|auth.?code/i.test(words(el)) && !/user|email|login|phone|mobile/i.test(el.name + el.id))));
   const single = (el) => ["text", "tel", "number", ""].includes(el.type) && Number(el.maxLength) === 1;
   const boxes = inputs.filter(single);
   const codeBoxes = boxes.length >= 4 && boxes.length <= 8 && boxes.every((el) => el.closest("form") === boxes[0].closest("form")) ? boxes : [];
   if (codeBoxes.length) code = undefined;
   const user = inputs.find((el) => el !== password && el !== code && !codeBoxes.includes(el) && ["text", "email", "tel", ""].includes(el.type) &&
-    (/username|email/.test(el.autocomplete) || el.type === "email" || /user|email|login|account|identifier|phone|mobile/i.test(words(el))));
+    (el.hasAttribute("${AUTOFILL_SUPPRESSED_ATTR}") || /username|email/.test(el.autocomplete) || el.type === "email" || /user|email|login|account|identifier|phone|mobile/i.test(words(el))));
   const field = password || code || codeBoxes[0] || user;
   const site = (host) => { const parts = host.replace(/^www[.]/, "").split("."); const n = parts.length >= 3 && parts[parts.length - 1].length === 2 && /^(co|com|org|net|ac|gov|edu)$/.test(parts[parts.length - 2]) ? 3 : 2; return parts.slice(-n).join("."); };
   let foreign = "";
@@ -170,6 +172,10 @@ export async function scanFields(tabId: number): Promise<SignInFields | undefine
 
 /** Selects the marked field and types the value into it with the keyboard. */
 export async function typeInto(tabId: number, field: string, value: string): Promise<boolean> {
+  // Login fields only: suppress Chrome's native dropdown before focusing, when the user opted
+  // in to password-manager autofill (the helper itself checks the setting).
+  if (field === "user" || field === "password")
+    await suppressChromeNativeAutofill(tabId).catch(() => false);
   if (!(await evaluateForm(tabId, FOCUS(field)).catch(() => false))) return false;
   await withBrowserDebugger(tabId, async (debuggee) => {
     await send(
