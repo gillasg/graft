@@ -49,9 +49,13 @@ export async function openManage(route?: string): Promise<void> {
   if (tab.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true });
 }
 
-/** First run only: the welcome and the model connection live on Manage, not on New Tab. */
+/**
+ * First run only (`install`, never an update): open Manage on Settings, where the Setup &
+ * Chrome Readiness cards live, so the one-time Chrome choices are seen once. The cards stay
+ * permanently in Settings after that.
+ */
 export function installManageOnFirstRun(): void {
   chrome.runtime.onInstalled.addListener((details) => {
-    if (details.reason === "install") void openManage().catch(() => undefined);
+    if (details.reason === "install") void openManage("#settings").catch(() => undefined);
   });
 }

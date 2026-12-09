@@ -36,7 +36,7 @@ export function SwitchRow({
   checked,
   onChange,
 }: {
-  label: string;
+  label: ReactNode;
   detail?: ReactNode;
   checked: boolean;
   onChange(checked: boolean): void;

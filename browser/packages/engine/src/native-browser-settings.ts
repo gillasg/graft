@@ -11,6 +11,7 @@ import {
 } from "./native-browser-human-input.js";
 import { AUTOFILL_KEY } from "./native-browser-autofill.js";
 import { SWEEPER_KEY } from "./native-browser-sweeper.js";
+import { BACKGROUND_MODE_KEY } from "./native-browser-focus.js";
 
 // browser.settings(): read or change how agents look and run in this browser, when the user asks
 // ("always use split view", "close idle tabs after half an hour"). Presentation and run settings
@@ -104,6 +105,13 @@ registerSetting("passwordManagerAutofill", {
   values: [true, false],
   read: stored(AUTOFILL_KEY, false),
   write: store(AUTOFILL_KEY),
+});
+registerSetting("backgroundMode", {
+  about:
+    "Run in the background without stealing focus: a normal run's paste, typing and page.bringToFront() keep their tab in the background instead of pulling Chrome to the front. On by default. Explicit foreground actions still come forward: a hand-off waiting on the user, a sign-in that needs a visible tab, and Work in front",
+  values: [true, false],
+  read: stored(BACKGROUND_MODE_KEY, true),
+  write: store(BACKGROUND_MODE_KEY),
 });
 registerSetting("overlaySweeper", {
   about:

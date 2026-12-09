@@ -8,6 +8,10 @@ export const hideAgentCursorKey = "graftHideAgentCursor";
 export const recordAgentTabsKey = "graftRecordAgentTabs";
 /** Curved pointer and real keystrokes. Off by default; speed wins until the user turns it on. */
 export const humanLikeInputKey = "graftHumanLikeInput";
+/** Background mode: normal runs never steal focus. On by default (Settings mirrors it). */
+export const backgroundModeKey = "graftBackgroundMode";
+/** Same chrome.storage key the engine reads for password-manager autofill. Off by default. */
+export const passwordManagerAutofillKey = "graft-allow-password-manager-autofill";
 /** Manage → Advanced: shows Pi's tools and the context ring in the side panel. Off by default. */
 export const developerModeKey = "graftDeveloperMode";
 /** Web notifications pages show go to Graft's event log; mirrored to the worker. */

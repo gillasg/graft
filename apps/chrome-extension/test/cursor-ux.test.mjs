@@ -311,6 +311,39 @@ test("Manage reuses an open home.html tab, never the side panel's", () => {
   assert.equal(ux.manageRoute("javascript:alert(1)"), "");
 });
 
+test("first install opens Manage on Settings once; updates do not reopen it", async () => {
+  const created = [];
+  let installed;
+  const previous = globalThis.chrome;
+  globalThis.chrome = {
+    runtime: {
+      getURL: (path) => "chrome-extension://id/" + path,
+      onInstalled: {
+        addListener: (fn) => {
+          installed = fn;
+        },
+      },
+    },
+    tabs: {
+      query: async () => [],
+      create: async (options) => created.push(options),
+      update: async () => undefined,
+    },
+    windows: { update: async () => undefined },
+  };
+  try {
+    ux.installManageOnFirstRun();
+    installed({ reason: "update" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(created, []);
+    installed({ reason: "install" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(created, [{ url: "chrome-extension://id/home.html#settings" }]);
+  } finally {
+    globalThis.chrome = previous;
+  }
+});
+
 test("boost helpers count only enabled boosts and pick the latest change", () => {
   const rows = [
     { id: "a", enabled: true, updated: 1 },

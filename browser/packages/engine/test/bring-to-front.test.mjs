@@ -7,6 +7,8 @@ globalThis.chrome = { runtime: { id: "test" } };
 
 const { bringTabToFront } = await import("../dist/code-tab-front.js");
 const { browserPlaywrightApi } = await import("../dist/code-api-playwright.js");
+const { backgroundModeFromStored, mayBringToFront } =
+  await import("../dist/native-browser-focus.js");
 
 function fakeChrome({ groupId = 7, collapsed = true, missing = false } = {}) {
   const calls = [];
@@ -59,6 +61,54 @@ test("bringToFront names a bad or closed tab clearly", async () => {
     bringTabToFront({ target: { tabId: 9 } }, fakeChrome({ missing: true }).api),
     /TARGET_LOST/,
   );
+});
+
+test("background mode holds a normal run's bringToFront back without touching the tab", async () => {
+  const { api, calls } = fakeChrome();
+  const result = await bringTabToFront({ target: { tabId: 42 } }, api, {
+    backgroundMode: true,
+    agentInFront: false,
+  });
+  assert.deepEqual(result, {
+    tabId: 42,
+    windowId: 3,
+    active: false,
+    expanded: false,
+    heldInBackground: true,
+  });
+  assert.deepEqual(calls, []);
+});
+
+test("Work in front and an explicit foreground need still bring the tab forward", async () => {
+  const inFront = fakeChrome();
+  await bringTabToFront({ target: { tabId: 1 } }, inFront.api, {
+    backgroundMode: true,
+    agentInFront: true,
+  });
+  assert.deepEqual(
+    inFront.calls.map(([kind]) => kind),
+    ["group", "tab", "window"],
+  );
+  const explicit = fakeChrome();
+  await bringTabToFront({ target: { tabId: 1 } }, explicit.api, {
+    backgroundMode: true,
+    agentInFront: false,
+    explicitForeground: true,
+  });
+  assert.deepEqual(
+    explicit.calls.map(([kind]) => kind),
+    ["group", "tab", "window"],
+  );
+});
+
+test("the focus policy is default-on and only an explicit off turns it off", () => {
+  assert.equal(backgroundModeFromStored(undefined), true);
+  assert.equal(backgroundModeFromStored(true), true);
+  assert.equal(backgroundModeFromStored(false), false);
+  assert.equal(backgroundModeFromStored("off"), false);
+  assert.equal(mayBringToFront({ backgroundMode: true, agentInFront: false }), false);
+  assert.equal(mayBringToFront({ backgroundMode: true, agentInFront: true }), true);
+  assert.equal(mayBringToFront({ backgroundMode: false, agentInFront: false }), true);
 });
 
 test("page.bringToFront goes through the browser instead of resolving as a no-op", () => {

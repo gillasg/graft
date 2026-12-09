@@ -126,7 +126,9 @@ export async function chromeFill(
 }
 
 /** Runs the sign-in with the tab in front, then puts back the tab its window showed before.
- * The window lock covers only the focus change, not the fill. */
+ * The window lock covers only the focus change, not the fill. This is a genuine visibility
+ * need (Chrome's and a password manager's suggestions only show on a visible tab), so it is
+ * exempt from background mode's no-focus rule for normal runs. */
 export async function inFront<T>(tabId: number, run: () => Promise<T>): Promise<T> {
   const tab = await chrome.tabs.get(tabId);
   const scope = `window:${tab.windowId}`;
