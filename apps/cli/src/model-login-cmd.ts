@@ -8,8 +8,8 @@ import type { DaemonHost } from "./host.js";
 
 export { extensionIdFromKey };
 
-// `graft login` connects an AI model the same way the extension does: it opens Graft's Models page
-// (Settings → Models) in the connected Chrome and waits until a model answers. Logins land in Pi's
+// `graft login` connects an AI model the same way the extension does: it opens Graft's
+// Providers & API Keys page in the connected Chrome and waits until a model answers. Logins land in Pi's
 // auth.json, so chats, this CLI and the Pi CLI all see them. `graft login status` only reports.
 
 export interface ModelLoginStatus {
@@ -46,7 +46,7 @@ export function describeStatus(status: ModelLoginStatus): string {
   const lines = status.connected.map(
     (provider) => `  ${provider.name}${provider.source ? ` (from ${provider.source})` : ""}`,
   );
-  const fallback = "each app picks (set one in Settings → Models)";
+  const fallback = "each app picks (set one in Providers & API Keys)";
   return `Connected:\n${lines.join("\n")}\nDefault model: ${status.defaultModel ?? fallback}\n`;
 }
 
@@ -79,7 +79,7 @@ export async function login(host: DaemonHost, args: Args): Promise<number> {
     );
   } catch {
     process.stdout.write(
-      `Could not reach Chrome. Open Chrome with Graft loaded, then go to Settings → Models\n(${url}).\n`,
+      `Could not reach Chrome. Open Chrome with Graft loaded, then go to Providers & API Keys\n(${url}).\n`,
     );
     return before.connected.length ? 0 : 1;
   }

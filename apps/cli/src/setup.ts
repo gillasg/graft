@@ -109,7 +109,7 @@ async function finishSetup(
   });
   // Chats need a model; say how to connect one instead of letting the first chat fail.
   if (!interactive && (await connectedModels().catch(() => undefined)) === 0)
-    say("Next: connect an AI model with `graft login` (or Settings → Models in Graft).");
+    say("Next: connect an AI model with `graft login` (or Providers & API Keys in Graft).");
 }
 
 async function doctor(host: DaemonHost): Promise<number> {
