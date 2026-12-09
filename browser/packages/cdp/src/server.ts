@@ -25,10 +25,12 @@ export interface CdpTab {
   url: string;
   title: string;
   owner?: string;
+  /** The isolated browser context this tab lives in, when it is not the default context. */
+  browserContextId?: string;
 }
 
 export interface CdpAdapter {
-  openTab(session: string, url: string): Promise<CdpTab>;
+  openTab(session: string, url: string, browserContextId?: string): Promise<CdpTab>;
   closeTab(session: string, tabId: number): Promise<void>;
   listTabs(): Promise<CdpTab[]>;
   command(
@@ -38,6 +40,13 @@ export interface CdpAdapter {
     params: Record<string, unknown>,
     engineSessionId?: string,
   ): Promise<unknown>;
+  /**
+   * Ephemeral isolated browser contexts (Target.createBrowserContext): a cookie/storage
+   * partition inside the same browser, discarded on dispose. Optional: without it the server
+   * refuses context creation with a clear error, as before.
+   */
+  createBrowserContext?(params: Record<string, unknown>): Promise<string>;
+  disposeBrowserContext?(browserContextId: string): Promise<void>;
 }
 
 interface TargetInfo {
@@ -70,6 +79,8 @@ interface Client {
 const CONTEXT = "browserkit";
 
 export class CdpServer {
+  /** Isolated browser contexts created through this endpoint and not yet disposed. */
+  private readonly contexts = new Set<string>();
   private readonly clients = new Set<Client>();
   private readonly server = createServer((request, response) =>
     this.http(request, response).catch((error: unknown) => fail(response, 500, String(error))),
@@ -102,6 +113,11 @@ export class CdpServer {
       client.socket.close(1001, "Endpoint stopped");
     }
     this.clients.clear();
+    // Isolated contexts die with the endpoint: their tabs are gone, the partitions with them.
+    for (const id of [...this.contexts]) {
+      this.contexts.delete(id);
+      await this.adapter.disposeBrowserContext?.(id).catch(() => undefined);
+    }
     await new Promise<void>((done) => this.server.close(() => done()));
   }
 
@@ -300,14 +316,45 @@ export class CdpServer {
     }
     if (method === "Target.getTargets")
       return { targetInfos: (await this.refreshTargets(client)).map(targetInfo) };
-    if (method === "Target.getBrowserContexts") return { browserContextIds: [CONTEXT] };
-    if (method === "Target.createBrowserContext")
-      throw new Error("Browser contexts are not supported; use Target.createTarget");
-    if (method === "Target.disposeBrowserContext")
-      throw new Error("Browser contexts are not supported");
+    if (method === "Target.getBrowserContexts")
+      return { browserContextIds: [CONTEXT, ...this.contexts] };
+    if (method === "Target.createBrowserContext") {
+      if (!this.adapter.createBrowserContext)
+        throw new Error(
+          "Browser contexts are not supported by this endpoint's browser; use Target.createTarget",
+        );
+      const browserContextId = await this.adapter.createBrowserContext(params);
+      this.contexts.add(browserContextId);
+      return { browserContextId };
+    }
+    if (method === "Target.disposeBrowserContext") {
+      const browserContextId = String(params.browserContextId ?? "");
+      if (browserContextId === CONTEXT)
+        throw new Error("The default browser context cannot be disposed");
+      if (!this.contexts.has(browserContextId))
+        throw new Error(`BrowserContext not found: ${browserContextId}`);
+      // Its tabs go first, so no client keeps driving a target whose partition is discarded.
+      for (const other of this.clients)
+        for (const [tabId, tab] of [...other.targets])
+          if (tab.browserContextId === browserContextId) {
+            await this.adapter.closeTab(other.session, tabId).catch(() => undefined);
+            this.forget(other, tabId);
+          }
+      this.contexts.delete(browserContextId);
+      await this.adapter.disposeBrowserContext?.(browserContextId);
+      return {};
+    }
     if (method === "Target.createTarget") {
       const url = String(params.url ?? "about:blank");
-      const tab = await this.adapter.openTab(client.session, url);
+      const requested = params.browserContextId ? String(params.browserContextId) : undefined;
+      if (requested && requested !== CONTEXT && !this.contexts.has(requested))
+        throw new Error(`BrowserContext not found: ${requested}`);
+      const opened = await this.adapter.openTab(
+        client.session,
+        url,
+        requested && requested !== CONTEXT ? requested : undefined,
+      );
+      const tab = requested ? { ...opened, browserContextId: requested } : opened;
       client.targets.set(tab.tabId, tab);
       client.owned.add(tab.tabId);
       this.targetCreated(client, tab);
@@ -514,7 +561,7 @@ function targetInfo(tab: CdpTab): TargetInfo {
     url: tab.url || "about:blank",
     attached: false,
     canAccessOpener: false,
-    browserContextId: CONTEXT,
+    browserContextId: tab.browserContextId ?? CONTEXT,
   };
 }
 

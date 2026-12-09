@@ -562,7 +562,9 @@ export class Bridge {
     if (this.cdp && this.cdpInfo) return { running: true, ...this.cdpInfo, url: this.cdp.url };
     const token = randomBytes(24).toString("base64url");
     const server = new CdpServer(token, {
-      openTab: (session, url) => this.cdpOpenTab(session, url),
+      openTab: (session, url, browserContextId) => this.cdpOpenTab(session, url, browserContextId),
+      createBrowserContext: () => this.cdpBrowserContext("create"),
+      disposeBrowserContext: (id) => this.cdpBrowserContext("dispose", id).then(() => undefined),
       closeTab: (session, tabId) => this.cdpCloseTab(session, tabId),
       listTabs: async () => {
         const reply = await this.cdpSend({ kind: "cdp.listTabs" });
@@ -627,11 +629,17 @@ export class Bridge {
     return { running: false };
   }
 
-  private async cdpOpenTab(
-    session: string,
-    url: string,
-  ): Promise<{ tabId: number; targetId: string; url: string; title: string }> {
-    const reply = await this.cdpSend({ kind: "cdp.newTab", chatId: session, url });
+  private async cdpBrowserContext(action: "create" | "dispose", browserContextId?: string) {
+    const reply = await this.cdpSend({ kind: `cdp.${action}BrowserContext`, browserContextId });
+    if (reply.error) throw new Error(String(reply.error));
+    if (action === "create" && !(reply.result as Json | undefined)?.browserContextId)
+      throw new Error("Chrome returned no context id");
+    return String((reply.result as Json | undefined)?.browserContextId ?? "");
+  }
+  private async cdpOpenTab(session: string, url: string, browserContextId?: string) {
+    const body: Json = { kind: "cdp.newTab", chatId: session, url };
+    if (browserContextId) body.browserContextId = browserContextId;
+    const reply = await this.cdpSend(body);
     const tab = reply.tab as Json | undefined;
     const target = (tab?.target ?? {}) as Json;
     if (reply.error || !tab || !reply.targetId)

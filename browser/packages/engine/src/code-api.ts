@@ -375,6 +375,10 @@ var browser = Object.freeze({
   scheduleAt: (at, fn, options) => __timing.scheduleAt(typeof at === 'number' ? at : Date.parse(at), fn, options),
   // Named cookie jars per site: browser.accounts.save(site, name) / switch / list / current / remove. Metadata only.
   accounts: __accounts,
+  // Generalized isolated account contexts: browser.isolatedContexts.create({name?, openUrl?,
+  // site?, account?, jarText?|cookies?}) / load(name, {...}) / dispose(name) / list(). An
+  // ephemeral browser context with its own cookies; the main profile is never touched.
+  isolatedContexts: __isolatedContexts,
   // Close every tab this chat/session opened (page.keep tabs stay), returning {closed, remaining}.
   reset: () => __call({tabs:'reset'}),
   // Many pages past the cell deadline: start a job, then check it in a later cell.
