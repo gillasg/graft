@@ -8,7 +8,9 @@ import { evalIsolated } from "./cdp/isolated-world.js";
 import { withBrowserDebugger } from "./native-browser-session.js";
 import {
   AUTOFILL_SCAN,
+  CHROME_AUTOFILL_SUPPRESSION_SCRIPT,
   mayClickAutofill,
+  maySuppressChromeAutofill,
   pickAutofillMenu,
   type AutofillBox,
   type AutofillPick,
@@ -21,6 +23,24 @@ export async function passwordManagerAutofillOn(): Promise<boolean> {
     .allowPasswordManagerAutofill()
     .then((value) => value === true)
     .catch(() => false);
+}
+
+/**
+ * Before a login field is focused, rewrites its autocomplete to "one-time-code" (pure browser,
+ * no OS keystrokes) so Chrome's native saved-login dropdown does not cover the user's own
+ * password-manager menu. Only runs when password-manager autofill is on; returns whether any
+ * login field was marked. The mark lasts until the page next loads.
+ */
+export async function suppressChromeNativeAutofill(tabId: number): Promise<boolean> {
+  if (!maySuppressChromeAutofill({ allowed: await passwordManagerAutofillOn() })) return false;
+  return withBrowserDebugger(tabId, async (debuggee) => {
+    const value = (await evalIsolated(debuggee, {
+      expression: CHROME_AUTOFILL_SUPPRESSION_SCRIPT,
+      returnByValue: true,
+    }).catch(() => undefined)) as { result?: { value?: unknown } } | undefined;
+    const count = value?.result?.value;
+    return typeof count === "number" && count > 0;
+  });
 }
 
 /** The menu a person would click on this screen, or undefined when none is anchored. */

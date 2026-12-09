@@ -15,6 +15,32 @@ test("graft settings can turn human-like input on for a stealth run", async () =
   assert.deepEqual(seen, [{ humanLikeInput: true }]);
 });
 
+test("graft settings can turn password-manager autofill on", async () => {
+  const seen = [];
+  const client = {
+    settings: async (set) => {
+      seen.push(set);
+      return [{ passwordManagerAutofill: set?.passwordManagerAutofill === true }];
+    },
+  };
+  const code = await settingsCommand(client, ["set", "passwordManagerAutofill=true"]);
+  assert.equal(code, 0);
+  assert.deepEqual(seen, [{ passwordManagerAutofill: true }]);
+});
+
+test("graft settings leaves password-manager autofill off when set false", async () => {
+  const seen = [];
+  const client = {
+    settings: async (set) => {
+      seen.push(set);
+      return [{ passwordManagerAutofill: set?.passwordManagerAutofill === true }];
+    },
+  };
+  const code = await settingsCommand(client, ["set", "passwordManagerAutofill=false"]);
+  assert.equal(code, 0);
+  assert.deepEqual(seen, [{ passwordManagerAutofill: false }]);
+});
+
 test("graft settings leaves human-like input off when set false", async () => {
   const seen = [];
   const client = {

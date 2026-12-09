@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AUTOFILL_KEY,
+  AUTOFILL_SUPPRESSED_ATTR,
+  CHROME_AUTOFILL_SUPPRESSION_SCRIPT,
   isPasswordManagerFrame,
   mayClickAutofill,
+  maySuppressChromeAutofill,
   passwordManagerOf,
   pickAutofillMenu,
 } from "../dist/native-browser-autofill.js";
@@ -55,6 +58,17 @@ test("only a visible menu anchored to the field is picked, and the nearest wins"
   );
   assert.equal(near?.provider, "bitwarden");
   assert.equal(near?.y, 260 + 60);
+});
+
+test("Chrome's own dropdown is suppressed in the page only when the user opted in", () => {
+  assert.equal(maySuppressChromeAutofill({ allowed: false }), false);
+  assert.equal(maySuppressChromeAutofill({ allowed: true }), true);
+  // Pure-browser: the script rewrites login fields to one-time-code and keeps the original
+  // value under the marker attribute; no OS-level keystrokes anywhere.
+  assert.match(CHROME_AUTOFILL_SUPPRESSION_SCRIPT, /one-time-code/);
+  assert.match(CHROME_AUTOFILL_SUPPRESSION_SCRIPT, new RegExp(AUTOFILL_SUPPRESSED_ATTR));
+  assert.match(CHROME_AUTOFILL_SUPPRESSION_SCRIPT, /type === "password"/);
+  assert.equal(AUTOFILL_SUPPRESSED_ATTR, "data-signin-autofill");
 });
 
 test("the answer is clicked only when the user opted in", () => {

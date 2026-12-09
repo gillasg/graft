@@ -3,7 +3,13 @@ import { readUseClientModel, writeUseClientModel } from "./mcp-sampling.js";
 
 // `graft settings`: read or change Graft's agent settings in the connected Chrome. Screen recorders
 // (Graft Recorder) switch these on for a recording and restore them after; keep the names.
-const FLAGS = ["agentInFront", "hideAgentCursor", "recordAgentTabs", "humanLikeInput"];
+const FLAGS = [
+  "agentInFront",
+  "hideAgentCursor",
+  "recordAgentTabs",
+  "humanLikeInput",
+  "passwordManagerAutofill",
+];
 const VIEWS = ["auto", "split", "thumbnails"];
 // mcpUseClientModel is Graft's own setting, stored next to its data (no Chrome needed).
 const LOCAL_FLAGS = ["mcpUseClientModel"];
@@ -13,9 +19,11 @@ export const settingsUsage = `  settings [get]                the agent settings
    settings set key=value ...    agentInFront=true|false hideAgentCursor=true|false
                                  recordAgentTabs=true|false
                                  humanLikeInput=true|false
+                                 passwordManagerAutofill=true|false
                                  agentTabView=auto|split|thumbnails
                                  mcpUseClientModel=true|false
 humanLikeInput is off by default (faster). Set it true, or GRAFT_HUMAN_INPUT=1, for a stealth run.
+passwordManagerAutofill lets Graft click the first suggestion in your own password-manager menu (Proton Pass, 1Password, Bitwarden) on a sign-in form and suppresses Chrome's own dropdown while doing so; off unless you turn it on.
 mcpUseClientModel prefers the calling agent's model for Graft's own calls over MCP.`;
 
 export async function settingsCommand(client: GraftClient, rest: string[]): Promise<number> {

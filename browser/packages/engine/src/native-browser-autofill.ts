@@ -99,6 +99,47 @@ export function mayClickAutofill(
   return settings.allowed === true && Boolean(menu);
 }
 
+/** Marks a login field whose autocomplete Graft rewrote (see the suppression script below). */
+export const AUTOFILL_SUPPRESSED_ATTR = "data-signin-autofill";
+
+/**
+ * Whether Chrome's own saved-login dropdown may be suppressed on a sign-in form. Only when the
+ * user opted in to password-manager autofill: then their manager's menu, not Chrome's dropdown,
+ * is what should appear when a login field takes focus.
+ */
+export function maySuppressChromeAutofill(settings: { allowed: boolean }): boolean {
+  return settings.allowed === true;
+}
+
+// Pure-browser suppression (no OS-level keystrokes): mark every visible login field with
+// autocomplete="one-time-code" before it is focused, so Chrome shows no native saved
+// email/password dropdown over the user's password manager (Proton Pass, 1Password,
+// Bitwarden). The original value is kept in AUTOFILL_SUPPRESSED_ATTR and the sign-in scan
+// treats a marked text field as the username field, never as a one-time-code field. The mark
+// lasts until the page next loads; there is deliberately no restore step and no OS-HID
+// fallback. Returns how many fields were marked.
+export const CHROME_AUTOFILL_SUPPRESSION_SCRIPT = `(() => {
+  const shown = (el) => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && !el.disabled;
+  };
+  const login = (el) =>
+    el.type === "password" ||
+    el.type === "email" ||
+    (["text", "tel", ""].includes(el.type) &&
+      Number(el.maxLength) !== 1 &&
+      (/username|email/.test(el.autocomplete || "") ||
+        /user|email|login/i.test((el.name || "") + " " + (el.id || ""))));
+  const fields = [...document.querySelectorAll("input")].filter(shown).filter(login);
+  for (const el of fields) {
+    if (!el.hasAttribute("${AUTOFILL_SUPPRESSED_ATTR}"))
+      el.setAttribute("${AUTOFILL_SUPPRESSED_ATTR}", el.getAttribute("autocomplete") || "");
+    el.setAttribute("autocomplete", "one-time-code");
+  }
+  return fields.length;
+})()`;
+
 // Reads only geometry: the frame's URL, position and size. No frame's content is touched, so no
 // suggestion label or credential is ever read.
 const AUTOFILL_SCAN = `(() => {

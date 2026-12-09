@@ -5,6 +5,7 @@
 // survives a service worker restart, never touches disk and is closed to pages and the sandbox),
 // and expire: a one-time code after 5 minutes, a password after 12 hours. Payment card numbers
 // (spaced or dashed, Luhn-checked) are removed whether or not they were remembered.
+import { maskTokenPatterns } from "./token-patterns.js";
 
 const KEY = "graft-secrets";
 const MAX = 200;
@@ -107,10 +108,14 @@ function luhn(digits: string): boolean {
   return sum % 10 === 0;
 }
 
+// Token shapes live in token-patterns.ts (pure, so the realm program can share it);
+// re-exported here because this module is where step-output scrubbing happens.
+export { maskTokenPatterns } from "./token-patterns.js";
+
 export function hideSecrets(text: string): string {
   if (!text) return text;
   expire();
-  let out = hideCards(text);
+  let out = maskTokenPatterns(hideCards(text));
   for (const value of secrets.keys()) {
     // A numeric code also appears as an id in link paths (/p/311738); only the query keeps it.
     const replace = (part: string) => {
