@@ -237,7 +237,7 @@ export const EFFECTS = [
   {
     name: "tab.front",
     call: "page.bringToFront()",
-    does: "shows a tab: opens its folded agent group, makes it active and focuses its window",
+    does: "shows a tab: opens its folded agent group, makes it active and focuses its window (in background mode a normal run's request is held back with heldInBackground: true instead of stealing focus)",
     needs: [],
     errors: ["INVALID_TARGET", "TARGET_LOST"],
   },

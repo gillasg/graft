@@ -9,6 +9,12 @@ export {
 export { SnapshotShareButton } from "./snapshot-share.js";
 export { RemixSettings, REMIX_SETTING_KEY } from "./remix-settings.js";
 export { FirstRunSetup, MacLauncherCard, setupChecks, type SetupCheck } from "./first-run-setup.js";
+export {
+  SetupReadinessSettings,
+  setupReadinessCards,
+  type ReadinessCard,
+  type ReadinessCardKey,
+} from "./setup-readiness.js";
 export { DraftPreviewCard, parseDraftPreview, type DraftPreview } from "./draft-preview.js";
 export {
   PERMISSION_CHANGED_EVENT,
@@ -146,5 +152,11 @@ export {
   type PrivacyState,
 } from "./privacy-settings.js";
 export { FormsSettings, fieldLabel, type FormField } from "./forms-settings.js";
-export { piSlashCommandsKey, showThinkingKey, useAgentFlag } from "./agent-tab-view.js";
+export {
+  backgroundModeKey,
+  passwordManagerAutofillKey,
+  piSlashCommandsKey,
+  showThinkingKey,
+  useAgentFlag,
+} from "./agent-tab-view.js";
 export { WaitingOnYou, type WaitingItem, type WaitingProps } from "./side-panel-waiting.js";

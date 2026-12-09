@@ -1,4 +1,5 @@
 import { withLock } from "./native-browser-scheduler.js";
+import { mayBringToFront, type FocusPolicy } from "./native-browser-focus.js";
 
 /** The parts of the chrome APIs page.bringToFront() uses, so tests can pass their own. */
 export interface FrontApi {
@@ -10,8 +11,11 @@ export interface FrontApi {
 export interface FrontResult {
   tabId: number;
   windowId: number;
-  active: true;
+  /** False only when background mode held this request back instead of focusing the tab. */
+  active: boolean;
   expanded: boolean;
+  /** Background mode kept the tab where it was; the caller asked for no focus, so nothing failed. */
+  heldInBackground?: boolean;
 }
 
 /** The tab id a page.bringToFront() request names: its bound target, or a bare tabId. */
@@ -31,15 +35,21 @@ function frontTabId(request: object): number {
  * page.bringToFront(): the person sees that tab. Its agent group is opened if it was folded away,
  * the tab becomes the active one and its window comes forward. Groups fold away again by
  * themselves once the person leaves the tab (native-browser-group-placement.ts).
+ * In background mode a normal run's request is held back instead: the tab stays put and the
+ * result says so, so a background run never yanks Chrome to the front. Callers pass the
+ * current policy; with none given the call itself is the explicit request and it fronts.
  */
 export async function bringTabToFront(
   request: object,
   api: FrontApi = chrome as unknown as FrontApi,
+  policy?: FocusPolicy,
 ): Promise<FrontResult> {
   const tabId = frontTabId(request);
   const tab = await api.tabs.get(tabId).catch(() => undefined);
   if (!tab) throw new Error(`TARGET_LOST: tab ${tabId} is closed`);
   const windowId = tab.windowId;
+  if (policy && !mayBringToFront(policy))
+    return { tabId, windowId, active: false, expanded: false, heldInBackground: true };
   return withLock(`window:${windowId}`, async () => {
     let expanded = false;
     const groupId = tab.groupId ?? -1;

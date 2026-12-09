@@ -15,6 +15,7 @@ import { resetWelcome } from "./new-user-welcome.js";
 import { PrivacySettings } from "./privacy-settings.js";
 import { PermissionModeSettings } from "./permission-mode-control.js";
 import { MacLauncherCard } from "./first-run-setup.js";
+import { SetupReadinessSettings } from "./setup-readiness.js";
 import { RemixSettings } from "./remix-settings.js";
 import { platformName } from "./platform.js";
 import { ActionRow, MenuRow, SettingsGroup, SwitchRow, ValueRow } from "./settings-list.js";
@@ -26,6 +27,11 @@ type Theme = "dark" | "midnight" | "light" | "system";
 export function SettingsPanel(props: ManagementSurfaceProps): ReactElement {
   return (
     <div className="settings-groups">
+      <SetupReadinessSettings
+        connected={/^connected/i.test(props.connectionLabel)}
+        missingChromeFlags={props.missingChromeFlags}
+        platform={platformName}
+      />
       <AppearanceSettings {...props} />
       <SettingsGroup
         title="Agent permissions"

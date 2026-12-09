@@ -227,7 +227,13 @@ function resetHarness() {
   calls.length = 0;
   frameTree = {};
   human.setHumanInputEnabled(false);
-  configureEngine({ hideAgentCursor: async () => true, agentGlow: async () => false });
+  // Foreground allowed here: this suite exercises every CDP call, paste's bringToFront included.
+  // Background mode holding it back is pinned in bring-to-front.test.mjs.
+  configureEngine({
+    hideAgentCursor: async () => true,
+    agentGlow: async () => false,
+    backgroundMode: async () => false,
+  });
 }
 
 async function runCase(item) {
