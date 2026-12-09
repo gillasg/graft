@@ -113,9 +113,33 @@ const PAGE_BODY = `
   // and the closed shadow root hides everything inside it. The painter finds its own host by a
   // non-enumerable expando instead (invisible to other worlds, and unfathomable without a host).
   var host, created = false;
-  var kids = (document.documentElement || document.body).children;
-  for (var hi = 0; hi < kids.length; hi++) {
-    if (kids[hi].__cursorSurface) { host = kids[hi]; break; }
+  // The host mounts under documentElement, but a page (or the browser, mid-parse) can reparent it
+  // under body: look in both roots, or a second paint would mount a duplicate beside the first.
+  var allHosts = function () {
+    var found = [];
+    var roots = [document.documentElement, document.body];
+    for (var r = 0; r < roots.length; r++) {
+      var rootEl = roots[r];
+      if (!rootEl || (r === 1 && rootEl === roots[0])) continue;
+      var kids = rootEl.children;
+      for (var hi = 0; hi < kids.length; hi++) if (kids[hi].__cursorSurface) found.push(kids[hi]);
+    }
+    return found;
+  };
+  var findHost = function () {
+    var all = allHosts();
+    return all.length ? all[0] : null;
+  };
+  host = findHost();
+  if (host) {
+    // A racing paint or a page remount can leave a second host beside this one: take the
+    // duplicates down (listeners included) so no orphan pill survives beside the live one.
+    var extras = allHosts();
+    for (var di = 0; di < extras.length; di++) {
+      if (extras[di] === host) continue;
+      if (extras[di].__s && extras[di].__s.teardown) extras[di].__s.teardown();
+      extras[di].remove();
+    }
   }
   if (!host) {
     created = true;
@@ -199,16 +223,25 @@ const PAGE_BODY = `
         opacity: state.cursor.style.opacity
       });
     };
+    // Everything a host attached to the page and the bus leaves together when it does: the
+    // removal fade's timer calls this at the moment the host actually leaves (a paint racing
+    // the fade cancels that timer and keeps the listeners), and the rest path calls it too.
+    state.teardown = function () {
+      clearTimeout(state.restTimer);
+      clearTimeout(state.hide); clearTimeout(state.keysHide); clearInterval(state.type);
+      clearInterval(state.needsTick); clearTimeout(state.idle);
+      cancelAnimationFrame(state.frame);
+      if (state.restWatch) state.restWatch.disconnect();
+      bus.removeEventListener(COMMAND_EVENT, state.onCommand);
+      bus.removeEventListener(OWNER_EVENT, state.onOwner);
+      removeEventListener("scroll", state.place, { capture: true });
+    };
     state.restSoon = function () {
       clearTimeout(state.restTimer);
       state.restTimer = setTimeout(function () {
         if (state.shown()) return;
-        state.restWatch.disconnect();
-        cancelAnimationFrame(state.frame);
-        clearTimeout(state.hide); clearTimeout(state.keysHide); clearInterval(state.type);
         bus.dispatchEvent(new CustomEvent(STATE_EVENT, { detail: { present: false } }));
-        bus.removeEventListener(COMMAND_EVENT, state.onCommand);
-        bus.removeEventListener(OWNER_EVENT, state.onOwner);
+        state.teardown();
         host.remove();
       }, 1200);
     };
@@ -236,8 +269,16 @@ const PAGE_BODY = `
       holdPill(state);
     };
     bus.addEventListener(OWNER_EVENT, state.onOwner);
-    (document.documentElement || document.body).append(host);
+    var mount = document.documentElement || document.body;
+    if (mount) mount.append(host);
     state.place();
+  }
+  // A paint racing a removal fade revives the host whole: cancel the fade and its timer, or the
+  // new cursor and pill would paint into a host already fading to nothing.
+  if (host.__cursorRemoveTimer !== undefined) {
+    clearTimeout(host.__cursorRemoveTimer);
+    host.__cursorRemoveTimer = undefined;
+    host.style.opacity = "";
   }
   var s = host.__s;
   s.orb = bus.overlayOwnsPill === true;
@@ -372,6 +413,12 @@ const PAGE_BODY = `
   }
   function paintCaption(state, next) {
     state.captionAt = Date.now();
+    // A caption is the agent acting in this tab, pointer step or not (a read, a navigation, a
+    // wait for a code): its pill never shows without the cursor beside it, and the settle back
+    // to Working keeps the two together until the agent lets go.
+    state.agent = true;
+    state.cursorShown = true;
+    state.cursor.style.opacity = "1";
     var text = String(next.caption).slice(0, next.needs ? 300 : 120);
     if (state.orb) bus.dispatchEvent(new CustomEvent(CAPTION_EVENT, { detail: { text: text, needs: Boolean(next.needs) } }));
     clearTimeout(state.hide); clearInterval(state.type);
@@ -437,9 +484,8 @@ const PAGE_BODY = `
     state.pill.style.top = (at.y - y) + "px";
   }
   function hostFor(state) {
-    var kids = (document.documentElement || document.body).children;
-    for (var i = 0; i < kids.length; i++) if (kids[i].__s === state) return kids[i];
-    return null;
+    var found = findHost();
+    return found && found.__s === state ? found : null;
   }
   function rest(state, node) {
     state.agent = false;

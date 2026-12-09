@@ -37,7 +37,15 @@ export function toRealm(op: Record<string, unknown>, maxMs = OP_MAX_MS): Promise
       reject(new Error("INTERNAL: browser runtime did not respond; runtime reset"));
     }, maxMs);
     pending.set(opId, { resolve, reject, timer });
-    link.send(JSON.stringify({ kind: REALM_OP, opId, op }));
+    try {
+      link.send(JSON.stringify({ kind: REALM_OP, opId, op }));
+    } catch (error) {
+      // A send that throws never reaches the realm: drop the waiter and its timer instead
+      // of leaving both behind for the full operation budget.
+      pending.delete(opId);
+      clearTimeout(timer);
+      reject(error);
+    }
   });
 }
 

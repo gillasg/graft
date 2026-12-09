@@ -33,19 +33,57 @@ export function handleCoreAttentionMessage(candidate: unknown): boolean {
   if (claim.data.granted) void notify(claim.data.chatId, claim.data.title, claim.data.summary);
   return true;
 }
+const SWEEP_PREFIXES = [
+  "graft-chat-working-",
+  "piper-unread-",
+  "graft-completion-id-",
+  "graft-asking-",
+] as const;
+
+/** The chats whose agent cursor and pill must go: every chat this heartbeat reports idle (and
+ * not asking), plus every chat it no longer reports that an earlier snapshot left in session
+ * storage. Keyed on what the daemon says now, never on a remembered transition, so a worker
+ * restart, a vanished chat and a run that ended while nobody listened all sweep on the first
+ * snapshot that can see them. */
+export function sweepChatIds(
+  chats: readonly { chatId: string; working: boolean; asking?: string | null | undefined }[],
+  existing: Record<string, unknown>,
+): string[] {
+  const sweep: string[] = [];
+  const seen = new Set<string>();
+  const add = (chatId: string): void => {
+    if (!seen.has(chatId)) {
+      seen.add(chatId);
+      sweep.push(chatId);
+    }
+  };
+  const reported = new Set<string>();
+  for (const chat of chats) {
+    reported.add(chat.chatId);
+    if (!chat.working && !chat.asking) add(chat.chatId);
+  }
+  for (const key of Object.keys(existing)) {
+    const prefix = SWEEP_PREFIXES.find((candidate) => key.startsWith(candidate));
+    if (!prefix) continue;
+    const chatId = key.slice(prefix.length);
+    if (!reported.has(chatId)) add(chatId);
+  }
+  return sweep;
+}
+
 async function mirror(
   snapshot: ReturnType<typeof CoreAttentionSnapshotSchema.parse>,
 ): Promise<void> {
   const existing = await chrome.storage.session.get(null);
+  // The heartbeat's idle and vanished chats lose their working surface at once. The sweep is
+  // a no-op for a chat with nothing painted, so reporting it on every snapshot is cheap.
+  for (const chatId of sweepChatIds(snapshot.chats, existing)) void clearAgentCursors(chatId);
   const values: Record<string, string> = {};
   for (const chat of snapshot.chats) {
     if (chat.asking) {
       values["graft-asking-" + chat.chatId] = chat.asking;
       if (existing["graft-asking-" + chat.chatId] !== chat.asking) void presentAsk(chat.chatId);
     }
-    // The turn is over: the agent cursor leaves its tabs.
-    if (!chat.working && existing["graft-chat-working-" + chat.chatId] === "working")
-      void clearAgentCursors(chat.chatId);
     values["graft-chat-working-" + chat.chatId] = chat.working ? "working" : "idle";
     if (chat.completionId) values["graft-completion-id-" + chat.chatId] = chat.completionId;
     if (chat.unread && chat.completionId) {
@@ -54,10 +92,7 @@ async function mirror(
     }
   }
   const stale = Object.keys(existing).filter(
-    (key) =>
-      ["graft-chat-working-", "piper-unread-", "graft-completion-id-", "graft-asking-"].some(
-        (prefix) => key.startsWith(prefix),
-      ) && !(key in values),
+    (key) => SWEEP_PREFIXES.some((prefix) => key.startsWith(prefix)) && !(key in values),
   );
   if (stale.length) await chrome.storage.session.remove(stale);
   await chrome.storage.session.set(values);

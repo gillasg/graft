@@ -48,7 +48,11 @@ function page(t) {
   const apply = new Function("return " + cursorFunctionSource())();
   const paint = (update) => apply(update, CURSOR_TOKEN_CSS, CURSOR_MARK);
   const state = () => {
-    for (const child of document.documentElement.children) if (child.__s) return child.__s;
+    // The host may live under body (see the reparented-host test): look in both roots.
+    for (const root of [document.documentElement, document.body]) {
+      if (!root) continue;
+      for (const child of root.children) if (child.__s) return child.__s;
+    }
     return undefined;
   };
   return { paint, state, document };
@@ -146,6 +150,87 @@ test("the pill sits down-right of the tip and flips inside the viewport at the e
   assert.ok(parseFloat(s.pill.style.left) < 0, "flipped to the left of the tip");
   assert.ok(parseFloat(s.pill.style.top) < 0, "flipped above the tip");
   assert.ok(1270 + parseFloat(s.pill.style.left) >= 8, "still inside the viewport");
+});
+
+test("a non-pointer caption shows its cursor with the pill, never a pill alone", (t) => {
+  const { paint, state } = page(t);
+  // Attach paints the glow with glowOnly, which hides a cursor nobody has shown yet. The first
+  // step in the tab is then a read (no pointer point): its caption must bring the cursor too.
+  paint({ glow: true, glowOnly: true });
+  paint({ caption: "Reading the page", soft: true });
+  const s = state();
+  assert.equal(pillOn(s), true, "the read's pill is up");
+  assert.equal(s.cursorShown, true, "the cursor is shown with its pill");
+  assert.equal(s.cursor.style.opacity, "1");
+  assert.equal(s.agent, true, "a caption from the agent's step is the agent driving");
+  // The caption's moment passes: the pill settles to Working beside the shown cursor.
+  t.mock.timers.tick(6100);
+  assert.equal(pillOn(s), true);
+  assert.equal(s.text.textContent, "Working");
+  assert.equal(s.cursor.style.opacity, "1", "never a pill without its cursor");
+  // The terminal release takes pill and cursor presentation away together.
+  paint({ release: true });
+  assert.equal(pillOn(s), false);
+});
+
+test("a paint landing during the removal fade cancels the fade instead of vanishing under it", (t) => {
+  const { paint, state, document } = page(t);
+  paint({ x: 400, y: 300, caption: "Working" });
+  const s = state();
+  const host = [...document.documentElement.children].find((child) => child.__s === s);
+  // The worker's removal fades the host out over 320ms; a fresh paint in that window (a step
+  // racing the end of a run) must revive the whole host, not paint into an invisible one.
+  host.style.opacity = "0";
+  host.__cursorRemoveTimer = setTimeout(() => host.remove(), 320);
+  paint({ x: 500, y: 320, caption: "Working again" });
+  t.mock.timers.tick(400);
+  assert.ok(
+    [...document.documentElement.children].includes(host),
+    "the host survived the fade it cancelled",
+  );
+  assert.equal(host.style.opacity, "", "the fade-out is undone");
+  assert.equal(s.text.textContent, "Working again");
+  assert.equal(pillOn(s), true);
+});
+
+test("a host reparented under body is reused, not duplicated, by the next paint", (t) => {
+  const { paint, state, document } = page(t);
+  paint({ x: 400, y: 300, caption: "Working" });
+  const s = state();
+  const host = [...document.documentElement.children].find((child) => child.__s === s);
+  // The browser or the page itself can move the host under <body> between paints (mount during
+  // parse, a framework clearing documentElement's children). The painter must find it there.
+  document.body.append(host);
+  paint({ x: 500, y: 320, caption: "Still working" });
+  const hosts = [...document.documentElement.children, ...document.body.children].filter(
+    (child) => child.__cursorSurface,
+  );
+  assert.equal(hosts.length, 1, "one host on the page, not a duplicate beside the moved one");
+  assert.equal(hosts[0], host);
+  assert.equal(state(), s, "the same painter state carries on");
+  assert.equal(s.text.textContent, "Still working");
+  assert.equal(pillOn(s), true);
+});
+
+test("a duplicate host beside the reused one is taken down with its listeners", (t) => {
+  const { paint, state, document } = page(t);
+  paint({ x: 400, y: 300, caption: "Working" });
+  const s = state();
+  let tornDown = false;
+  const duplicate = document.createElement("div");
+  Object.defineProperty(duplicate, "__cursorSurface", { value: true });
+  duplicate.__s = {
+    teardown: () => {
+      tornDown = true;
+    },
+  };
+  document.body.append(duplicate);
+  paint({ x: 500, y: 320, caption: "Still working" });
+  assert.equal(tornDown, true, "the duplicate's listeners leave with its host");
+  assert.equal(duplicate.parentNode, null, "no second host stays up beside the live one");
+  assert.equal(state(), s, "the live host is the one that was reused");
+  assert.equal(s.text.textContent, "Still working");
+  assert.equal(pillOn(s), true);
 });
 
 test("the pill hugs its words and never docks away from the cursor", () => {

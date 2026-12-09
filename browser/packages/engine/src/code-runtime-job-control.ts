@@ -18,6 +18,7 @@ import {
 } from "./code-runtime-jobs.js";
 import { DROPPED_JOB_REASON, jobIdOf, missingJob } from "./code-job-record.js";
 import { agentTabSummary, reapChatPopups } from "./native-browser-tab-cleanup.js";
+import { clearAgentCursors } from "./native-browser-cursor.js";
 
 export async function jobCall(cell: Cell, request: Record<string, unknown>): Promise<unknown> {
   const action = String(request.action ?? "status");
@@ -49,6 +50,7 @@ export async function jobCall(cell: Cell, request: Record<string, unknown>): Pro
       clearJobTimer(job);
       await stopJob(job);
       await saveJobs();
+      sweepFinishedJob(job);
     }
     return jobState(job);
   }
@@ -131,6 +133,7 @@ function watchJob(job: Job): void {
       job.error =
         "the job's realm stopped answering (browser or worker restarted); browser.job.resume continues from the last finished item";
       void saveJobs();
+      sweepFinishedJob(job);
     }, budget),
   );
 }
@@ -159,6 +162,7 @@ async function resumeJob(cell: Cell, job: Job): Promise<unknown> {
     job.status = "complete";
     job.done = true;
     await saveJobs();
+    sweepFinishedJob(job);
     return jobState(job);
   }
   const remaining = job.items.slice(offset);
@@ -168,12 +172,24 @@ async function resumeJob(cell: Cell, job: Job): Promise<unknown> {
   delete job.error;
   await saveJobs();
   const spec = jobSpec(job, remaining, offset);
-  await toRealm({
-    kind: "job",
-    jobId: job.run.cellId,
-    chatId: cell.run.chatId,
-    spec,
-  });
+  try {
+    await toRealm({
+      kind: "job",
+      jobId: job.run.cellId,
+      chatId: cell.run.chatId,
+      spec,
+    });
+  } catch (error) {
+    // The realm never took the resume: the job is lost (and resumable again), not running
+    // forever with no watch timer, and its tabs' pill leaves with it.
+    job.status = "lost";
+    job.done = true;
+    job.finishedAt = Date.now();
+    job.error = String(error instanceof Error ? error.message : error);
+    void saveJobs();
+    sweepFinishedJob(job);
+    throw error;
+  }
   watchJob(job);
   return jobState(job);
 }
@@ -282,10 +298,20 @@ async function startJob(cell: Cell, request: Record<string, unknown>): Promise<u
     job.error = String(error);
     clearJobTimer(job);
     await saveJobs();
+    sweepFinishedJob(job);
     throw error;
   }
   watchJob(job);
   return { jobId, status: "running", total: items.length, mode: job.mode };
+}
+
+/** A job's end is a terminal path for its tabs: once no sibling job of the chat is running,
+ * the cursor and pill its steps painted leave with it instead of waiting for the chat to idle. */
+function sweepFinishedJob(finished: Job): void {
+  const sibling = [...jobs.values()].some(
+    (job) => job !== finished && job.run.chatId === finished.run.chatId && job.status === "running",
+  );
+  if (!sibling) void clearAgentCursors(finished.run.chatId);
 }
 
 /** The offscreen document dropped a job realm before it finished. The record stays, and says why. */
@@ -299,6 +325,7 @@ export function loseJob(message: Record<string, unknown>): void {
     typeof message.error === "string" && message.error ? message.error : DROPPED_JOB_REASON;
   clearJobTimer(job);
   void saveJobs();
+  sweepFinishedJob(job);
 }
 
 export function finishJob(message: Record<string, unknown>): void {
@@ -317,15 +344,19 @@ export function finishJob(message: Record<string, unknown>): void {
   job.calls.clear();
   void saveJobs();
   void reapChatPopups(job.run.chatId);
+  sweepFinishedJob(job);
 }
 
 export function cancelJobs(chatId: string): void {
+  let cancelled = false;
   for (const job of jobs.values())
     if (job.run.chatId === chatId && job.status === "running") {
       job.status = "cancelled";
       job.finishedAt = Date.now();
       job.error = "Browser job cancelled";
       clearJobTimer(job);
+      cancelled = true;
     }
   void saveJobs();
+  if (cancelled) void clearAgentCursors(chatId);
 }
