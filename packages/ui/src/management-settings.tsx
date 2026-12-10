@@ -4,14 +4,12 @@ import {
   hideAgentCursorKey,
   humanLikeInputKey,
   piSlashCommandsKey,
-  recordAgentTabsKey,
   showThinkingKey,
   useAgentFlag,
 } from "./agent-tab-view.js";
 import type { ReactElement } from "react";
 import type { ManagementSurfaceProps } from "./management-surface-props.js";
 import { ORB_REDUCE_MOTION_KEY, ORB_SOUNDS_KEY } from "./orb-prefs.js";
-import { resetWelcome } from "./new-user-welcome.js";
 import { PrivacySettings } from "./privacy-settings.js";
 import { PermissionModeSettings } from "./permission-mode-control.js";
 import { MacLauncherCard } from "./first-run-setup.js";
@@ -20,18 +18,19 @@ import { RemixSettings } from "./remix-settings.js";
 import { platformName } from "./platform.js";
 import { ActionRow, MenuRow, SettingsGroup, SwitchRow, ValueRow } from "./settings-list.js";
 
-// General settings. Sign-in and Blocked sites have their own sections in the Settings menu.
+// Two of Manage's four tabs live here. Browser & Privacy is everything about how Graft runs in
+// this browser (appearance, agent tabs, the pill, permissions, privacy, other agents).
+// Setup / Health is readiness and the helper. Provider sign-ins and API keys have their own
+// top-level tab (ModelAccounts), and My Details folds into Browser & Privacy in home-surface.
+// Pruned from this surface: the "Record agent tabs" switch (screen recorders set it with
+// `graft settings set recordAgentTabs=true` or `graft record --tabs`; the flag stays) and the
+// "Welcome — Show again" action (the first-run welcome still greets new users).
 
 type Theme = "dark" | "midnight" | "light" | "system";
 
-export function SettingsPanel(props: ManagementSurfaceProps): ReactElement {
+export function BrowserPrivacySettings(props: ManagementSurfaceProps): ReactElement {
   return (
     <div className="settings-groups">
-      <SetupReadinessSettings
-        connected={/^connected/i.test(props.connectionLabel)}
-        missingChromeFlags={props.missingChromeFlags}
-        platform={platformName}
-      />
       <AppearanceSettings {...props} />
       <SettingsGroup
         title="Agent permissions"
@@ -40,7 +39,6 @@ export function SettingsPanel(props: ManagementSurfaceProps): ReactElement {
         <PermissionModeSettings />
       </SettingsGroup>
       <ChatSettings />
-      <MacLauncherCard platform={platformName} />
       <RemixSettings />
       <AgentTabSettings />
       {props.privacy && <PrivacySettings {...props.privacy} />}
@@ -48,7 +46,20 @@ export function SettingsPanel(props: ManagementSurfaceProps): ReactElement {
         {...(props.outsideContext !== undefined ? { outsideContext: props.outsideContext } : {})}
         {...(props.onOutsideContext ? { onOutsideContext: props.onOutsideContext } : {})}
       />
+    </div>
+  );
+}
+
+export function SetupHealthSettings(props: ManagementSurfaceProps): ReactElement {
+  return (
+    <div className="settings-groups">
+      <SetupReadinessSettings
+        connected={/^connected/i.test(props.connectionLabel)}
+        missingChromeFlags={props.missingChromeFlags}
+        platform={platformName}
+      />
       <HelperSettings connectionLabel={props.connectionLabel} />
+      <MacLauncherCard platform={platformName} />
       <DeveloperOptions />
     </div>
   );
@@ -85,15 +96,6 @@ function AppearanceSettings(props: ManagementSurfaceProps): ReactElement {
         checked={sounds}
         onChange={setSounds}
       />
-      <ActionRow
-        label="Welcome"
-        detail="The one-line introduction and example tasks from your first day."
-        action="Show again"
-        onClick={() => {
-          resetWelcome();
-          location.assign("home.html");
-        }}
-      />
     </SettingsGroup>
   );
 }
@@ -123,10 +125,8 @@ function ChatSettings(): ReactElement {
 }
 
 function AgentTabSettings(): ReactElement {
-  // These three switches are relied on by screen recorders (Graft Recorder); keep them.
   const [inFront, setInFront] = useAgentFlag(agentInFrontKey);
   const [hideCursor, setHideCursor] = useAgentFlag(hideAgentCursorKey);
-  const [record, setRecord] = useAgentFlag(recordAgentTabsKey);
   const [humanLike, setHumanLike] = useAgentFlag(humanLikeInputKey);
   return (
     <SettingsGroup title="Agent tabs">
@@ -141,12 +141,6 @@ function AgentTabSettings(): ReactElement {
         detail="For screen recorders that draw their own."
         checked={hideCursor}
         onChange={setHideCursor}
-      />
-      <SwitchRow
-        label="Record agent tabs"
-        detail="Keeps a recording of every tab a chat works in, for screen recorders."
-        checked={record}
-        onChange={setRecord}
       />
       <SwitchRow
         label="Human-like mouse and typing"

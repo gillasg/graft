@@ -322,6 +322,8 @@ export const ManagementSiteSchema = z
       .max(40)
       .optional(),
     abilities: z.array(ManagementAbilitySchema).max(100),
+    /** The site's readable SKILL.md text, as saved. Omitted when the site has none yet. */
+    skillText: z.string().max(20_000).optional(),
   })
   .strict();
 

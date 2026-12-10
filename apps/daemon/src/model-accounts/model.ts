@@ -17,7 +17,7 @@ export async function defaultModel(
     available[0];
   if (!model)
     throw new Error(
-      "No AI model is connected. Run `graft login`, or sign in from Graft's Models page (Settings → Models).",
+      "No AI model is connected. Run `graft login`, or sign in from Graft's Providers & API Keys page.",
     );
   return { models, model };
 }

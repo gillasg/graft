@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AbilitiesPanel, SiteFacts, SitesPage, siteEntries, siteSummary } from "@graft/ui";
+import {
+  AbilitiesPanel,
+  SiteFacts,
+  SiteSkillSection,
+  SitesPage,
+  siteEntries,
+  siteSummary,
+} from "@graft/ui";
 
 // A real render of the two management pages: server-rendered React with a fixture snapshot, so a
 // broken prop, a missing import or a template that throws fails here, not only in the browser.
@@ -61,6 +68,7 @@ const snapshot = {
       sessionSavedAt: new Date().toISOString(),
       recording: false,
       suggestions: ["Add a search operation"],
+      skillText: "# shop.example\n\nSearch with the box at input[name=q]; results are rows.",
       notes: [{ kind: "selector", key: "search", value: "input[name=q]" }],
       abilities: [
         {
@@ -79,7 +87,7 @@ const snapshot = {
 };
 
 const props = {
-  section: "automations",
+  section: "skills",
   snapshot,
   selectedChatId: chat.chatId,
   loading: false,
@@ -125,6 +133,20 @@ test("code ways are marked with their source, and site notes render as facts", (
   assert.match(notes, /selector/);
   assert.match(notes, /search/);
   assert.match(notes, /input\[name=q\]/);
+});
+
+test("clicking a site shows its actual saved skill text, not just counts", () => {
+  globalThis.location = { hash: "#sites?host=shop.example", search: "" };
+  try {
+    const html = renderToStaticMarkup(createElement(SitesPage, { ...props, section: "sites" }));
+    assert.match(html, /class="site-skill-text"/);
+    assert.match(html, /Search with the box at input\[name=q\]; results are rows\./);
+  } finally {
+    delete globalThis.location;
+  }
+  const empty = renderToStaticMarkup(createElement(SiteSkillSection, {}));
+  assert.match(empty, /No saved skill text for this site yet/);
+  assert.doesNotMatch(empty, /site-skill-text/);
 });
 
 test("a site's entry joins its mapped API, routines and block rule", () => {

@@ -4,7 +4,7 @@ import type { ManagementActionName, ManagementSection } from "./management-types
 
 export interface ManagementSurfaceProps {
   section: ManagementSection;
-  /** Shown inside another page (Settings, Advanced): a small section heading, not the page's. */
+  /** Shown inside another page (Browser & Privacy, Setup / Health): no heading of its own. */
   subsection?: boolean;
   snapshot: ManagementSnapshotDto | null;
   selectedChatId: string;
