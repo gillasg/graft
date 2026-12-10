@@ -10,10 +10,20 @@ import {
   type AxRef,
 } from "./native-browser-common.js";
 import type { BrowserElementTarget, BrowserTargetKey } from "@browserkit/protocol";
-import { collectAttributeHits, missMessage, type AttributeHit } from "./attribute-hint.js";
+import {
+  collectAttributeHits,
+  missMessage,
+  wantedText,
+  type AttributeHit,
+} from "./attribute-hint.js";
 import { labelAxMatches } from "./native-browser-label-ax.js";
 import { queryNodes, visibleNodes, scopedBackendIds } from "./native-browser-dom.js";
-import { ambiguousError, hiddenError, notFoundError } from "./native-browser-candidates.js";
+import {
+  ambiguousError,
+  hiddenError,
+  notFoundError,
+  queryMissCandidates,
+} from "./native-browser-candidates.js";
 import { collectFrameAx, discoverFrames, frameContext } from "./native-browser-frames.js";
 import { humanMouse } from "./native-browser-human-input.js";
 import { send } from "./cdp/send.js";
@@ -270,8 +280,13 @@ async function missedQuery(
   )
     .then((result) => attributeHits(result.result?.value))
     .catch(() => []);
+  // The DOM attribute hint names the almost-match; the a11y candidates (at most five,
+  // interactive roles) give the agent clickable ids for the same miss.
+  const tree = await getAxTree(debuggee).catch(() => []);
+  const candidates = queryMissCandidates(tree, wantedText(query));
   return new BrowserActionError("TARGET_NOT_FOUND", missMessage(query, hits), {
     target: { name: query.value },
+    ...(candidates.length ? { candidates } : {}),
   });
 }
 

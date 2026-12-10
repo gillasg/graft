@@ -7,6 +7,7 @@ import {
   nearestCandidates,
   notFoundError,
   openerCandidate,
+  queryMissCandidates,
 } from "../dist/native-browser-candidates.js";
 
 function node(id, role, name, extra = {}) {
@@ -99,6 +100,20 @@ test("a page with none of the role says so and offers other roles", () => {
   assert.match(error.detail, /The page has no button elements/);
   assert.equal(error.recovery.candidates[0].id, 20);
   assert.equal(error.recovery.candidates[0].role, "checkbox");
+});
+
+test("a query miss offers up to five similar visible controls (interactive only)", () => {
+  const tree = [
+    node(21, "heading", "Save changes"),
+    node(22, "button", "Save changes"),
+    node(23, "link", "Save later"),
+    node(24, "button", "Cancel"),
+  ];
+  const candidates = queryMissCandidates(tree, "Save changes");
+  assert.ok(candidates.length <= 5);
+  assert.equal(candidates[0].id, 22);
+  assert.ok(candidates.every((item) => item.id !== 21));
+  assert.deepEqual(queryMissCandidates(tree, ""), []);
 });
 
 test("a huge page is scanned only up to the cap", () => {

@@ -147,6 +147,12 @@ export function nearestCandidates(tree: AxNode[], role: string, name: string): E
   return rankNearest(tree, name, (found) => compatible(role, found));
 }
 
+/** The similar visible controls for a text/CSS query miss: interactive roles only, at most five. */
+export function queryMissCandidates(tree: AxNode[], wanted: string): ErrorCandidate[] {
+  if (!wanted.trim()) return [];
+  return rankNearest(tree, wanted, (found) => INTERACTIVE.has(found));
+}
+
 /** A page with none of the wanted role offers the closest names of any interactive role. */
 export function notFoundError(tree: AxNode[], role: string, name: string): BrowserActionError {
   const none = Boolean(role) && !hasRole(tree, role);

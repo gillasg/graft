@@ -71,7 +71,88 @@ export function missMessage(query: AttributeQuery, hits: readonly AttributeHit[]
   return hit ? `${head}; ${hit.where}: use ${hit.use}` : head;
 }
 
-function wantedText(query: AttributeQuery): string {
+/** The visible interactive controls closest to `wanted`, at most five. Page-side, self-contained. */
+export function collectSimilarControls(wanted: string): { role: string; name: string }[] {
+  const needle = String(wanted || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  if (!needle) return [];
+  const selector =
+    "button,a[href],input,select,textarea,[role=button],[role=link],[role=textbox],[role=searchbox],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=listbox],[role=tab],[role=menuitem],[role=option],[role=slider],[role=spinbutton]";
+  const nameOf = (el: Element): string =>
+    (
+      el.getAttribute("aria-label") ||
+      (el as HTMLElement).innerText ||
+      el.textContent ||
+      el.getAttribute("placeholder") ||
+      (el as HTMLInputElement).value ||
+      el.getAttribute("alt") ||
+      el.getAttribute("title") ||
+      ""
+    )
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 80);
+  const roleOf = (el: Element): string => {
+    const role = (el.getAttribute("role") || "").toLowerCase();
+    if (role) return role;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "a") return "link";
+    if (tag === "button") return "button";
+    if (tag === "input") {
+      const type = (el.getAttribute("type") || "text").toLowerCase();
+      if (type === "checkbox") return "checkbox";
+      if (type === "radio") return "radio";
+      if (type === "search") return "searchbox";
+      if (type === "button" || type === "submit") return "button";
+      return "textbox";
+    }
+    if (tag === "select") return "combobox";
+    return tag;
+  };
+  const visible = (el: Element): boolean => {
+    const node = el as HTMLElement;
+    const rect = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
+    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+    if (node.checkVisibility && !node.checkVisibility({ visibilityProperty: true })) return false;
+    const style = getComputedStyle(el);
+    return style.display !== "none" && style.visibility !== "hidden";
+  };
+  const score = (name: string): number => {
+    const lower = name.toLowerCase();
+    if (lower === needle) return 100;
+    if (lower.includes(needle) || needle.includes(lower)) return 80;
+    const words = new Set(needle.split(/\s+/).filter((word) => word.length > 1));
+    let shared = 0;
+    for (const word of lower.split(/\s+/)) if (words.has(word)) shared += 1;
+    return shared * 20;
+  };
+  const roots: (Document | ShadowRoot)[] = [document];
+  const elements: Element[] = [];
+  for (let index = 0; index < roots.length; index++) {
+    const root = roots[index];
+    if (!root) continue;
+    for (const el of root.querySelectorAll(selector)) {
+      elements.push(el);
+      const shadow = (el as HTMLElement).shadowRoot;
+      if (shadow) roots.push(shadow);
+      if (elements.length >= 400) break;
+    }
+    if (elements.length >= 400) break;
+  }
+  const ranked: { score: number; role: string; name: string }[] = [];
+  for (const el of elements) {
+    const name = nameOf(el);
+    if (!name || !visible(el)) continue;
+    const points = score(name);
+    if (points > 0) ranked.push({ score: points, role: roleOf(el), name });
+  }
+  ranked.sort((a, b) => b.score - a.score);
+  return ranked.slice(0, 5).map(({ role, name }) => ({ role, name }));
+}
+
+export function wantedText(query: AttributeQuery): string {
   if (query.by !== "css") return query.value;
   const match = /\[(?:placeholder|aria-label|name)\s*=\s*['"]?([^'"\]]+)['"]?\]/i.exec(query.value);
   return (match?.[1] ?? query.value).trim();

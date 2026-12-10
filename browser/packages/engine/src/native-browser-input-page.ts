@@ -108,17 +108,23 @@ function hitPoint(this: HTMLElement): PointerTarget {
     return best;
   }
   function describeAt(hit: Element): string {
+    // Name the layer that blocks the click, not the topmost pixel inside it: a dialog,
+    // menu or listbox covering the point is the element to close or act inside.
+    const layer =
+      hit.closest(
+        "dialog,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[aria-modal]",
+      ) ?? hit;
     const words = (
-      hit.getAttribute("aria-label") ||
-      hit.getAttribute("placeholder") ||
-      (hit as HTMLElement).innerText ||
-      hit.textContent ||
+      layer.getAttribute("aria-label") ||
+      layer.getAttribute("placeholder") ||
+      (layer as HTMLElement).innerText ||
+      layer.textContent ||
       ""
     )
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 60);
-    const role = hit.getAttribute("role") || hit.tagName.toLowerCase();
+    const role = layer.getAttribute("role") || layer.tagName.toLowerCase();
     return words ? `${role} "${words}"` : role;
   }
   const target = pointerTarget(this);
@@ -221,17 +227,21 @@ function framePoint(this: HTMLElement): {
     return best;
   }
   function describeAt(hit: Element): string {
+    const layer =
+      hit.closest(
+        "dialog,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[aria-modal]",
+      ) ?? hit;
     const words = (
-      hit.getAttribute("aria-label") ||
-      hit.getAttribute("placeholder") ||
-      (hit as HTMLElement).innerText ||
-      hit.textContent ||
+      layer.getAttribute("aria-label") ||
+      layer.getAttribute("placeholder") ||
+      (layer as HTMLElement).innerText ||
+      layer.textContent ||
       ""
     )
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 60);
-    const role = hit.getAttribute("role") || hit.tagName.toLowerCase();
+    const role = layer.getAttribute("role") || layer.tagName.toLowerCase();
     return words ? `${role} "${words}"` : role;
   }
   if (this.matches('input[type="file"]')) return { x: 0, y: 0, file: true };
