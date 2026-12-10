@@ -418,9 +418,10 @@ var browser = Object.freeze({
   }),
   // The sites on Chrome's new-tab page (most visited), no permission prompt beyond topSites.
   topSites: () => __call({topSites:"list"}),
-  // A page's article as clean Markdown, and a link's oEmbed preview; no tab (code-api-context).
+  // A page's article, a link's oEmbed preview and a whole page read; no tab unless read renders.
   article: (url, options) => __article(url, options),
   oembed: (url, options) => __oembed(url, options),
+  read: (url, options) => __readUrl(url, options),
   bookmarks: Object.freeze({
     search: (query, options = {}) => __call({bookmarks:"search", query, ...options}),
     tree: () => __call({bookmarks:"tree"}),

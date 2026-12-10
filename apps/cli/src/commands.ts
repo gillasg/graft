@@ -14,6 +14,7 @@ import { speedLine } from "./speed.js";
 import { converseCommands } from "./converse-commands.js";
 import { browserCommands } from "./browser-commands.js";
 import { fetchCommand } from "./fetch-cmd.js";
+import { readCommand } from "./read-cmd.js";
 import { liveCommand } from "./live-cmd.js";
 import { dataDirectory } from "./client.js";
 import type { DaemonHost } from "./host.js";
@@ -703,6 +704,7 @@ browserkit, rebuilds Graft, updates the native host and waits for the extension 
     ...graftOnlyCommands(host),
     ...browsersCommands(host),
     fetchCommand(host),
+    readCommand(host),
     liveCommand(host),
     eventsCommand(),
     pdfCommand(),
