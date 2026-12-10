@@ -20,10 +20,13 @@ import { createToken, readTokens, revokeToken, verifyToken } from "./mcp-tokens.
 const out = (line: string) => process.stdout.write(`${line}\n`);
 
 function surfaceOf(args: Args): McpSurface {
-  const value = has(args, "memory") ? "memory" : (flag(args, "surface") ?? "code");
-  if (!["code", "full", "memory"].includes(value))
-    throw new Error("--surface is code, full or memory");
-  return value as McpSurface;
+  const requested = has(args, "memory")
+    ? "memory"
+    : (flag(args, "tools") ?? flag(args, "surface") ?? "code");
+  const surface = requested === "all" ? "full" : requested === "legacy" ? "five" : requested;
+  if (!["code", "five", "full", "memory"].includes(surface))
+    throw new Error("--tools is code, five, all or memory (--surface takes the same values)");
+  return surface as McpSurface;
 }
 
 async function tokenCommand(args: Args): Promise<number> {
@@ -126,7 +129,7 @@ async function compileCommand(args: Args, map: Command | undefined): Promise<num
   out(
     client.firstRead
       ? `graft call ${site} ${client.firstRead} '{}'`
-      : `graft_find {"ref":"site:${site}"}`,
+      : `catalog_search {"query":"${site}"} (then run it from browser_code as site.run(name, inputs))`,
   );
   return 0;
 }
@@ -144,12 +147,15 @@ export function mcpCommands(map: Command | undefined): Command[] {
       name: "mcp",
       group: "Browser",
       summary: "Graft as an MCP server (stdio), or the MCP servers Graft's chats can call",
-      help: `Usage: graft mcp [site] [--surface code|full] [--memory]
+      help: `Usage: graft mcp [site] [--tools code|five|all|memory]
        graft mcp token create|list|revoke --name <client>
 
-Without a site: Graft for another agent, over stdio. The default surface is five fixed tools
-(browser_code, graft_find, graft_call, graft_resume, graft_run); --surface full lists every tool,
-one per mapped operation too. --memory (same as --surface memory) is read-only: it lists only
+Without a site: Graft for another agent, over stdio. The default surface (--tools code) is two
+tools: browser_code, which runs JavaScript in the user's Chrome and continues a paused handle with
+{resume: "h_…"}, and catalog_search, which finds a mapped operation or saved ability to call from
+code. --tools five is the older five-tool surface (browser_code, graft_find, graft_call,
+graft_resume, graft_run); --tools all (same as --surface full) lists every chat tool and one tool
+per mapped operation too. --memory (same as --tools memory) is read-only: it lists only
 memory_lookup (open tabs, history, bookmarks, downloads, top sites), memory_top and
 memory_saved_sites, with no tool that opens, clicks, types or runs page code. With a site: that
 site's operations as MCP tools. Tokens are for graft rest and compiled clients.

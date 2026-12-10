@@ -39,7 +39,7 @@ graft login                # connect a model account
 graft mcp                  # stdio MCP server
 ```
 
-The MCP server's default surface is five fixed tools: `browser_code`, `graft_find`, `graft_call`, `graft_resume` and `graft_run`. `--surface full` adds every chat tool (`browser_tabs`, `browser_context`, `crawl`, `site_mapper`, `extract`) and one tool per mapped operation; `--memory` is read-only over tabs, history, bookmarks, downloads and saved sites. Calls with the same `session` share variables, tabs and files. When the client supports MCP sampling, Graft can use the client's model for its own calls (`graft settings set mcpUseClientModel=true`).
+The MCP server's default surface is two tools: `browser_code` runs JavaScript in the user's Chrome (and continues a paused handle with `{resume}`), and `catalog_search` finds a mapped operation or saved ability to call from code. `--tools five` serves the older five-tool surface; `--tools all` (same as `--surface full`) adds every chat tool (`browser_tabs`, `browser_context`, `crawl`, `site_mapper`, `extract`) and one tool per mapped operation; `--memory` is read-only over tabs, history, bookmarks, downloads and saved sites. Calls with the same `session` share variables, tabs and files. When the client supports MCP sampling, Graft can use the client's model for its own calls (`graft settings set mcpUseClientModel=true`).
 
 ### Add Graft to your agent
 

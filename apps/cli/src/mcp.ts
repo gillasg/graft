@@ -38,7 +38,7 @@ import {
   type McpExtensions,
 } from "./mcp-extensions.js";
 import type { TaskContext } from "./mcp-tasks.js";
-import { CODE_SURFACE_NAMES, ParkingLot } from "./mcp-code-mode.js";
+import { CODE_SURFACE_NAMES, LEGACY_SURFACE_NAMES, ParkingLot } from "./mcp-code-mode.js";
 import { codeSurfaceCall } from "./mcp-code-tools.js";
 import { FIXED_SURFACES, memoryCall } from "./mcp-memory.js";
 import { RESOURCES, resourceRequest, watchSkills } from "./mcp-resources.js";
@@ -316,8 +316,9 @@ function searchTool(client: GraftClient, args: Json): Promise<unknown> {
 interface McpConnection {
   modern: boolean;
 }
-/** `code` (default): five fixed tools. `full`: one per mapped operation too. `memory`: read-only. */
-export type McpSurface = "code" | "full" | "memory";
+/** `code` (default): browser_code and catalog_search. `five`: the older five fixed tools. `full`:
+ * one per mapped operation too. `memory`: read-only. */
+export type McpSurface = "code" | "five" | "full" | "memory";
 type Send = (message: Json) => void;
 const stdoutSend: Send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 /** Where notifications and our own requests go: stdout, or the HTTP event streams. */
@@ -542,6 +543,8 @@ async function callToolResult(
       callChatTool(await graft(), "browser_code", { code }, "mcp-memory", signal),
     );
   if (surface === "code" && CODE_SURFACE_NAMES.has(params.name))
+    return codeCall(params, graft, runs, session, signal, context);
+  if (surface === "five" && LEGACY_SURFACE_NAMES.has(params.name))
     return codeCall(params, graft, runs, session, signal, context);
   const args = params.arguments ?? {};
   if (params.name === "catalog_search" || params.name.startsWith("site__"))
@@ -779,7 +782,7 @@ async function catalogReady(): Promise<void> {
 async function refreshCatalog(notify: boolean): Promise<CatalogTool[]> {
   const next = await loadCatalog();
   const fingerprint = catalogFingerprint(next);
-  // The code surface is fixed: a new mapped site is found through graft_find, not a new tool.
+  // The code surfaces are fixed: a new mapped site is found through catalog_search, not a new tool.
   if (
     surface === "full" &&
     notify &&
