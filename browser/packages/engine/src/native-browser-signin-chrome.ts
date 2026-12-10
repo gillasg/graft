@@ -1,6 +1,7 @@
 import { send } from "./cdp/send.js";
 import { withLock } from "./native-browser-scheduler.js";
 import { withBrowserDebugger } from "./native-browser-session.js";
+import { announceForeground } from "./native-browser-focus-notice.js";
 import { fieldPoint, scanFields, type SignInFields } from "./native-browser-signin-page.js";
 import {
   pickAutofillSuggestion,
@@ -144,6 +145,8 @@ export async function inFront<T>(tabId: number, run: () => Promise<T>): Promise<
 }
 
 async function showTab(tabId: number, windowId: number): Promise<number | undefined> {
+  // The one sign-in foreground need: Chrome shows its saved logins only on a visible tab.
+  await announceForeground(tabId, "signin");
   const [previous] = await chrome.tabs.query({ active: true, windowId });
   await chrome.windows.update(windowId, { focused: true }).catch(() => undefined);
   await chrome.tabs.update(tabId, { active: true }).catch(() => undefined);

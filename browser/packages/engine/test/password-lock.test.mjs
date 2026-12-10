@@ -62,7 +62,7 @@ test("code that runs in the page is what a password page refuses; clicks and rea
 });
 
 test(
-  "a page that stays silent is brought forward once, then the read is given 10 s",
+  "a page that stays silent is woken once without taking focus, then the read is given 10 s",
   { timeout: 20_000 },
   async () => {
     const updates = [];
@@ -97,8 +97,8 @@ test(
     );
     assert.equal(error.message, "TIMEOUT");
     assert.match(error.detail, /within 10 s/);
-    assert.equal(updates.length, 1);
-    assert.deepEqual(updates[0], { id: target.tabId, info: { active: true } });
+    // The wake never takes the person's screen: the tab stays where it is.
+    assert.equal(updates.length, 0);
     assert.equal(wakes.filter((wake) => wake.method === "Page.setWebLifecycleState").length, 1);
   },
 );

@@ -1,5 +1,6 @@
 import { withLock } from "./native-browser-scheduler.js";
 import { mayBringToFront, type FocusPolicy } from "./native-browser-focus.js";
+import { announceForeground, type FocusReason } from "./native-browser-focus-notice.js";
 
 /** The parts of the chrome APIs page.bringToFront() uses, so tests can pass their own. */
 export interface FrontApi {
@@ -38,6 +39,7 @@ function frontTabId(request: object): number {
  * In background mode a normal run's request is held back instead: the tab stays put and the
  * result says so, so a background run never yanks Chrome to the front. Callers pass the
  * current policy; with none given the call itself is the explicit request and it fronts.
+ * A switch that does happen paints a banner in the tab first, so it is never silent.
  */
 export async function bringTabToFront(
   request: object,
@@ -50,6 +52,9 @@ export async function bringTabToFront(
   const windowId = tab.windowId;
   if (policy && !mayBringToFront(policy))
     return { tabId, windowId, active: false, expanded: false, heldInBackground: true };
+  // A switch that happens is never silent: say why before the tab comes forward.
+  const reason: FocusReason = policy?.agentInFront ? "work-in-front" : "explicit";
+  await announceForeground(tabId, reason);
   return withLock(`window:${windowId}`, async () => {
     let expanded = false;
     const groupId = tab.groupId ?? -1;

@@ -2,6 +2,7 @@ import { engineConfig } from "./engine-config.js";
 import { withLock } from "./native-browser-scheduler.js";
 import { groupAgentTab, isAgentGroupId } from "./native-browser-groups.js";
 import { expectAgentActivation, isAgentTab } from "./native-browser-tab-cleanup.js";
+import { announceForeground } from "./native-browser-focus-notice.js";
 
 type SplitTab = chrome.tabs.Tab & { splitViewId?: number };
 type SplitTabs = typeof chrome.tabs & {
@@ -36,6 +37,7 @@ async function presentUnlocked(chatId: string, tabId: number, force: boolean): P
   // Working in front: whichever tab the agent works in becomes the visible one.
   if (await engineConfig.agentInFront().catch(() => false)) {
     expectAgentActivation(tabId);
+    await announceForeground(tabId, "work-in-front");
     await chrome.tabs.update(tabId, { active: true }).catch(() => undefined);
   }
   if (!tabs.createSplit || !tabs.unsplit) return;

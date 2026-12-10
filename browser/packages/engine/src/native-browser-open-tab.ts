@@ -23,6 +23,7 @@ import {
 } from "./native-browser-tab-cleanup.js";
 import { ownerTitle } from "./native-browser-owner.js";
 import { enableQuietTab } from "./native-browser-quiet.js";
+import { announceForeground } from "./native-browser-focus-notice.js";
 import { refreshInventoryTab } from "./native-inventory-client.js";
 import { BrowserActionError, assertOpenable, sameIdentity } from "./native-browser-common.js";
 import { navigateReady } from "./native-browser-navigation.js";
@@ -160,6 +161,9 @@ async function createTab(
     active: space === "tabs" && front,
     ...(follow !== undefined ? { windowId: follow } : {}),
   });
+  // An explicitly fronted tab is a real foreground switch: never silent.
+  if (space === "tabs" && front && tab.id !== undefined)
+    await announceForeground(tab.id, "visible-window");
   return { tab, followed: step.windowOf !== undefined || space === "window" };
 }
 
@@ -186,6 +190,8 @@ async function createWindowTab(size: { width: number; height: number }): Promise
   });
   const tab = window?.tabs?.[0];
   if (!tab) throw new Error("TARGET_LOST");
+  // The caller asked for this window, and Chrome opened it focused: say why on the tab.
+  if (tab.id !== undefined) await announceForeground(tab.id, "visible-window");
   return tab;
 }
 
