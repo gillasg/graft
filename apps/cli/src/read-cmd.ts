@@ -142,7 +142,7 @@ export async function runRead(args: Args, deps: ReadDeps): Promise<number> {
   let options: ReadOptions;
   try {
     options = parseReadArgs(args);
-    if (!options.help) checkFetchUrl(options.url);
+    if (!options.help) checkFetchUrl(options.url, "graft read");
   } catch (error) {
     deps.stderr(`${message(error)}\n`);
     return 2;

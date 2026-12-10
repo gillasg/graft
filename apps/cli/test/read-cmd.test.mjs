@@ -137,7 +137,7 @@ test("a failed cell exits 1 with its own message; a bad URL exits 2", async () =
 
   const bad = harness();
   assert.equal(await runRead(parseArgs(["file:///etc/passwd"]), bad.deps), 2);
-  assert.match(bad.io.stderr, /only supports http and https/);
+  assert.match(bad.io.stderr, /graft read only supports http and https/);
 
   const usage = harness();
   assert.equal(await runRead(parseArgs(["--help"]), usage.deps), 0);

@@ -186,7 +186,7 @@ export async function parseFetchArgs(
 }
 
 /** Only http and https: file:, javascript:, data: and the rest are refused before Chrome. */
-export function checkFetchUrl(url: string): URL {
+export function checkFetchUrl(url: string, command = "graft fetch"): URL {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -194,7 +194,7 @@ export function checkFetchUrl(url: string): URL {
     throw new Error(`Not a URL: ${url}`);
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
-    throw new Error(`graft fetch only supports http and https URLs, not ${parsed.protocol}`);
+    throw new Error(`${command} only supports http and https URLs, not ${parsed.protocol}`);
   return parsed;
 }
 
