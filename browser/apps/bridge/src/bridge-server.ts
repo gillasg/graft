@@ -27,6 +27,7 @@ import {
 } from "./named-sessions.js";
 import { isWorkspaceRequest, validateUploadFiles, workspaceCall } from "./workspace.js";
 import { watchClientPid, type LivenessOptions } from "./client-liveness.js";
+import { deadlineResult, rememberSteps } from "./cell-deadline.js";
 import { cellsOfClient } from "./client-gone.js";
 import { sessionCloseCode, sessionOpenCode } from "./session-code.js";
 
@@ -347,6 +348,7 @@ export class Bridge {
       void this.serveCall(executor, message);
     } else if (message.kind === "browser.code.progress") {
       const cell = this.cells.get(String(message.cellId));
+      if (cell) rememberSteps(cell, message.steps);
       if (typeof message.waitingForUser === "boolean")
         this.pause(String(message.cellId), message.waitingForUser);
       cell?.progress(message);
@@ -488,9 +490,7 @@ export class Bridge {
       ? undefined
       : setTimeout(() => {
           send(cell.executor.socket, { kind: "browser.code.cancel", cellId, reset: true });
-          this.end(cellId, {
-            error: "Browser code exceeded its deadline; that cell stopped and its realm was reset.",
-          });
+          this.end(cellId, deadlineResult(cell));
         }, cell.timeoutMs + 5000);
   }
 

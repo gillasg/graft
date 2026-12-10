@@ -359,6 +359,8 @@ var browser = Object.freeze({
   // Reloads this extension (after an update); the cell's answer may not arrive.
   reloadExtension: () => __call({extension: 'reload'}),
   settings: (changes) => __call(changes ? {settings: 'set', values: changes} : {settings: 'get'}),
+  // The compact index by default; help(topic) (or browser.help(topic)) loads the full text.
+  help: (topic) => help(topic),
   // Whether tabs an agent opens are grouped. browser.tabGrouping(false) turns grouping off and
   // takes back every tab an agent had grouped; browser.tabGrouping() reads the setting.
   tabGrouping: async (enabled) => {

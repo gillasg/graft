@@ -213,8 +213,9 @@ async function __noteChallenge(target, url) {
   if (!note && gate && gate.nonInteractive)
     note = "challenge: bot-check (page, " + gate.evidence + "). " + __CHALLENGE_ADVICE["bot-check"];
   if (note) console.log('[warn] ' + note.split('\\n').join('\\n[warn] ') + ' (or bu.handoff(message, {wait: true}) and continue when it clears)');
-  var mapped = await __mappedNote(url).catch(() => '');
-  if (mapped) console.log('[site] ' + mapped);
+  // Domain entry: per-site notes and one-line site.* contracts arrive here, once.
+  var domain = await __domainNote(url).catch(() => '');
+  if (domain) console.log('[site] ' + domain.split('\\n').join('\\n[site] '));
 }
 // A line for bu.state (and one for opening the page), once per page and kind.
 async function __challengeNote(target, url, scope = 'state') {

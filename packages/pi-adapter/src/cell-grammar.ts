@@ -1,4 +1,9 @@
-import { actionLine, StepEventSchema } from "@graft/protocol";
+import {
+  actionLine,
+  completedActionText,
+  StepEventSchema,
+  type CompletedAction,
+} from "@graft/protocol";
 import { partialListLine } from "@browserkit/engine/read-guards";
 import { rateLimitWarning } from "@browserkit/engine/rate-limit";
 import { formatCellNow } from "./first-turn.js";
@@ -8,6 +13,9 @@ export interface CellText {
   output: string;
   value?: unknown;
   error?: string;
+  /** Retry safety on a failure: whether a click/write already reached the page. */
+  actions_completed?: boolean;
+  completedActions?: CompletedAction[];
   reset?: boolean;
   runLog?: string;
   hint?: string;
@@ -45,6 +53,8 @@ function valueLine(body: CellText): string {
 function tailLines(body: CellText, now: Date): string[] {
   const lines: string[] = [];
   if (failedLong(body)) lines.push(...ranLines(body.steps));
+  const actions = actionsLine(body);
+  if (actions) lines.push(actions);
   if (body.error) lines.push("error: " + body.error);
   const page = pageOf(body.steps);
   if (page) lines.push(page);
@@ -53,6 +63,18 @@ function tailLines(body: CellText, now: Date): string[] {
   // The batch hint stays last so the model reads it after the clock.
   if (body.hint) lines.push("hint: " + body.hint);
   return lines;
+}
+
+/** The retry-safety line on a failure: what already ran, so it is not run again. */
+function actionsLine(body: CellText): string {
+  if (!body.error || body.actions_completed === undefined) return "";
+  if (!body.actions_completed)
+    return "actions_completed: false — no click/write reached the page before this failure";
+  const done = body.completedActions ?? [];
+  const shown = done.slice(0, 6).map(completedActionText);
+  const more = done.length > 6 ? `, +${done.length - 6} more` : "";
+  const list = shown.length ? `: ${shown.join(", ")}${more}` : "";
+  return `actions_completed: true — already completed (do not repeat)${list}. Read the page before retrying.`;
 }
 
 function failedLong(body: CellText): boolean {

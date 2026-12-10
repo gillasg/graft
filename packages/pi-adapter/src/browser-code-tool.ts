@@ -7,13 +7,14 @@ import {
   leadingCode,
   readableSchemaError,
   StepEventSchema,
+  type CompletedAction,
   type StepEvent,
 } from "@graft/protocol";
 import type { ModelLike } from "@browserkit/tools/site-to-api";
 import { isCredentialRequest } from "@browserkit/credentials";
 import { traceActions } from "./browser-trace-actions.js";
 import { browserCodeGuidelines, browserCodeSummary } from "./browser-code-guidance.js";
-import { compactBrowserTrace } from "./browser-recovery.js";
+import { compactBrowserTrace, retrySafety } from "./browser-recovery.js";
 import { randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-coding-agent";
@@ -269,6 +270,8 @@ export function createBrowserCodeTool(
 interface CellOutput {
   error?: string;
   detail?: string;
+  actions_completed?: boolean;
+  completedActions?: CompletedAction[];
   value?: unknown;
   output?: string;
   screenshots?: string[];
@@ -334,9 +337,20 @@ async function browserCodeResult(options: {
   // The run log grows with every cell; this result names it for the model and the trace.
   const runLog = await cellRunLog(chatId, workspace, files, cell);
   const failed = Boolean(cell.error);
+  // Retry safety: the engine reports it, else counted from the cell's steps.
+  const { actionsCompleted, completedActions } = retrySafety(cell, cell.steps ?? options.steps);
   // Three tiny cells in a row get one line asking for fuller cells; an error never carries it.
   const hint = failed ? undefined : noteBrowserCell(chatId, cellBehaviour(steps));
-  const body = resultBody({ cell, steps, result, runLog, hint, failed });
+  const body = resultBody({
+    cell,
+    steps,
+    result,
+    runLog,
+    hint,
+    failed,
+    actionsCompleted,
+    completedActions,
+  });
   // A cell that timed out returns no steps of its own: its last progress keeps the actions (and
   // the tabs it opened) in the trace.
   const actions = traceActions(cell.steps ?? (failed ? steps : []));
@@ -395,13 +409,21 @@ function resultBody(options: {
   runLog: string | undefined;
   hint: string | undefined;
   failed: boolean;
+  actionsCompleted: boolean;
+  completedActions: CompletedAction[];
 }) {
-  const { cell, steps, result, runLog, hint, failed } = options;
+  const { cell, steps, result, runLog, hint, failed, actionsCompleted, completedActions } = options;
   return {
     steps,
     ...result,
     ...(cell.reset ? { reset: true } : {}),
-    ...(failed ? { error: browserCodeError(cell.error, cell.detail) } : {}),
+    ...(failed
+      ? {
+          error: browserCodeError(cell.error, cell.detail),
+          actions_completed: actionsCompleted,
+          ...(completedActions.length ? { completedActions } : {}),
+        }
+      : {}),
     ...(cell.tabStats ? { tabStats: cell.tabStats } : {}),
     ...(runLog ? { runLog } : {}),
     ...(hint ? { hint } : {}),
@@ -512,6 +534,8 @@ async function modelContent(
     output: string;
     value?: unknown;
     error?: string;
+    actions_completed?: boolean;
+    completedActions?: CompletedAction[];
     reset?: boolean;
     runLog?: string;
     hint?: string;
@@ -532,6 +556,8 @@ async function modelContent(
     startedAt,
     ...(body.value !== undefined ? { value: body.value } : {}),
     ...(body.error !== undefined ? { error: body.error } : {}),
+    ...(body.actions_completed !== undefined ? { actions_completed: body.actions_completed } : {}),
+    ...(body.completedActions ? { completedActions: body.completedActions } : {}),
     ...(body.reset !== undefined ? { reset: body.reset } : {}),
     ...(body.runLog !== undefined ? { runLog: body.runLog } : {}),
     ...(body.hint !== undefined ? { hint: body.hint } : {}),

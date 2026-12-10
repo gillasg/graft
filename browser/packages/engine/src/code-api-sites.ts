@@ -35,13 +35,28 @@ async function __autoLoadSkills(url) {
       lines.push(item.name + ' failed to load: ' + String(error && error.message || error).slice(0, 120));
     }
   }
-  var notes = '';
-  try { notes = String(await __call({siteNotes: url}) || '').trim(); } catch {}
   var parts = [];
   if (lines.length) parts.push('Site skills loaded: ' + lines.join('; '));
-  var mapped = await __mappedNote(url);
+  var domain = await __domainNote(url).catch(() => '');
+  if (domain) parts.push(domain);
+  return parts.join('\\n\\n');
+}
+// Per-domain notes and one-line site.* contracts load once, on first entry to the
+// domain (a state read or an open), never upfront and never again in this realm.
+var __domainGreeted = new Set();
+async function __domainNote(url) {
+  var host = '';
+  try { host = __siteHost(url); } catch {}
+  var key = host || String(url || '');
+  if (!key || __domainGreeted.has(key)) return '';
+  __domainGreeted.add(key);
+  var parts = [];
+  try {
+    var notes = String(await __call({siteNotes: url}) || '').trim();
+    if (notes) parts.push('Site notes for ' + url + ':\\n' + notes.slice(0, 3000) + (notes.length > 3000 ? '\\n(site.notes() has the rest)' : ''));
+  } catch {}
+  var mapped = await __mappedNote(url).catch(() => '');
   if (mapped) parts.push(mapped);
-  if (notes) parts.push('Site notes for ' + url + ':\\n' + notes.slice(0, 6000));
   return parts.join('\\n\\n');
 }
 // The first look at a mapped site names what it can already do, so the agent calls an ability or
@@ -62,9 +77,12 @@ async function __mappedNote(url) {
   };
   var abilities = ((caps && caps.abilities) || []).slice(0, 12).map(call);
   var reads = ((caps && caps.operations) || []).filter((op) => op.does === 'read');
+  var writes = ((caps && caps.operations) || []).filter((op) => op.does === 'write');
   var said = [];
   if (abilities.length) said.push('abilities ' + abilities.join(', ') + ': site.<name>(inputs)');
   if (reads.length) said.push('API reads ' + reads.slice(0, 8).map(call).join(', ') + (reads.length > 8 ? ' and ' + (reads.length - 8) + ' more' : '') + ": siteMapper.call('" + host + "', name, params)");
+  // One-line write contracts, so the agent knows the site.* write shape without a capabilities call.
+  if (writes.length) said.push('writes ' + writes.slice(0, 5).map((w) => "site.write('" + host + "', '" + w.name + "', {" + (w.inputs || []).join(', ') + '})').join(', ') + (writes.length > 5 ? ' and ' + (writes.length - 5) + ' more' : ''));
   return said.length ? host + ' is mapped; prefer these over clicking through pages: ' + said.join('; ') + '. site.capabilities() has the details.' : '';
 }
 async function __noteSiteTime() {}

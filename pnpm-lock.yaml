@@ -208,6 +208,9 @@ importers:
       "@browserkit/engine":
         specifier: workspace:*
         version: link:../../packages/engine
+      "@browserkit/protocol":
+        specifier: workspace:*
+        version: link:../../packages/protocol
       "@browserkit/site-mapper":
         specifier: workspace:*
         version: link:../../packages/site-mapper

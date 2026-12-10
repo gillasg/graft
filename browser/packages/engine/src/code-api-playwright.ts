@@ -1,3 +1,5 @@
+import { collectSimilarControls } from "./attribute-hint.js";
+
 // Playwright-compatible names on top of the browser_code API. Models reach for Playwright by
 // habit (page.title(), page.goto(), locator.innerText(), page.$$eval...), so those calls work as
 // a Playwright user expects instead of failing and costing a model turn. Reads run in the page;
@@ -223,8 +225,36 @@ function __locatorRead(target, element, index, op, arg) {
   var expression = '(() => { var q = ' + resolver + '; var found = q(' + JSON.stringify(__spec(element)) + ');' +
     (index === undefined ? '' : ' var index = ' + Number(index) + '; found = index < 0 ? found.slice(index).slice(0, 1) : found.slice(index, index + 1);') +
     ' return (' + op.toString() + ')(found, ' + (arg === undefined ? 'undefined' : JSON.stringify(arg)) + '); })()';
-  return browser.page(target).inspect(expression);
+  var pending = browser.page(target).inspect(expression);
+  if (!pending || typeof pending.catch !== 'function') return pending;
+  return pending.catch(async (error) => {
+    var message = String(error && error.message || error);
+    if (!/TARGET_NOT_FOUND/.test(message)) throw error;
+    var wanted = __locatorWanted(element);
+    if (!wanted) throw error;
+    var similar = await Promise.resolve()
+      .then(() => browser.page(target).inspect('(' + __similarControls.toString() + ')(' + JSON.stringify(wanted) + ')'))
+      .catch(() => []);
+    var named = (Array.isArray(similar) ? similar : [])
+      .map((item) => item && item.role && item.name ? item.role + ' "' + String(item.name).slice(0, 60) + '"' : '')
+      .filter(Boolean)
+      .slice(0, 5);
+    if (!named.length) throw error;
+    throw Error(message.replace(/\s*$/, '') + '; similar visible controls: ' + named.join(', '));
+  });
 }
+// What a missed in-page locator was looking for, as plain words a similarity scan can use.
+function __locatorWanted(element) {
+  if (!element) return '';
+  if (element.kind === 'locator') return String(element.name || '');
+  if (element.kind === 'query' && element.by !== 'css') return String(element.value || '');
+  if (element.kind === 'query' && element.by === 'css') {
+    var match = /\\[(?:placeholder|aria-label|name)\\s*=\\s*['"]?([^'"\\]]+)['"]?\\]/i.exec(String(element.value || ''));
+    return match ? String(match[1]).trim() : '';
+  }
+  return '';
+}
+var __similarControls = ${collectSimilarControls.toString()};
 // An indexed locator (nth/first/last) cannot use the engine's unique-match targeting, so it is
 // picked in the page: first() (and a filtered locator's default) takes the first match on screen,
 // nth(i) takes that match. Like Playwright, it waits a moment for the element to be visible, and

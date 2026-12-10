@@ -145,6 +145,67 @@ test("a Playwright text selector gets a CSS hint", async () => {
   assert.match(failed.content[0].text, /getByText/);
 });
 
+test("a mid-run failure says the click already completed and must not be repeated", async () => {
+  const result = await runCell({
+    output: "",
+    error: "EXPECTATION_FAILED: thank-you text never appeared",
+    actions_completed: true,
+    completedActions: [
+      {
+        op: "click",
+        label: 'click button "Pay now"',
+        status: "completed",
+        write: true,
+        irreversible: true,
+      },
+    ],
+    steps: [
+      {
+        index: 0,
+        action: {
+          op: "click",
+          target,
+          element: { kind: "locator", role: "button", name: "Pay now" },
+        },
+        disposition: "completed",
+        result: { kind: "action", effect: "confirmed" },
+      },
+      {
+        index: 1,
+        action: { op: "evaluate", expression: "assert" },
+        disposition: "failed",
+        code: "EXPECTATION_FAILED",
+      },
+    ],
+  });
+  const text = result.content[0].text;
+  assert.equal(result.isError, true);
+  assert.match(text, /actions_completed: true/);
+  assert.match(text, /Pay now/);
+  assert.match(text, /irreversible/);
+  assert.match(text, /do not repeat/i);
+});
+
+test("a failure before any action says actions_completed false, counted from the steps", async () => {
+  const result = await runCell({
+    output: "",
+    error: "TARGET_NOT_FOUND: no Pay button",
+    steps: [
+      {
+        index: 0,
+        action: {
+          op: "click",
+          target,
+          element: { kind: "locator", role: "button", name: "Pay now" },
+        },
+        disposition: "failed",
+        code: "TARGET_NOT_FOUND",
+      },
+    ],
+  });
+  assert.match(result.content[0].text, /actions_completed: false/);
+});
+
 test("a cell that times out keeps the tab it opened in its trace actions", async () => {
   const tool = createBrowserCodeTool("chat-timeout", async (_chat, _call, input) => {
     input.codeCell.onProgress([
