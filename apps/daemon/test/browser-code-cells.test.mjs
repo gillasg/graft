@@ -79,6 +79,43 @@ test("a deadline names the last stage and keeps a realm that was evaluating", as
   }
 });
 
+test("a deadline names the actions that already reached the page", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const messages = [];
+    const cells = new BrowserCodeCells(() => undefined);
+    const connection = socket(messages);
+    const run = cells.run(connection, randomUUID(), randomUUID(), "call-1", [], {
+      code: "await page.getByRole('button', {name: 'Pay'}).click()",
+      timeoutMs: 1000,
+      onCall: async () => ({}),
+      onProgress: () => undefined,
+    });
+    const cellId = messages[0].cellId;
+    cells.handle(
+      {
+        kind: "browser.code.progress",
+        cellId,
+        stage: "evaluating",
+        steps: [
+          {
+            index: 0,
+            action: { op: "click", element: { kind: "locator", role: "button", name: "Pay" } },
+            disposition: "completed",
+            event: { label: 'click button "Pay"', write: true },
+          },
+        ],
+      },
+      connection,
+    );
+    mock.timers.tick(6001);
+    mock.timers.tick(3000);
+    await assert.rejects(run, /actions_completed: true.*click button "Pay"/);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("a cell that times out still hands the tabs it opened to its chat", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {

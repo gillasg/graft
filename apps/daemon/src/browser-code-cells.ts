@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import {
   BrowserCodeCallSchema,
+  completedActionsSummary,
   BrowserCodeProgressSchema,
   BrowserCodeResultSchema,
   BrowserCodeRunSchema,
@@ -35,6 +36,8 @@ interface Pending {
   stage: BrowserCodeStage;
   /** Tabs progress showed this cell opening; a cell that fails still hands them to its chat. */
   opened: Map<number, BrowserTargetKey>;
+  /** The last progress the browser reported; a deadline names its steps instead of going dark. */
+  lastSteps: Record<string, unknown>[];
   /** Set when a 1–999 ms timeout was raised to the schema minimum. */
   timeoutWarn?: string;
   chatId: string;
@@ -88,11 +91,23 @@ function startedStage(stage: BrowserCodeStage): boolean {
   return stage === "evaluating" || stage === "result-sent";
 }
 
-function deadlineMessage(stage: BrowserCodeStage, started: boolean): string {
+function deadlineMessage(
+  stage: BrowserCodeStage,
+  started: boolean,
+  steps?: Record<string, unknown>[],
+): string {
   if (!started) {
     return `INTERNAL: the browser never started this code; browser code exceeded its deadline (last stage: ${stage}); that cell stopped and its realm was reset.`;
   }
-  return `TIMEOUT: browser code exceeded its deadline (last stage: ${stage}); the partial value was not returned and the stuck realm was reset, so this session's variables are gone`;
+  const base = `TIMEOUT: browser code exceeded its deadline (last stage: ${stage}); the partial value was not returned and the stuck realm was reset, so this session's variables are gone`;
+  // The last progress is the last useful state a stuck cell leaves: name what already
+  // reached the page so a retry does not repeat a click or write.
+  return steps?.length ? `${base}. ${completedActionsSummary(steps)}` : base;
+}
+
+/** The retry-safety suffix an abort or deadline appends from the cell's last progress. */
+export function actionsSummarySuffix(steps: Record<string, unknown>[] | undefined): string {
+  return steps?.length ? ` ${completedActionsSummary(steps)}` : "";
 }
 
 /** Arms the cell deadline. A cell that has started is interrupted and given time to return a partial. */
@@ -101,6 +116,7 @@ function deadlineClock(
   cancel: (reset: boolean) => void,
   finish: (result?: BrowserCodeResult, error?: Error) => void,
   timeoutMs: number,
+  stepsOf: () => Record<string, unknown>[] | undefined = () => undefined,
 ): { waiting: (paused: boolean) => void; clear: () => void } {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expire = (): void => {
@@ -117,7 +133,7 @@ function deadlineClock(
     // browser's own deadline resets it, ~10 s later.
     timer = setTimeout(() => {
       cancel(true);
-      finish(undefined, new Error(deadlineMessage(stage, true)));
+      finish(undefined, new Error(deadlineMessage(stage, true, stepsOf())));
     }, PARTIAL_WAIT_MS);
   };
   timer = setTimeout(expire, timeoutMs + 5000);
@@ -168,10 +184,15 @@ export class BrowserCodeCells {
       // A cancelled cell answers at once, so the next cell in the session is not held. Its realm
       // is interrupted now and reset only if it is still busy (no result) after CANCEL_RESET_MS.
       const abort = () => {
-        const waiting = this.cells.get(cellId)?.waitingOn;
+        const pending = this.cells.get(cellId);
         cancel(false);
         this.resetIfBusy(cellId, () => cancel(true));
-        finish(undefined, new Error(cancelledMessage(waiting)));
+        finish(
+          undefined,
+          new Error(
+            cancelledMessage(pending?.waitingOn) + actionsSummarySuffix(pending?.lastSteps),
+          ),
+        );
       };
       const close = () => {
         const cell = this.cells.get(cellId);
@@ -203,6 +224,7 @@ export class BrowserCodeCells {
         cancel,
         finish,
         input.timeoutMs,
+        () => this.cells.get(cellId)?.lastSteps,
       );
       const bounded = clampTimeoutMs(input.timeoutMs);
       this.cells.set(cellId, {
@@ -214,6 +236,7 @@ export class BrowserCodeCells {
         chatId,
         stage: "sent",
         opened: new Map(),
+        lastSteps: [],
         ...(bounded.warn ? { timeoutWarn: bounded.warn } : {}),
       });
       signal?.addEventListener("abort", abort, { once: true });
@@ -309,6 +332,7 @@ export class BrowserCodeCells {
         noteWaiting(cell, progress.data.waitingForUser, progress.data.steps);
       }
       rememberOpened(cell.opened, progress.data.steps);
+      cell.lastSteps = progress.data.steps;
       cell.input.onProgress(progress.data.steps);
       return;
     }

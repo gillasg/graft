@@ -1,3 +1,17 @@
+import { completedActionsOf, type CompletedAction } from "@graft/protocol";
+
+/** Retry safety for a finished cell: the engine's report, else counted from its steps. */
+export function retrySafety(
+  cell: { actions_completed?: boolean; completedActions?: CompletedAction[] },
+  steps: Record<string, unknown>[],
+): { actionsCompleted: boolean; completedActions: CompletedAction[] } {
+  const completedActions = cell.completedActions ?? completedActionsOf(steps);
+  return {
+    actionsCompleted: cell.actions_completed ?? completedActions.length > 0,
+    completedActions,
+  };
+}
+
 export const browserErrorGuidance =
   "After TARGET_NOT_FOUND, inspect a focused snapshot or read selector and choose another locator; do not repeat the same guess. AMBIGUOUS_TARGET requires a unique CSS scope. TARGET_HIDDEN/BLOCKED means inspect overlays or wait for visibility. TARGET_DISABLED/NOT_EDITABLE requires the actual editable control. INPUT_FAILED means inspect its value before proceeding. STALE_REF requires a fresh snapshot/screenshot. After two failures of the same approach, change strategy; do not loop. Verify the requested outcome before reporting success.";
 

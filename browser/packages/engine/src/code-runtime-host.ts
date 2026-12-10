@@ -1,7 +1,7 @@
 import { stepTrace, takeActionTiming } from "./native-browser-action-timing.js";
 import { settleWithin } from "./settle-within.js";
 import { recordStep } from "./evidence/step-record.js";
-import { progressSteps } from "./code-runtime-progress.js";
+import { enrichTimeoutResult, progressSteps, retrySafetyFields } from "./code-runtime-progress.js";
 import { cellPayload, interruptCell, takeInternal, type CellOutcome } from "./code-runtime-cell.js";
 import type { StepEvent } from "@browserkit/protocol";
 import { runEffect, type KernelChecks } from "./kernel.js";
@@ -218,6 +218,7 @@ async function startCell(identity: BrowserIdentity, socket: WebSocket, run: Brow
       timeoutMs: run.timeoutMs,
       attached: run.targets[0],
     })) as CellOutcome | undefined;
+    if (result) await enrichTimeoutResult(cell, result).catch(() => undefined);
     finish(
       cell,
       result ?? {
@@ -279,6 +280,7 @@ function finalize(cell: Cell, result: CellOutcome): void {
     kind: "browser.code.result",
     cellId: cell.run.cellId,
     output: ((result.output ?? "") + note + closedNote + writesOf(cell, used)).slice(0, 1_000_000),
+    ...retrySafetyFields(cell.steps, Boolean(result.error)),
     ...cellPayload(result),
     ...(result.error ? { error: result.error.slice(0, 20000) } : {}),
     ...(result.reset ? { reset: true } : {}),

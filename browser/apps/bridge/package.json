@@ -18,7 +18,8 @@
     "@browserkit/site-mapper": "workspace:*",
     "@browserkit/cdp": "workspace:*",
     "@browserkit/credentials": "workspace:*",
-    "@browserkit/engine": "workspace:*"
+    "@browserkit/engine": "workspace:*",
+    "@browserkit/protocol": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "26.6.3",
