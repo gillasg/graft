@@ -91,9 +91,11 @@ export {
 export {
   siteCapabilities,
   withWebMcp,
+  WEBMCP_PRECEDENCE,
   type SiteCapabilities,
   type SiteAbilitySummary,
   type SiteOperationSummary,
+  type WebMcpToolLike,
 } from "./site-capabilities.js";
 export {
   ABILITY_HISTORY_LIMIT,

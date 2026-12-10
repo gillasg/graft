@@ -230,21 +230,85 @@ async function __challengeNote(target, url, scope = 'state') {
   if (__challengeSeen.size > 200) __challengeSeen.clear();
   return lines.join('\\n');
 }
+// WebMCP detection/calling, page-side and self-contained (inspect serializes the
+// function alone). Chrome surface, honestly: the imperative WebMCP API is an origin
+// trial in Chrome 149 on navigator.modelContext, moving to document.modelContext in
+// Chrome 150 (navigator kept as a deprecated alias, then removed). It is NOT in
+// stable Chrome-for-Testing builds, and a page's registered tools are not enumerable
+// from page JS unless the context exposes getTools(), so absence here means "no
+// detectable native tools" and the caller falls back to compiled abilities
+// (site.run / siteMapper.call) through the same page.webmcp.tryCall interface.
+// Precedence: native page WebMCP tool > compiled ability/operation > DOM interaction.
 async function __pageWebmcpList() {
-  var ctx = navigator.modelContext || document.modelContext;
-  if (!ctx || typeof ctx.getTools !== "function") return {available: false, tools: [], note: "this page registers no WebMCP tools"};
-  var tools = await Promise.resolve(typeof ctx.getTools === "function" ? ctx.getTools() : []).catch(() => []);
-  var listed = (tools || []).filter((tool) => !tool.window || tool.window === window);\n  if (!listed.length) return {available: false, tools: [], note: "this page registers no WebMCP tools"};\n  return {available: true, tools: listed.slice(0, 100).map((tool) => ({name: String(tool.name || "").slice(0, 120), description: String(tool.description || "").slice(0, 1000)}))};
+  var fromDocument = typeof document !== "undefined" ? document.modelContext : undefined;
+  var ctx = fromDocument || (typeof navigator !== "undefined" ? navigator.modelContext : undefined) || null;
+  var source = fromDocument ? "document" : (ctx ? "navigator" : null);
+  var unavailable = {available: false, apiPresent: Boolean(ctx), source, tools: [], note: "this page registers no WebMCP tools (WebMCP is Chrome-gated: 149 origin trial on navigator.modelContext, 150+ document.modelContext; fall back to compiled abilities)"};
+  if (!ctx || typeof ctx.getTools !== "function") return unavailable;
+  var tools = await Promise.resolve(ctx.getTools()).catch(() => []);
+  var listed = (tools || []).filter((tool) => tool && tool.name && (!tool.window || tool.window === window));
+  if (!listed.length) return unavailable;
+  var describe = (tool) => {
+    var out = {name: String(tool.name).slice(0, 120), description: String(tool.description || "").slice(0, 1000)};
+    if (tool.title) out.title = String(tool.title).slice(0, 200);
+    if (tool.inputSchema && typeof tool.inputSchema === "object") {
+      var encoded = "";
+      try { encoded = JSON.stringify(tool.inputSchema); } catch {}
+      out.inputSchema = encoded.length <= 4000 ? tool.inputSchema : {type: "object", truncated: true};
+    }
+    if (tool.annotations && typeof tool.annotations === "object") {
+      var hints = {};
+      if (typeof tool.annotations.readOnlyHint === "boolean") hints.readOnlyHint = tool.annotations.readOnlyHint;
+      if (typeof tool.annotations.destructiveHint === "boolean") hints.destructiveHint = tool.annotations.destructiveHint;
+      if (Object.keys(hints).length) out.annotations = hints;
+    }
+    return out;
+  };
+  return {available: true, apiPresent: true, source, tools: listed.slice(0, 100).map(describe)};
 }
 async function __pageWebmcpCall(arg) {
-  var ctx = navigator.modelContext || document.modelContext;
-  if (!ctx || typeof ctx.getTools !== "function") return {available: false, tools: [], note: "this page registers no WebMCP tools"};
-  var tools = await Promise.resolve(typeof ctx.getTools === "function" ? ctx.getTools() : []).catch(() => []);
-  var tool = (tools || []).find((item) => item.name === arg.name && (!item.window || item.window === window));
-  if (!tool) return {available: true, error: "tool not found"};
-  var run = typeof ctx.executeTool === "function" ? ctx.executeTool(tool, JSON.stringify(arg.input || {})) : typeof ctx.invokeTool === "function" ? ctx.invokeTool(arg.name, arg.input || {}) : Promise.reject(new Error("no executeTool"));
-  var timeout = new Promise((resolve) => setTimeout(() => resolve({error: "webmcp timeout"}), 4000));
-  return {available: true, result: await Promise.race([Promise.resolve(run), timeout])};
+  var fromDocument = typeof document !== "undefined" ? document.modelContext : undefined;
+  var ctx = fromDocument || (typeof navigator !== "undefined" ? navigator.modelContext : undefined) || null;
+  var source = fromDocument ? "document" : (ctx ? "navigator" : null);
+  if (!ctx || typeof ctx.getTools !== "function") return {available: false, apiPresent: Boolean(ctx), source, tools: [], error: "WEBMCP_UNAVAILABLE", note: "this page registers no WebMCP tools"};
+  try {
+    var tools = await Promise.resolve(ctx.getTools());
+    var tool = (tools || []).find((item) => item && item.name === arg.name && (!item.window || item.window === window));
+    if (!tool) return {available: true, source, name: arg.name, error: "tool not found: " + arg.name};
+    var input = arg.input || {};
+    var run;
+    if (typeof tool.execute === "function") run = tool.execute(input);
+    else if (typeof ctx.executeTool === "function") run = ctx.executeTool(tool, JSON.stringify(input));
+    else if (typeof ctx.invokeTool === "function") run = ctx.invokeTool(arg.name, input);
+    else return {available: true, source, name: arg.name, error: "WebMCP context has no execute path (tool.execute / executeTool / invokeTool)"};
+    var ms = Math.max(250, Math.min(30000, Number(arg.timeoutMs) || 10000));
+    var timeout = new Promise((resolve) => setTimeout(() => resolve({__webmcpTimeout: true}), ms));
+    var result = await Promise.race([Promise.resolve(run), timeout]);
+    if (result && result.__webmcpTimeout) return {available: true, source, name: arg.name, error: "webmcp timeout"};
+    return {available: true, source, name: arg.name, result};
+  } catch (error) {
+    return {available: true, source, name: arg.name, error: String(error && error.message || error)};
+  }
+}
+// One interface over native WebMCP and compiled abilities, with the precedence
+// above: tryCall(name, input, fallback) runs the native tool when the page has
+// one; only when it is unavailable, missing or errored does fallback(input) run
+// (typically (inputs) => site.run(name, inputs) or siteMapper.call(...)).
+// Reading changes nothing on either path until a call is made.
+var __WEBMCP_PRECEDENCE = "precedence: native page WebMCP tool > compiled site ability/operation (site.run / siteMapper.call) > DOM interaction";
+async function __webmcpTry(target, name, input = {}, fallback) {
+  var native = await browser.page(target).inspect(__pageWebmcpCall, {name, input}).catch((error) => ({available: false, error: String(error && error.message || error)}));
+  if (native && native.available && !("error" in native)) return {via: "webmcp", name, source: native.source || null, result: native.result};
+  var why = (native && native.error) || (native && native.note) || "WEBMCP_UNAVAILABLE";
+  if (typeof fallback === "function") {
+    var value = await fallback(input);
+    return {via: "fallback", name, webmcpError: why, result: value};
+  }
+  return {via: "none", name, available: Boolean(native && native.available), error: why, note: "no native WebMCP tool and no fallback given; use a compiled ability through the same interface: page.webmcp.tryCall(name, input, (i) => site.run(name, i))"};
+}
+async function __webmcpList(target) {
+  var listed = await browser.page(target).inspect(__pageWebmcpList).catch(() => ({available: false, apiPresent: false, source: null, tools: [], note: "WebMCP detection failed"}));
+  return {...listed, precedence: __WEBMCP_PRECEDENCE, ...(listed.available ? {} : {fallback: "compiled abilities: site.run(name, inputs) or siteMapper.call(site, operation, params)"})};
 }
 function __extendPageControls(target, base) {
   return Object.assign(base, {
@@ -277,8 +341,12 @@ function __extendPageControls(target, base) {
     // The user points at elements (with optional notes): {status, picks: [{selector, role, name, tag, text, rect, note}]}.
     pick: (options = {}) => __pick(target, options),
     webmcp: Object.freeze({
-      list: () => browser.page(target).inspect(__pageWebmcpList),
-      call: (name, input = {}) => browser.page(target).inspect(__pageWebmcpCall, {name, input}),
+      // Detect the page's native WebMCP tools: {available, apiPresent, source, tools, precedence, fallback?}.
+      detect: () => __webmcpList(target),
+      list: () => __webmcpList(target),
+      call: (name, input = {}, options = {}) => browser.page(target).inspect(__pageWebmcpCall, {name, input, timeoutMs: options.timeoutMs}),
+      // Native tool first, compiled-ability fallback through the same interface (see __webmcpTry).
+      tryCall: (name, input = {}, fallback) => __webmcpTry(target, name, input, fallback),
     }),
   });
 }

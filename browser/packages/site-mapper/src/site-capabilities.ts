@@ -34,6 +34,10 @@ export interface SiteAbilitySummary {
   preconditions?: AbilityPrecondition;
   /** Read ability a write uses to confirm itself. */
   postcondition?: string;
+  /** Where this entry came from. Absent on entries listed before WebMCP merging existed. */
+  source?: "compiled" | "webmcp";
+  /** The page tool's declared input schema, for `source: "webmcp"` entries. */
+  inputSchema?: unknown;
   stats?: Ability["stats"];
   /** Counted from 1; each save that changes the ability is the next version. */
   version?: number;
@@ -170,24 +174,58 @@ function grouped(
   return { abilities: [...lookups, ...changes], lookups, changes };
 }
 
+/** One tool as the page's native WebMCP runtime exposes it (see the engine's page.webmcp). */
+export interface WebMcpToolLike {
+  name: string;
+  description?: string;
+  title?: string;
+  inputSchema?: unknown;
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+}
+
+/**
+ * Precedence when a page offers both: its own native WebMCP tool wins over a
+ * compiled ability of the same name (the page is the source of truth for what
+ * it currently exposes), and both win over driving the DOM by hand. Stated
+ * here and in page.webmcp so listings and calls agree.
+ */
+export const WEBMCP_PRECEDENCE =
+  "native page WebMCP tool > compiled site ability/operation > DOM interaction";
+
 /** Merge WebMCP tools the page exposes into the same answer. */
-export function withWebMcp(
-  base: SiteCapabilities,
-  tools: { name: string; description?: string }[],
-): SiteCapabilities {
-  const clean = tools.filter((tool) => tool.name);
+export function withWebMcp(base: SiteCapabilities, tools: WebMcpToolLike[]): SiteCapabilities {
+  const clean = tools.filter((tool) => tool?.name);
   if (!clean.length) return base;
-  const abilities = [
-    ...base.abilities,
-    ...clean.map((tool) => ({
-      name: tool.name,
-      title: tool.description ?? tool.name,
-      does: "read" as const,
-      effect: "read" as const,
-      group: "lookup" as const,
-      inputs: [],
-      ways: ["webmcp"],
-    })),
-  ];
-  return { ...base, ...grouped(abilities) };
+  const nativeNames = new Set(clean.map((tool) => tool.name));
+  const kept = base.abilities.filter((ability) => !nativeNames.has(ability.name));
+  const mapped = clean.map((tool) => webmcpSummary(tool));
+  return { ...base, ...grouped([...kept, ...mapped].sort(lookupsFirst)) };
+}
+
+function webmcpIsWrite(tool: WebMcpToolLike): boolean {
+  return tool.annotations?.readOnlyHint === false || tool.annotations?.destructiveHint === true;
+}
+
+function webmcpInputs(tool: WebMcpToolLike): string[] {
+  if (tool.inputSchema === null || typeof tool.inputSchema !== "object") return [];
+  if (Array.isArray(tool.inputSchema)) return [];
+  const { properties } = tool.inputSchema as { properties?: unknown };
+  if (properties === null || typeof properties !== "object" || Array.isArray(properties)) return [];
+  return Object.keys(properties);
+}
+
+function webmcpSummary(tool: WebMcpToolLike): SiteAbilitySummary {
+  const write = webmcpIsWrite(tool);
+  const inputs = webmcpInputs(tool);
+  return {
+    name: tool.name,
+    title: tool.title ?? tool.description ?? tool.name,
+    does: write ? "write" : "read",
+    effect: write ? "write" : "read",
+    group: write ? "change" : "lookup",
+    inputs,
+    ways: ["webmcp"],
+    source: "webmcp",
+    ...(tool.inputSchema !== undefined ? { inputSchema: tool.inputSchema } : {}),
+  };
 }

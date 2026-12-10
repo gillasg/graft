@@ -10,6 +10,22 @@ Graft is checked against a private eval suite before each release. This page rep
 - **Every run records cost and time** at the model's list price, from the provider's token counts.
 - **The bot-detector suite runs on a home connection** against the public detector pages, and is decided from what each page showed.
 
+## Per-requirement grading and triage
+
+Whole-task pass/fail hides partial progress, so each case can also declare requirements (`scripts/evals/grading.mjs`). Each requirement is graded independently against the final artifacts only — final DOM text/markdown, screenshot text/OCR, the trace (events by op/method/URL/status), and the run result (dotted field paths) — never against what the agent claimed:
+
+- `contains` / `notContains` / `matches` over an artifact text source (`dom` | `screenshot` | `trace` | `result`)
+- `urlIncludes` on the final URL; `fieldEquals` / `fieldExists` / `fieldContains` on the result
+- `traceHas` / `traceAbsent` for a matching trace event
+
+A case passes only when every requirement passes, so the legacy whole-task fields (`ok`, `total`, `passed`, `failed`, `passRate`) keep their meaning; the report adds per-requirement results, a `requirementPassRate`, and triage counts. Every failing case gets exactly one triage cause, by these rules in order:
+
+1. **case** — the case is malformed (no requirements, duplicate ids, unknown check kind)
+2. **flake** — the same case flipped pass/fail across repeated runs, is flagged flaky, or the trace shows only a transient transport/timeout failure
+3. **judge** — grading could not judge: a required evidence source is missing from the artifacts, the grader errored, or a judge verdict contradicts the deterministic grade
+4. **site** — the site blocked the work: bot/sign-in wall in the final DOM, HTTP 403/429/503 in the trace, or an explicit site-blocked flag
+5. **playbook** — none of the above: the requirement genuinely was not met in the final state, so the ability/playbook path is what to fix
+
 ## Latest results: Grok 4.7, thinking high, 21 Nov 2026
 
 ### Lane A: 23 everyday tasks
@@ -45,6 +61,17 @@ All three real failures come from one cause. For timing-critical watches, the ag
 115 situations × 3 repeats. Each one checks whether the agent's first tool call is the right kind: for example, a routine for "tell me when", an ability for a saved task, a crawl for a whole site.
 
 **43% right on the first call, 49% within 3 steps.** On DeepSeek V4.1 Flash the same suite scores 35% and 39%. The weakest area is watchers (0 of 14 on both models): the agent reads the page before creating the routine. That's the same gap Lane A shows.
+
+## Offline RRSI Ability optimization (`harness-opt`)
+
+`scripts/evals/harness-opt.mjs` is the selection loop for letting an offline agent optimize one site's Ability. It runs main and candidate suites alternately (main first, so drift hits both) for up to 6 runs each, then applies non-compensatory gates — a candidate is accepted only if **all** pass, and a high score never compensates for a failed gate:
+
+1. **Anti-overfitting** — added lines of the candidate diff may not contain literals copied from the case files (queries, addresses, expected values, selectors, item names) or a hardcoded search URL. Rejected before any score counts.
+2. **Noise (RRSI δ)** — δ is 2× the sample stddev of the repeated main-suite scores (the score is caller-owned: pass a speed-aware metric for a speed campaign, otherwise requirement pass rate). The candidate's mean score must beat main's mean by strictly more than δ.
+3. **Zero regression** — candidate mean pass rate must be at least main's. A faster-but-flakier candidate is rejected here even if its score rose.
+4. **Held-out siblings** — every held-out case must pass in every candidate run, and at least one held-out case must exist; missing coverage fails closed.
+
+On accept, at most 2 lessons (site or global scope) are written; rejected campaigns write none. `node scripts/evals/harness-opt.mjs --dry-run` runs the fixture campaign end to end with no live sites, which is also how the tests drive it — live optimization never runs in CI.
 
 ## Hill-climb log
 
