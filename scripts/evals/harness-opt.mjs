@@ -130,22 +130,21 @@ export function inspectDiffForHardcoding(diffText, cases = [], options = {}) {
   return { ok: hits.length === 0, hits };
 }
 
-function heldOutGate(candidateRuns, cases) {
+function heldOutIds(candidateRuns, cases) {
   const heldOut = (cases ?? []).filter((entry) => entry?.heldOut === true);
-  // Runs also self-report held-out cases; trust the union, fail closed on neither.
-  const fromRuns = new Map();
-  for (const run of candidateRuns) {
-    for (const entry of run?.cases ?? []) {
-      if (entry?.heldOut === true) fromRuns.set(entry.id, true);
-    }
-  }
   // The suite definition is authoritative when supplied; run-reported flags are
   // only a fallback for callers that describe held-out cases solely in runs.
-  const ids =
-    heldOut.length || (cases ?? []).length
-      ? heldOut.map((entry) => entry.id)
-      : [...fromRuns.keys()];
-  if (!ids.length) return { ok: false, detail: "no held-out sibling cases supplied" };
+  if (heldOut.length || (cases ?? []).length) return heldOut.map((entry) => entry.id);
+  const fromRuns = new Set();
+  for (const run of candidateRuns) {
+    for (const entry of run?.cases ?? []) {
+      if (entry?.heldOut === true) fromRuns.add(entry.id);
+    }
+  }
+  return [...fromRuns];
+}
+
+function heldOutFailures(candidateRuns, ids) {
   const failures = [];
   for (const run of candidateRuns) {
     for (const id of ids) {
@@ -153,10 +152,17 @@ function heldOutGate(candidateRuns, cases) {
       if (!entry?.ok) failures.push(id);
     }
   }
+  return [...new Set(failures)];
+}
+
+function heldOutGate(candidateRuns, cases) {
+  const ids = heldOutIds(candidateRuns, cases);
+  if (!ids.length) return { ok: false, detail: "no held-out sibling cases supplied" };
+  const failures = heldOutFailures(candidateRuns, ids);
   return {
     ok: failures.length === 0,
     detail: failures.length
-      ? `held-out case(s) failed in candidate runs: ${[...new Set(failures)].join(", ")}`
+      ? `held-out case(s) failed in candidate runs: ${failures.join(", ")}`
       : `all ${ids.length} held-out case(s) passed in every candidate run`,
     heldOut: ids,
   };
@@ -169,6 +175,73 @@ function heldOutGate(candidateRuns, cases) {
  * accept; `writeLesson(lesson)` persists one lesson (default: no-op writer is
  * replaced by the CLI's file writer, tests inject a capture).
  */
+async function runAlternating(runMain, runCandidate, rounds) {
+  const mainRuns = [];
+  const candidateRuns = [];
+  const order = [];
+  for (let index = 0; index < rounds; index += 1) {
+    order.push("main");
+    mainRuns.push(await runMain(index));
+    order.push("candidate");
+    candidateRuns.push(await runCandidate(index));
+  }
+  return { mainRuns, candidateRuns, order };
+}
+
+function summarizeCampaign(mainRuns, candidateRuns) {
+  const mainScores = mainRuns.map(runScore);
+  const candidateScores = candidateRuns.map(runScore);
+  return {
+    mainScores,
+    candidateScores,
+    delta: noiseBand(mainScores),
+    scoreGain: mean(candidateScores) - mean(mainScores),
+    mainPassRate: mean(mainRuns.map(runPassRate)),
+    candidatePassRate: mean(candidateRuns.map(runPassRate)),
+  };
+}
+
+function noiseGate(summary, runCounts) {
+  const enough = runCounts.main >= 2 && runCounts.candidate >= 2;
+  return {
+    ok: enough && summary.scoreGain > summary.delta,
+    detail: enough
+      ? `gain ${summary.scoreGain.toFixed(4)} vs noise band delta=${summary.delta.toFixed(4)} (2*stddev of main scores)`
+      : "fewer than 2 runs a side: noise band cannot be estimated",
+    noiseBand: summary.delta,
+    scoreGain: summary.scoreGain,
+  };
+}
+
+function buildGates({ diff, cases, forbiddenLiterals }, summary, runs) {
+  const leakage = inspectDiffForHardcoding(diff, cases, { forbiddenLiterals });
+  const heldOut = heldOutGate(runs.candidate, cases);
+  return {
+    antiOverfitting: {
+      ok: leakage.ok,
+      detail: leakage.ok
+        ? "no case-file literals in added lines"
+        : `${leakage.hits.length} hardcoded literal(s) in added lines`,
+      hits: leakage.hits,
+    },
+    noise: noiseGate(summary, { main: runs.main.length, candidate: runs.candidate.length }),
+    zeroRegression: {
+      ok: summary.candidatePassRate >= summary.mainPassRate,
+      detail: `pass rate main ${summary.mainPassRate.toFixed(4)} -> candidate ${summary.candidatePassRate.toFixed(4)}`,
+      mainPassRate: summary.mainPassRate,
+      candidatePassRate: summary.candidatePassRate,
+    },
+    heldOut: { ok: heldOut.ok, detail: heldOut.detail, heldOut: heldOut.heldOut ?? [] },
+  };
+}
+
+async function writeKeptLessons(accepted, lessons, writeLesson) {
+  if (!accepted || typeof writeLesson !== "function") return [];
+  const written = [];
+  for (const lesson of lessons.slice(0, MAX_LESSONS)) written.push(await writeLesson(lesson));
+  return written;
+}
+
 export async function runHarnessOpt({
   runMain,
   runCandidate,
@@ -183,74 +256,28 @@ export async function runHarnessOpt({
     throw new Error("runHarnessOpt needs runMain and runCandidate functions");
   }
   const rounds = Math.max(0, Math.floor(runs));
-  const mainRuns = [];
-  const candidateRuns = [];
-  const order = [];
-  for (let index = 0; index < rounds; index += 1) {
-    order.push("main");
-    mainRuns.push(await runMain(index));
-    order.push("candidate");
-    candidateRuns.push(await runCandidate(index));
-  }
-
-  const mainScores = mainRuns.map(runScore);
-  const candidateScores = candidateRuns.map(runScore);
-  const delta = noiseBand(mainScores);
-  const scoreGain = mean(candidateScores) - mean(mainScores);
-  const mainPassRate = mean(mainRuns.map(runPassRate));
-  const candidatePassRate = mean(candidateRuns.map(runPassRate));
-
-  const leakage = inspectDiffForHardcoding(diff, cases, { forbiddenLiterals });
-  const heldOut = heldOutGate(candidateRuns, cases);
-  const gates = {
-    antiOverfitting: {
-      ok: leakage.ok,
-      detail: leakage.ok
-        ? "no case-file literals in added lines"
-        : `${leakage.hits.length} hardcoded literal(s) in added lines`,
-      hits: leakage.hits,
-    },
-    noise: {
-      ok: mainRuns.length >= 2 && candidateRuns.length >= 2 && scoreGain > delta,
-      detail:
-        mainRuns.length < 2 || candidateRuns.length < 2
-          ? "fewer than 2 runs a side: noise band cannot be estimated"
-          : `gain ${scoreGain.toFixed(4)} vs noise band delta=${delta.toFixed(4)} (2*stddev of main scores)`,
-      noiseBand: delta,
-      scoreGain,
-    },
-    zeroRegression: {
-      ok: candidatePassRate >= mainPassRate,
-      detail: `pass rate main ${mainPassRate.toFixed(4)} -> candidate ${candidatePassRate.toFixed(4)}`,
-      mainPassRate,
-      candidatePassRate,
-    },
-    heldOut: { ok: heldOut.ok, detail: heldOut.detail, heldOut: heldOut.heldOut ?? [] },
-  };
+  const { mainRuns, candidateRuns, order } = await runAlternating(runMain, runCandidate, rounds);
+  const summary = summarizeCampaign(mainRuns, candidateRuns);
+  const gates = buildGates({ diff, cases, forbiddenLiterals }, summary, {
+    main: mainRuns,
+    candidate: candidateRuns,
+  });
   const accepted = Object.values(gates).every((gate) => gate.ok);
-
-  const keptLessons = accepted ? lessons.slice(0, MAX_LESSONS) : [];
-  const lessonsWritten = [];
-  if (accepted && typeof writeLesson === "function") {
-    for (const lesson of keptLessons) {
-      lessonsWritten.push(await writeLesson(lesson));
-    }
-  }
-
+  const kept = accepted ? lessons.slice(0, MAX_LESSONS) : [];
   return {
     accepted,
     order,
     runs: { main: mainRuns, candidate: candidateRuns },
-    scores: { main: mainScores, candidate: candidateScores },
+    scores: { main: summary.mainScores, candidate: summary.candidateScores },
     delta: {
-      mainMeanScore: mean(mainScores),
-      candidateMeanScore: mean(candidateScores),
-      noiseBand: delta,
-      scoreGain,
+      mainMeanScore: mean(summary.mainScores),
+      candidateMeanScore: mean(summary.candidateScores),
+      noiseBand: summary.delta,
+      scoreGain: summary.scoreGain,
     },
     gates,
-    lessonsWritten,
-    lessonsTruncated: accepted ? Math.max(0, lessons.length - keptLessons.length) : 0,
+    lessonsWritten: await writeKeptLessons(accepted, lessons, writeLesson),
+    lessonsTruncated: accepted ? Math.max(0, lessons.length - kept.length) : 0,
   };
 }
 

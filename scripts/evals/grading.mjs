@@ -82,23 +82,30 @@ function textOf(value) {
   return JSON.stringify(value);
 }
 
-/** The text each named artifact carries, for `contains`-style checks. */
-export function artifactTexts(artifacts = {}) {
-  const texts = {};
+function domTextOf(artifacts) {
   const dom = artifacts.dom ?? artifacts;
-  const domText =
+  const text =
     artifacts.domText ?? (isPlainObject(dom) ? (dom.text ?? dom.markdown ?? dom.html) : undefined);
-  if (typeof domText === "string") texts.dom = domText;
+  return typeof text === "string" ? text : undefined;
+}
+
+function screenshotTextOf(artifacts) {
   const shot = artifacts.screenshot;
-  const shotText =
+  const text =
     (isPlainObject(shot) ? (shot.text ?? shot.ocr ?? shot.alt) : undefined) ??
     artifacts.screenshotText;
-  if (typeof shotText === "string") texts.screenshot = shotText;
-  const traceText = traceToText(artifacts.trace);
-  if (traceText !== undefined) texts.trace = traceText;
-  const resultText = textOf(artifacts.result ?? artifacts.fields);
-  if (resultText !== undefined) texts.result = resultText;
-  return texts;
+  return typeof text === "string" ? text : undefined;
+}
+
+/** The text each named artifact carries, for `contains`-style checks. */
+export function artifactTexts(artifacts = {}) {
+  const candidates = {
+    dom: domTextOf(artifacts),
+    screenshot: screenshotTextOf(artifacts),
+    trace: traceToText(artifacts.trace),
+    result: textOf(artifacts.result ?? artifacts.fields),
+  };
+  return Object.fromEntries(Object.entries(candidates).filter(([, text]) => text !== undefined));
 }
 
 function traceEvents(trace) {
@@ -119,21 +126,19 @@ function traceToText(trace) {
     .join("\n");
 }
 
+const TRACE_CHECKS = [
+  ["op", (event, want) => event.op === want],
+  [
+    "method",
+    (event, want) => String(event.method ?? "").toUpperCase() === String(want).toUpperCase(),
+  ],
+  ["status", (event, want) => event.status === want],
+  ["urlIncludes", (event, want) => String(event.url ?? "").includes(String(want))],
+];
+
 function traceMatches(event, match = {}) {
   if (!isPlainObject(event)) return false;
-  if (match.op !== undefined && event.op !== match.op) return false;
-  if (
-    match.method !== undefined &&
-    String(event.method ?? "").toUpperCase() !== String(match.method).toUpperCase()
-  )
-    return false;
-  if (match.status !== undefined && event.status !== match.status) return false;
-  if (
-    match.urlIncludes !== undefined &&
-    !String(event.url ?? "").includes(String(match.urlIncludes))
-  )
-    return false;
-  return true;
+  return TRACE_CHECKS.every(([key, check]) => match[key] === undefined || check(event, match[key]));
 }
 
 function failure(id, check, detail, extra = {}) {
@@ -161,42 +166,100 @@ export function gradeRequirement(requirement, artifacts = {}) {
   }
 }
 
-function gradeCheck(id, check, artifacts) {
+function gradeTextCheck(id, check, artifacts) {
   const texts = artifactTexts(artifacts);
   const source = check.source;
   const wanted = source ? [source] : Object.keys(texts);
   const present = wanted.filter((name) => texts[name] !== undefined);
-  const missingSource = source !== undefined && present.length === 0;
-
-  if (check.kind === "contains" || check.kind === "notContains" || check.kind === "matches") {
-    if (missingSource) {
-      return failure(id, check, `missing evidence source: ${source}`, { missingSource: source });
-    }
-    if (!present.length) {
-      return failure(id, check, "no evidence text in artifacts", {
-        missingSource: source ?? "any",
-      });
-    }
-    let ok;
-    let detail;
-    if (check.kind === "matches") {
-      const pattern = new RegExp(String(check.pattern ?? ""), "i");
-      const hit = present.find((name) => pattern.test(texts[name]));
-      ok = Boolean(hit);
-      detail = ok
-        ? `matched /${check.pattern}/ in ${hit}`
-        : `no artifact matches /${check.pattern}/`;
-    } else {
-      const needle = String(check.text ?? "");
-      const hit = present.find((name) => texts[name].toLowerCase().includes(needle.toLowerCase()));
-      ok = check.kind === "contains" ? Boolean(hit) : !hit;
-      detail = ok
-        ? `${check.kind === "contains" ? "found" : "absent"}: ${JSON.stringify(needle)}`
-        : `${check.kind === "contains" ? "missing" : "unexpectedly present"}: ${JSON.stringify(needle)}`;
-    }
-    return { id, ok, kind: check.kind, detail };
+  if (source !== undefined && present.length === 0) {
+    return failure(id, check, `missing evidence source: ${source}`, { missingSource: source });
   }
+  if (present.length === 0) {
+    return failure(id, check, "no evidence text in artifacts", {
+      missingSource: source ?? "any",
+    });
+  }
+  if (check.kind === "matches") return gradeMatchesCheck(id, check, texts, present);
+  return gradeContainsCheck(id, check, texts, present);
+}
 
+function gradeMatchesCheck(id, check, texts, present) {
+  const pattern = new RegExp(String(check.pattern ?? ""), "i");
+  const hit = present.find((name) => pattern.test(texts[name]));
+  return {
+    id,
+    ok: Boolean(hit),
+    kind: check.kind,
+    detail: hit ? `matched /${check.pattern}/ in ${hit}` : `no artifact matches /${check.pattern}/`,
+  };
+}
+
+function gradeContainsCheck(id, check, texts, present) {
+  const needle = String(check.text ?? "");
+  const hit = present.find((name) => texts[name].toLowerCase().includes(needle.toLowerCase()));
+  const wants = check.kind === "contains";
+  const ok = wants ? Boolean(hit) : !hit;
+  const word = ok ? (wants ? "found" : "absent") : wants ? "missing" : "unexpectedly present";
+  return { id, ok, kind: check.kind, detail: `${word}: ${JSON.stringify(needle)}` };
+}
+
+function gradeFieldCheck(id, check, artifacts) {
+  const root = artifacts.result ?? artifacts.fields ?? artifacts.dom?.data ?? {};
+  const { found, value } = dig(root, check.path);
+  if (check.kind === "fieldExists") {
+    return {
+      id,
+      ok: found,
+      kind: check.kind,
+      detail: found ? `${check.path} present` : `${check.path} missing`,
+    };
+  }
+  if (!found) return { id, ok: false, kind: check.kind, detail: `${check.path} missing` };
+  if (check.kind === "fieldEquals") return gradeEqualsCheck(id, check, value);
+  return gradeFieldContainsCheck(id, check, value);
+}
+
+function gradeEqualsCheck(id, check, value) {
+  const ok = deepEqual(value, check.equals);
+  const detail = ok
+    ? `${check.path} equals expected`
+    : `${check.path} is ${JSON.stringify(value)}, expected ${JSON.stringify(check.equals)}`;
+  return { id, ok, kind: check.kind, detail };
+}
+
+function gradeFieldContainsCheck(id, check, value) {
+  const haystack = typeof value === "string" ? value : JSON.stringify(value);
+  const ok = haystack.toLowerCase().includes(String(check.text ?? "").toLowerCase());
+  return {
+    id,
+    ok,
+    kind: check.kind,
+    detail: `${check.path} ${ok ? "contains" : "lacks"} ${JSON.stringify(check.text)}`,
+  };
+}
+
+function gradeTraceCheck(id, check, artifacts) {
+  if (artifacts.trace === undefined) {
+    return failure(id, check, "missing evidence source: trace", { missingSource: "trace" });
+  }
+  const found = traceEvents(artifacts.trace).some((event) => traceMatches(event, check.match));
+  const wants = check.kind === "traceHas";
+  const ok = wants ? found : !found;
+  const word = wants ? (found ? "found" : "no") : found ? "unexpected" : "no";
+  return {
+    id,
+    ok,
+    kind: check.kind,
+    detail: `${word} trace event matching ${JSON.stringify(check.match ?? {})}`,
+  };
+}
+
+const TEXT_KINDS = new Set(["contains", "notContains", "matches"]);
+const FIELD_KINDS = new Set(["fieldEquals", "fieldExists", "fieldContains"]);
+
+function gradeCheck(id, check, artifacts) {
+  if (TEXT_KINDS.has(check.kind)) return gradeTextCheck(id, check, artifacts);
+  if (FIELD_KINDS.has(check.kind)) return gradeFieldCheck(id, check, artifacts);
   if (check.kind === "urlIncludes") {
     const url = artifacts.url ?? artifacts.dom?.url ?? "";
     const ok = String(url).includes(String(check.text ?? ""));
@@ -207,54 +270,7 @@ function gradeCheck(id, check, artifacts) {
       detail: ok ? `url includes ${check.text}` : `url is ${url || "(none)"}`,
     };
   }
-
-  if (
-    check.kind === "fieldEquals" ||
-    check.kind === "fieldExists" ||
-    check.kind === "fieldContains"
-  ) {
-    const root = artifacts.result ?? artifacts.fields ?? artifacts.dom?.data ?? {};
-    const { found, value } = dig(root, check.path);
-    if (check.kind === "fieldExists") {
-      return {
-        id,
-        ok: found,
-        kind: check.kind,
-        detail: found ? `${check.path} present` : `${check.path} missing`,
-      };
-    }
-    if (!found) return { id, ok: false, kind: check.kind, detail: `${check.path} missing` };
-    if (check.kind === "fieldEquals") {
-      const ok = deepEqual(value, check.equals);
-      return {
-        id,
-        ok,
-        kind: check.kind,
-        detail: `${check.path} ${ok ? "equals" : `is ${JSON.stringify(value)}, expected ${JSON.stringify(check.equals)}`}`,
-      };
-    }
-    const haystack = typeof value === "string" ? value : JSON.stringify(value);
-    const ok = haystack.toLowerCase().includes(String(check.text ?? "").toLowerCase());
-    return {
-      id,
-      ok,
-      kind: check.kind,
-      detail: `${check.path} ${ok ? "contains" : "lacks"} ${JSON.stringify(check.text)}`,
-    };
-  }
-
-  // traceHas / traceAbsent
-  if (artifacts.trace === undefined) {
-    return failure(id, check, "missing evidence source: trace", { missingSource: "trace" });
-  }
-  const found = traceEvents(artifacts.trace).some((event) => traceMatches(event, check.match));
-  const ok = check.kind === "traceHas" ? found : !found;
-  return {
-    id,
-    ok,
-    kind: check.kind,
-    detail: `${check.kind === "traceHas" ? (found ? "found" : "no") : found ? "unexpected" : "no"} trace event matching ${JSON.stringify(check.match ?? {})}`,
-  };
+  return gradeTraceCheck(id, check, artifacts);
 }
 
 function caseMalformed(evalCase) {
@@ -305,39 +321,38 @@ function siteBlocked(artifacts) {
  * grades/artifacts/history are the inputs gradeCase already has; exported for
  * runners that grade requirements themselves.
  */
+function flakeReason({ evalCase, artifacts, history }) {
+  if (flipped(history, evalCase?.id)) return "same case flipped pass/fail across repeated runs";
+  if (artifacts.flake === true) return "artifacts.flake is set";
+  return null;
+}
+
+function judgeReason(artifacts, grades) {
+  const failed = grades.filter((grade) => !grade.ok);
+  const why = failed.find((grade) => grade.graderError || grade.missingSource);
+  const verdictClash =
+    artifacts.judgeVerdict !== undefined &&
+    Boolean(artifacts.judgeVerdict) !== grades.every((grade) => grade.ok);
+  if (artifacts.judgeError === true || why || verdictClash) {
+    return why
+      ? why.detail
+      : "grader could not judge (missing evidence or judge verdict disagrees)";
+  }
+  return null;
+}
+
 export function classifyTriage({ evalCase, artifacts = {}, grades = [], history } = {}) {
   const malformed = caseMalformed(evalCase);
   if (malformed) return { cause: "case", reason: malformed };
-
-  if (flipped(history, evalCase?.id)) {
-    return { cause: "flake", reason: "same case flipped pass/fail across repeated runs" };
-  }
-  if (artifacts.flake === true) return { cause: "flake", reason: "artifacts.flake is set" };
-
-  const failed = grades.filter((grade) => !grade.ok);
-  const judgeFlag =
-    artifacts.judgeError === true ||
-    failed.some((grade) => grade.graderError) ||
-    failed.some((grade) => grade.missingSource) ||
-    (artifacts.judgeVerdict !== undefined &&
-      Boolean(artifacts.judgeVerdict) !== grades.every((grade) => grade.ok));
-  if (judgeFlag) {
-    const why = failed.find((grade) => grade.graderError || grade.missingSource);
-    return {
-      cause: "judge",
-      reason: why
-        ? why.detail
-        : "grader could not judge (missing evidence or judge verdict disagrees)",
-    };
-  }
-
+  const flake = flakeReason({ evalCase, artifacts, history });
+  if (flake) return { cause: "flake", reason: flake };
+  const judge = judgeReason(artifacts, grades);
+  if (judge) return { cause: "judge", reason: judge };
   if (transientTrace(artifacts.trace) && !siteBlocked(artifacts)) {
     return { cause: "flake", reason: "trace shows a transient transport/timeout failure" };
   }
-
   const blocked = siteBlocked(artifacts);
   if (blocked) return { cause: "site", reason: blocked };
-
   return {
     cause: "playbook",
     reason: artifacts.playbookError
@@ -346,22 +361,38 @@ export function classifyTriage({ evalCase, artifacts = {}, grades = [], history 
   };
 }
 
+function gradeCounts(grades) {
+  return grades.reduce(
+    (counts, grade) =>
+      grade.ok
+        ? { ...counts, passed: counts.passed + 1 }
+        : { ...counts, failed: counts.failed + 1 },
+    { passed: 0, failed: 0 },
+  );
+}
+
+function gradesForCase(evalCase, artifacts, malformed) {
+  return malformed ? [] : evalCase.requirements.map((req) => gradeRequirement(req, artifacts));
+}
+
+function casePassed(grades, malformed) {
+  return !malformed && grades.length > 0 && grades.every((grade) => grade.ok);
+}
+
 /** Grade one case against its final artifacts. Never throws on malformed input. */
 export function gradeCase(evalCase, artifacts = {}, options = {}) {
   const malformed = caseMalformed(evalCase);
-  const grades = malformed
-    ? []
-    : (evalCase.requirements ?? []).map((req) => gradeRequirement(req, artifacts));
-  const ok = !malformed && grades.length > 0 && grades.every((grade) => grade.ok);
+  const grades = gradesForCase(evalCase, artifacts, malformed);
+  const ok = casePassed(grades, malformed);
   const triage = ok
     ? null
     : classifyTriage({ evalCase, artifacts, grades, history: options.history });
+  const caseId = evalCase?.id ?? null;
   return {
-    id: evalCase?.id ?? null,
-    caseId: evalCase?.id ?? null,
+    id: caseId,
+    caseId,
     ok,
-    passed: grades.filter((grade) => grade.ok).length,
-    failed: grades.filter((grade) => !grade.ok).length,
+    ...gradeCounts(grades),
     requirements: grades,
     triage: triage?.cause ?? null,
     triageReason: triage?.reason ?? null,
