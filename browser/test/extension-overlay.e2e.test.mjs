@@ -32,7 +32,7 @@ test(
       const filled = readLine(out, "CLICKED");
       assert.equal(filled?.clicked, true, out);
       assert.equal(filled?.overlay?.type, "closed-shadow", out);
-      assert.match(out, /AFTER "Work account@example\\.test"/, out);
+      assert.match(out, /AFTER "Work account@example\.test"/, out);
     } finally {
       site.close();
       await stop();
