@@ -9,6 +9,7 @@ import {
   type SignInFields,
 } from "./native-browser-signin-page.js";
 import { rememberSecrets } from "./native-browser-secrets.js";
+import { evictAutofillOverlayInTab } from "./native-browser-extension-overlay-runtime.js";
 import { finishSignIn, markVaultFill, prepareSignIn } from "./native-browser-password-lock.js";
 import { messagesSnapshot, waitForInboxCode } from "./native-browser-inbox-code.js";
 import { chromeFill, inFront } from "./native-browser-signin-chrome.js";
@@ -310,6 +311,17 @@ async function fill(tabId: number, attempt: Attempt, base: Base): Promise<SignIn
   return attempt.check && attempt.check !== "none" ? { ...result, check: attempt.check } : result;
 }
 
+/**
+ * A field under an overlay: a password manager's menu inside a closed shadow root or extension
+ * frame is evicted on the protocol first (#535), then a cookie/promo banner the page can see is
+ * cleared as before. The eviction reports what it found; it never clicks the page to dismiss.
+ */
+async function clearSignInObstruction(tabId: number): Promise<void> {
+  const evicted = await evictAutofillOverlayInTab(tabId).catch(() => undefined);
+  if (evicted?.evicted && evicted.detected.present) return;
+  await clearCover(tabId);
+}
+
 /** One screen of a sign-in: username, then password, then a one-time code, as the site asks. */
 async function step(
   tabId: number,
@@ -319,7 +331,7 @@ async function step(
 ): Promise<SignInResult["reason"] | undefined> {
   if (fields.captcha && !(await passCheck(tabId, attempt))) return "CAPTCHA";
   if (fields.foreign) return "FOREIGN_FORM";
-  if (fields.covered) await clearCover(tabId);
+  if (fields.covered || fields.autofill) await clearSignInObstruction(tabId);
   if (fields.code) return enterCode(tabId, attempt, fields.codeBoxes ?? 0);
   if (fields.user && login.username && fields.userValue !== login.username)
     await typeInto(tabId, "user", login.username);
@@ -338,7 +350,7 @@ async function chromeStep(
 ): Promise<SignInResult["reason"] | undefined> {
   if (fields.captcha && !(await passCheck(tabId, attempt))) return "CAPTCHA";
   if (fields.foreign) return "FOREIGN_FORM";
-  if (fields.covered) await clearCover(tabId);
+  if (fields.covered || fields.autofill) await clearSignInObstruction(tabId);
   if (fields.code) return enterCode(tabId, attempt, fields.codeBoxes ?? 0);
   // A screen with nothing to sign in to (the page after signing in) is done, not a miss.
   if (!(fields.user || fields.password)) return undefined;

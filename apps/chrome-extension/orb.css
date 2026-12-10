@@ -6,13 +6,14 @@
    neutral dark material, whatever the page or theme, because it sits on other people's sites: a
    translucent hairline, a top light catch and a soft layered shadow keep it legible on white and
    on black pages. It never dims or blurs the page. The only colour it ever shows is a hand-off's
-   ochre. ui-tokens.css sets `color-scheme: dark` on :root. A framed document whose colour scheme
-   differs from the page's (a light page like Wikipedia) gets an opaque canvas from Chromium,
-   which shows as a black square behind the rounded box. The frame always keeps the page's
-   scheme, and its own canvas stays transparent: the box paints its own material. */
+   ochre. ui-tokens.css sets `color-scheme: dark` on :root, but the frame itself must not look
+   like a one-scheme document: Chromium paints an opaque canvas behind a framed document whose
+   colour scheme is `normal` (or differs from the page's), which showed as a giant white rectangle
+   on a dark page. The frame declares both schemes, orb-overlay.ts syncs it to the host on reveal,
+   and its own canvas stays transparent: the box paints its own material. */
 :root,
 html {
-  color-scheme: normal !important;
+  color-scheme: light dark !important;
 }
 html,
 body {
@@ -44,8 +45,8 @@ body {
   -webkit-font-smoothing: antialiased;
   letter-spacing: -0.011em;
   color: var(--graft-island-text);
-  /* The box is always dark, so its own scrollbars are too (the frame's root keeps the page's
-     scheme for the transparent canvas above; this only reaches the box and its fields). */
+  /* The box is always dark, so its own scrollbars are too (the frame's root declares light dark
+     for the transparent canvas above; this only reaches the box and its fields). */
   color-scheme: dark;
   scrollbar-width: thin;
   scrollbar-color: var(--graft-island-line-strong) transparent;

@@ -55,5 +55,6 @@
   "target-resolver.e2e.test.mjs": 6,
   "unified-fill.e2e.test.mjs": 5.7,
   "virtual-list.e2e.test.mjs": 15.9,
-  "wait-state.e2e.test.mjs": 6.1
+  "wait-state.e2e.test.mjs": 6.1,
+  "extension-overlay.e2e.test.mjs": 8.5
 }

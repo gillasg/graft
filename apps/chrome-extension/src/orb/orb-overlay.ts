@@ -222,6 +222,10 @@ export class OrbOverlay {
   }
 
   private reveal(): void {
+    // Match the host page's colour scheme so Chromium never paints a white canvas behind the
+    // frame on a dark page (or a dark one on a light page); `normal` falls back to both.
+    const scheme = getComputedStyle(document.documentElement).colorScheme;
+    this.frame.style.colorScheme = scheme && scheme !== "normal" ? scheme : "light dark";
     this.frame.classList.remove("off");
     requestAnimationFrame(() => this.frame.classList.add("on"));
   }

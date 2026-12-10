@@ -9,6 +9,11 @@ import { jobCall, cancelJobs } from "./code-runtime-job-control.js";
 import { toOffscreen } from "./code-offscreen-host.js";
 import { notePreviewActivity } from "./native-browser-preview.js";
 import { fillCodeOnPage, signInToPage } from "./native-browser-signin.js";
+import {
+  clickExtensionOverlayInTab,
+  evictAutofillOverlayInTab,
+} from "./native-browser-extension-overlay-runtime.js";
+import type { OverlayTargetSpec } from "./native-browser-overlay-shadow.js";
 import { rememberPasswordless } from "./native-browser-signin-passwordless.js";
 import { newPasswordOnPage, openVerifyLinkOnPage } from "./native-browser-signin-extras.js";
 import { finishVerifiedSignup } from "./native-browser-vault.js";
@@ -235,6 +240,22 @@ function webEffects(host: EffectHost): Effect<Cell>[] {
 
 function tabEffects(host: EffectHost): Effect<Cell>[] {
   return [
+    {
+      name: "overlay.click",
+      // A closed shadow root or chrome-extension:// iframe is invisible to page JS: resolve the
+      // target on the protocol and send a real click at its box-model point.
+      match: has("extensionOverlay"),
+      tab: inner("extensionOverlay"),
+      run: async (_, value, tabId = 0) =>
+        clickExtensionOverlayInTab(tabId, value.extensionOverlay as OverlayTargetSpec),
+    },
+    {
+      name: "overlay.evict",
+      // #535: the autofill menu over a sign-in field is evicted at the protocol level.
+      match: has("autofillOverlay"),
+      tab: inner("autofillOverlay"),
+      run: async (_, __, tabId = 0) => evictAutofillOverlayInTab(tabId),
+    },
     {
       name: "page.media",
       match: has("media"),

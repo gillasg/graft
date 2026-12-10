@@ -102,6 +102,20 @@ export const EFFECTS = [
     errors: ["NETWORK", "BOT_WALL"],
   },
   {
+    name: "overlay.click",
+    call: "browser.clickExtensionOverlay({selector?, text?, label?, index?})",
+    does: "resolves a target inside a closed shadow root or a chrome-extension:// frame on the DevTools protocol (pierced document, backend node id, box model) and clicks it with real CDP input; returns what was clicked, its coordinates, frame and overlay type, and refuses to click the page underneath when no overlay is present",
+    needs: ["tab"],
+    errors: ["TARGET_NOT_FOUND", "PROTECTED_UI"],
+  },
+  {
+    name: "overlay.evict",
+    call: "browser.evictAutofillOverlay()",
+    does: "detects a password-manager autofill surface inside a closed shadow root or extension frame, reports its type, element and frame, and evicts it in a fixed order (Escape, blur, remove); the sign-in path runs the same eviction before typing",
+    needs: ["tab"],
+    errors: ["TARGET_NOT_FOUND"],
+  },
+  {
     name: "page.media",
     call: "page.media.inspect(), page.recordMedia()",
     does: "what is playing in the tab, or a recording of a media element",

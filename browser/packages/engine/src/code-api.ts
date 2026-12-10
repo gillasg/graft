@@ -3,6 +3,7 @@ import {
   browserEmulationShims,
   browserFetchCompat,
   browserInputFieldHelpers,
+  browserOverlayApi,
 } from "./code-api-helpers.js";
 import { SOFT_BLOCK_SOURCE } from "./portal-challenge.js";
 import { browserConsoleApi } from "./code-api-console.js";
@@ -16,6 +17,7 @@ ${browserEmulationShims}
 ${browserDragHelper}
 ${SOFT_BLOCK_SOURCE}
 ${browserConsoleApi}
+${browserOverlayApi}
 // What the engine's strict step schema accepts of a locator; filters and regexes resolve in the page.
 function __wire(element) {
   var keys = element.kind === 'locator' ? ['kind','role','name','exact','scope'] : element.kind === 'query' ? ['kind','by','value','exact','scope'] : null;
@@ -411,11 +413,9 @@ var browser = Object.freeze({
   context: (request = "", options = {}) => __context(request, options),
   // Who the run is: the Google accounts signed in on the web (authuser order).
   identity: Object.freeze({ accounts: () => __call({identity:"accounts"}) }),
-  // {since, until} counts each page's visits in that window and adds times; without them, visits stay all-time totals.
-  history: Object.freeze({
-    search: (text = "", options = {}) => __call({history:"search", text, ...options}),
-    top: (options = {}) => __call({history:"top", ...options}),
-  }),
+  ...__overlayApi,
+  // {since, until} counts each page's visits; without them, visits stay all-time totals.
+  history: Object.freeze({ search: (text = "", options = {}) => __call({history:"search", text, ...options}), top: (options = {}) => __call({history:"top", ...options}) }),
   // The sites on Chrome's new-tab page (most visited), no permission prompt beyond topSites.
   topSites: () => __call({topSites:"list"}),
   // A page's article, a link's oEmbed preview and a whole page read; no tab unless read renders.
