@@ -447,7 +447,9 @@ function __extendPageClaws(target, base) {
   return Object.assign(base, {
     // Every form as typed JSON Schema in one pass: {forms: [{type, properties, required, x-form, x-hidden}]}.
     forms: async (options = {}) => ({forms: (await browser.page(target).inspect(__clawFormsCollect, options || {})).map(formSchemaOf)}),
-    // The page's native WebMCP tools (document.modelContext / navigator.modelContext), if it has any.
+    // The page's native WebMCP tools (document.modelContext on Chrome 150+, navigator.modelContext
+    // on the Chrome 149 origin trial), if detectable. Calling and the compiled-ability fallback
+    // live on page.webmcp (detect/list/call/tryCall); precedence: native > compiled > DOM.
     modelContext: () => browser.page(target).inspect(__pageWebmcpList),
     // Block images, media, fonts and trackers in this tab (turbo(false) restores what was blocked before).
     turbo: (options = {}) => __clawTurbo(target, options),

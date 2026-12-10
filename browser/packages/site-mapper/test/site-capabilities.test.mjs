@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { siteCapabilities } from "../dist/site-capabilities.js";
+import { WEBMCP_PRECEDENCE, siteCapabilities, withWebMcp } from "../dist/site-capabilities.js";
 
 async function writeFixture(root, site) {
   const dir = join(root, "sites", site);
@@ -84,6 +84,61 @@ test("capabilities merge abilities, operations and notes", async () => {
     else process.env.SITE_TO_API_HOME = old;
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("withWebMcp merges native tools as source webmcp, wins name collisions, and honors write hints", () => {
+  const base = {
+    site: "shop.example",
+    abilities: [
+      {
+        name: "search",
+        title: "Compiled search",
+        does: "read",
+        effect: "read",
+        group: "lookup",
+        inputs: ["q"],
+        ways: ["api"],
+      },
+      {
+        name: "orders",
+        title: "Orders",
+        does: "read",
+        effect: "read",
+        group: "lookup",
+        inputs: [],
+        ways: ["api"],
+      },
+    ],
+    lookups: [],
+    changes: [],
+    operations: [],
+    notes: "",
+  };
+  const merged = withWebMcp(base, [
+    {
+      name: "search",
+      title: "Search products",
+      description: "Native search",
+      inputSchema: { type: "object", properties: { query: { type: "string" } } },
+      annotations: { readOnlyHint: true },
+    },
+    { name: "checkout", description: "Pay now", annotations: { destructiveHint: true } },
+    { name: "", description: "nameless tools are dropped" },
+  ]);
+  const byName = Object.fromEntries(merged.abilities.map((ability) => [ability.name, ability]));
+  assert.equal(byName.search.source, "webmcp");
+  assert.equal(byName.search.title, "Search products");
+  assert.deepEqual(byName.search.inputs, ["query"]);
+  assert.deepEqual(byName.search.ways, ["webmcp"]);
+  assert.equal(byName.search.does, "read");
+  assert.equal(byName.orders.source, undefined);
+  assert.equal(byName.checkout.does, "write");
+  assert.deepEqual(
+    merged.changes.map((ability) => ability.name),
+    ["checkout"],
+  );
+  assert.match(WEBMCP_PRECEDENCE, /native page WebMCP tool > compiled/);
+  assert.equal(withWebMcp(base, []), base);
 });
 
 test("an ability file with no options or inputs still lists", async () => {
