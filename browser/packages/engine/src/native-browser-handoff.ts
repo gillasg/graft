@@ -1,7 +1,7 @@
 import type { HandoffMeta } from "@browserkit/protocol";
 import { engineConfig } from "./engine-config.js";
 import { engineDebug } from "./native-debug-log.js";
-import { withLock } from "./native-browser-scheduler.js";
+import { switchToForeground } from "./native-browser-focus-notice.js";
 import { guardAgentTab } from "./native-browser-tab-cleanup.js";
 import { onEngineInstall } from "./native-engine-install.js";
 import { handoffActive } from "./native-browser-control.js";
@@ -232,10 +232,8 @@ async function waitOnUser(
   meta: HandoffMeta = {},
 ): Promise<"done" | "cancelled"> {
   engineDebug("handoff", "start", { tab: tabId, window: tab.windowId });
-  await withLock(`window:${tab.windowId}`, async () => {
-    await chrome.tabs.update(tabId, { active: true }).catch(() => undefined);
-    await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
-  });
+  // A hand-off is a genuine foreground switch: the person must see the tab. The banner says why.
+  await switchToForeground(tabId, tab.windowId, "handoff", message);
   engineDebug("handoff", "focused", { tab: tabId });
   const notification = "graft-handoff-" + tabId;
   const seen = await userSees(tabId, tab.windowId);
