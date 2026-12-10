@@ -198,21 +198,16 @@ function overlayPort(state) {
   });
 }
 
-test("a text target is clicked at its root-viewport point and the field fill is reported", async () => {
-  const state = { filled: false };
+test("a text target is clicked at its root-viewport point", async () => {
+  const state = {};
   const port = overlayPort(state);
   const { runtime, clicked } = rootRuntime(port);
-  runtime.click = async (at) => {
-    clicked.push(at);
-    state.filled = true;
-  };
   const result = await clickExtensionOverlayWith(runtime, ROOT, { text: "Work account" });
   assert.equal(result.clicked, true);
   assert.equal(result.reason, undefined);
   assert.deepEqual(result.coordinates, { x: 200, y: 220 });
   assert.equal(result.overlay.type, "closed-shadow");
   assert.deepEqual(clicked, [{ x: 200, y: 220 }]);
-  assert.equal(result.fieldFilled, true);
 });
 
 test("an index picks the Nth overlay choice (0-based)", async () => {
@@ -222,6 +217,19 @@ test("an index picks the Nth overlay choice (0-based)", async () => {
   assert.equal(result.clicked, true);
   assert.equal(result.target.text, "Personal account");
   assert.equal(clicked.length, 1);
+});
+
+test("Graft's own closed-shadow overlay is never a target", async () => {
+  const { runtime, clicked } = rootRuntime(overlayPort({}));
+  const result = await clickExtensionOverlayWith(
+    runtime,
+    ROOT,
+    { text: "Work account" },
+    new Set([4]),
+  );
+  assert.equal(result.clicked, false);
+  assert.equal(result.reason, "NO_OVERLAY_PRESENT");
+  assert.equal(clicked.length, 0);
 });
 
 test("no overlay present fails precisely and never clicks the page", async () => {

@@ -6,6 +6,7 @@
 import { send } from "./cdp/send.js";
 import { onEngineInstall } from "./native-engine-install.js";
 import { rootFramePoint } from "./native-browser-frames.js";
+import { overlayBackendIds } from "./native-browser-overlay.js";
 import { withBrowserDebugger, withFocusEmulation } from "./native-browser-session.js";
 import {
   clickExtensionOverlayWith,
@@ -153,7 +154,8 @@ export async function clickExtensionOverlayInTab(
 ): Promise<ClickOverlayResult> {
   return withBrowserDebugger(tabId, async (debuggee) => {
     const frames = await framesFor(debuggee, tabId);
-    return clickExtensionOverlayWith(overlayRuntime(tabId, debuggee), frames, spec);
+    const own = await overlayBackendIds(debuggee).catch(() => new Set<number>());
+    return clickExtensionOverlayWith(overlayRuntime(tabId, debuggee), frames, spec, own);
   });
 }
 
@@ -161,7 +163,9 @@ export async function clickExtensionOverlayInTab(
 export async function detectAutofillOverlayInTab(tabId: number): Promise<OverlayDetection> {
   return withBrowserDebugger(tabId, async (debuggee) => {
     const frames = await framesFor(debuggee, tabId);
-    return (await detectAutofillOverlayWith(overlayRuntime(tabId, debuggee), frames)).detection;
+    const own = await overlayBackendIds(debuggee).catch(() => new Set<number>());
+    return (await detectAutofillOverlayWith(overlayRuntime(tabId, debuggee), frames, own))
+      .detection;
   });
 }
 
@@ -172,6 +176,7 @@ export async function detectAutofillOverlayInTab(tabId: number): Promise<Overlay
 export async function evictAutofillOverlayInTab(tabId: number): Promise<EvictionResult> {
   return withBrowserDebugger(tabId, async (debuggee) => {
     const frames = await framesFor(debuggee, tabId);
-    return evictAutofillOverlayWith(overlayRuntime(tabId, debuggee), frames);
+    const own = await overlayBackendIds(debuggee).catch(() => new Set<number>());
+    return evictAutofillOverlayWith(overlayRuntime(tabId, debuggee), frames, own);
   });
 }

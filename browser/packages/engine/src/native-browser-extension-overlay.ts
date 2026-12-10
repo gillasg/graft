@@ -139,6 +139,7 @@ export interface OverlayScan {
 export async function scanOverlay(
   runtime: OverlayRuntime,
   frames: OverlayFrame[],
+  exclude: ReadonlySet<number> = new Set<number>(),
 ): Promise<OverlayScan> {
   const nodes: OverlayNode[] = [];
   const closedHosts = new Set<string>();
@@ -151,6 +152,13 @@ export async function scanOverlay(
       .catch(() => undefined);
     if (!document?.root) continue;
     for (const node of flattenPiercedDocument(document.root, frame)) {
+      // Graft's own cursor/box layer is never an overlay target: its transcript button and
+      // living pill sit in a closed shadow root too.
+      if (
+        exclude.has(node.backendNodeId) ||
+        node.ancestors.some((ancestor) => exclude.has(ancestor))
+      )
+        continue;
       if (frame.sessionId) node.sessionId = frame.sessionId;
       if (node.closedShadowHost !== undefined)
         closedHosts.add(`${frame.frameId}:${node.closedShadowHost}`);
@@ -279,49 +287,6 @@ function overlayOf(node: OverlayNode): NonNullable<ClickOverlayResult["overlay"]
   };
 }
 
-/** Reads only whether a field holds a value, never the value (the credential lock keeps it). */
-async function fieldValueState(
-  runtime: OverlayRuntime,
-  nodes: OverlayNode[],
-): Promise<Map<number, boolean>> {
-  const state = new Map<number, boolean>();
-  for (const node of nodes.slice(0, 24)) {
-    if (node.tag !== "input" && node.tag !== "textarea") continue;
-    const resolved = await runtime.port
-      .send<{ object?: { objectId?: string } }>(node.sessionId, "DOM.resolveNode", {
-        backendNodeId: node.backendNodeId,
-      })
-      .catch(() => undefined);
-    const objectId = resolved?.object?.objectId;
-    if (!objectId) continue;
-    try {
-      const value = await runtime.port
-        .send<{ result?: { value?: unknown } }>(node.sessionId, "Runtime.callFunctionOn", {
-          objectId,
-          functionDeclaration: "function () { return Boolean(this.value && this.value.length); }",
-          returnByValue: true,
-        })
-        .catch(() => undefined);
-      state.set(node.backendNodeId, value?.result?.value === true);
-    } finally {
-      await runtime.port
-        .send(node.sessionId, "Runtime.releaseObject", { objectId })
-        .catch(() => undefined);
-    }
-  }
-  return state;
-}
-
-function fieldInputs(nodes: OverlayNode[]): OverlayNode[] {
-  // The field the overlay fills is the page's own, so this reads every text field in the tab;
-  // only whether it holds a value is read, never the value.
-  return nodes.filter(
-    (node) =>
-      (node.tag === "input" || node.tag === "textarea") &&
-      /^(password|email|text|tel|)$/i.test(node.attrs.type ?? ""),
-  );
-}
-
 /**
  * Clicks the requested overlay target with real CDP input, after proving the point hits the
  * overlay. Every outcome is structural; a missing overlay never falls through to a page click.
@@ -330,9 +295,9 @@ export async function clickExtensionOverlayWith(
   runtime: OverlayRuntime,
   frames: OverlayFrame[],
   spec: OverlayTargetSpec,
-  options: { verifyFields?: boolean } = {},
+  exclude: ReadonlySet<number> = new Set<number>(),
 ): Promise<ClickOverlayResult> {
-  const scan = await scanOverlay(runtime, frames);
+  const scan = await scanOverlay(runtime, frames, exclude);
   const base = {
     framesScanned: frames.length,
     closedShadowRoots: scan.closedShadowRoots,
@@ -382,20 +347,13 @@ export async function clickExtensionOverlayWith(
       detail: `the point ${Math.round(geometry.point.x)},${Math.round(geometry.point.y)} hits the page, not the overlay; nothing was clicked`,
       ...base,
     };
-  const inputs = fieldInputs(scan.nodes);
-  const before =
-    options.verifyFields === false ? undefined : await fieldValueState(runtime, inputs);
   await runtime.click(geometry.point);
-  const after = before ? await fieldValueState(runtime, inputs) : undefined;
-  const filled =
-    before && after ? [...after].some(([id, now]) => now && before.get(id) === false) : undefined;
   return {
     clicked: true,
     target: targetOf(node, index),
     coordinates: { x: Math.round(geometry.point.x), y: Math.round(geometry.point.y) },
     frame: frameOf(node),
     overlay: overlayOf(node),
-    ...(filled !== undefined ? { fieldFilled: filled } : {}),
     ...(hits === undefined
       ? { detail: "hit test was unavailable; the box model placed the overlay at the point" }
       : {}),
@@ -425,8 +383,9 @@ function describeMiss(spec: OverlayTargetSpec, nodes: OverlayNode[]): string {
 export async function detectAutofillOverlayWith(
   runtime: OverlayRuntime,
   frames: OverlayFrame[],
+  exclude: ReadonlySet<number> = new Set<number>(),
 ): Promise<{ detection: OverlayDetection; scan: OverlayScan }> {
-  const scan = await scanOverlay(runtime, frames);
+  const scan = await scanOverlay(runtime, frames, exclude);
   const detection = detectAutofillOverlay(scan.nodes);
   if (!detection.present) return { detection, scan };
   const node = scan.nodes.find((item) => item.backendNodeId === detection.element?.backendNodeId);
@@ -480,8 +439,9 @@ async function removeOverlayNode(
 export async function evictAutofillOverlayWith(
   runtime: OverlayRuntime,
   frames: OverlayFrame[],
+  exclude: ReadonlySet<number> = new Set<number>(),
 ): Promise<EvictionResult> {
-  const first = await detectAutofillOverlayWith(runtime, frames);
+  const first = await detectAutofillOverlayWith(runtime, frames, exclude);
   if (!first.detection.present)
     return { detected: first.detection, evicted: true, steps: [], remaining: first.detection };
   const steps: EvictionStep[] = [];
@@ -497,7 +457,7 @@ export async function evictAutofillOverlayWith(
       ok = false;
       detail = String(error instanceof Error ? error.message : error).slice(0, 200);
     }
-    const next = await detectAutofillOverlayWith(runtime, frames);
+    const next = await detectAutofillOverlayWith(runtime, frames, exclude);
     remaining = next.detection;
     steps.push({
       step,

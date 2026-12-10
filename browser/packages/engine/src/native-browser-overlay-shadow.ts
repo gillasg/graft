@@ -102,7 +102,6 @@ export interface ClickOverlayResult {
   coordinates?: { x: number; y: number };
   frame?: { url: string; frameId: string; extension: boolean; sessionId?: string };
   overlay?: { type: "closed-shadow" | "extension-frame"; provider?: string };
-  fieldFilled?: boolean;
   framesScanned: number;
   closedShadowRoots: number;
   extensionFrames: number;
@@ -123,6 +122,14 @@ export interface OverlayDetection {
   box?: OverlayBox;
   /** Visible overlay-ish nodes found, even when none is anchored to a field. */
   candidates?: number;
+  /** A few region nodes, so an honest "nothing matched" can say what was there. */
+  sample?: {
+    tag: string;
+    role?: string;
+    closedShadow: boolean;
+    extension: boolean;
+    text?: string;
+  }[];
 }
 
 export interface EvictionStep {
@@ -435,7 +442,21 @@ export function detectAutofillOverlay(nodes: OverlayNode[]): OverlayDetection {
   const extension = candidates.find((node) => node.inExtension);
   const closed = candidates.find((node) => node.closedShadow);
   const node = extension ?? closed;
-  if (!node) return { present: false, candidates: 0 };
+  if (!node)
+    return {
+      present: false,
+      candidates: 0,
+      sample: nodes
+        .filter(isOverlayNode)
+        .slice(0, 5)
+        .map((item) => ({
+          tag: item.tag,
+          ...(item.attrs.role ? { role: item.attrs.role } : {}),
+          closedShadow: item.closedShadow,
+          extension: item.extension,
+          ...(item.text ? { text: item.text.slice(0, 60) } : {}),
+        })),
+    };
   const provider = providerOf(node);
   return {
     present: true,
