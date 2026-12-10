@@ -81,6 +81,50 @@ async function __article(url, options = {}) {
   }
   return __call({domParse: 'article', html: String(html).slice(0, 3000000), url: where, selector: options.selector || source.selector});
 }
+// browser.read(url | {url}, {static, selector, max, timeMs}): a whole page in one call. Rendered
+// (the default) opens a background tab nobody sees, waits for the page to settle, reads it with
+// page.read() and closes the tab; {static: true} reads one fetched HTML response with no tab.
+// Returns {mode, url, finalUrl, title, markdown, text, words, chars, truncated, ms, notes}. The
+// user's cookies apply in both modes, so a page they can open reads; a wall is reported, not
+// bypassed.
+async function __readUrl(url, options = {}) {
+  var target = String(url && typeof url === 'object' ? (url.url || '') : url);
+  var max = Math.max(1000, Math.min(200000, Number(options.max) || 40000));
+  var started = Date.now();
+  var clean = (value) => String(value == null ? '' : value);
+  var words = (text) => String(text || '').split(/\\s+/).filter(Boolean).length;
+  if (options.static) {
+    var article = await __article(target, options.selector ? {selector: options.selector} : {});
+    var md = clean(article && article.markdown);
+    if (md.trim().slice(0, 5) === '%PDF-') throw Error('PDF_URL: ' + target + ' is a PDF. Read it in a tab (drop --static) or save it and use graft pdf inspect');
+    var kept = md.slice(0, max);
+    return {mode: 'static', url: target, finalUrl: target, title: clean(article && article.title),
+      byline: clean(article && article.byline), published: clean(article && article.published),
+      siteName: clean(article && article.siteName), markdown: kept, text: kept,
+      words: Number(article && article.words) || words(md), chars: md.length,
+      truncated: md.length > max, ms: Date.now() - started, notes: []};
+  }
+  var page = await browser.openTab(target, {new: true, present: false, background: true});
+  try {
+    var read = await page.read({max: max, timeMs: Number(options.timeMs) || 30000,
+      ...(options.selector ? {selector: options.selector} : {})});
+    var markdown = clean(read && read.markdown), mode = 'rendered';
+    // A PDF tab has no Markdown; its own text is still readable.
+    if (!markdown.trim() && page.pdfText) {
+      var pdf = await page.pdfText().catch(() => '');
+      if (String(pdf || '').trim()) { markdown = String(pdf); mode = 'pdf'; }
+    }
+    var finalUrl = await page.url().catch(() => target);
+    var title = clean(read && read.title) || (await page.title().catch(() => ''));
+    return {mode: mode, url: target, finalUrl: finalUrl, title: title, byline: '', published: '',
+      siteName: __contextHost(finalUrl), markdown: markdown.slice(0, max),
+      text: clean(read && read.text) || markdown.slice(0, max), words: words(markdown),
+      chars: markdown.length, truncated: !!(read && read.partial) || markdown.length > max,
+      ms: Date.now() - started, notes: (read && read.notes) || []};
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
 // browser.oembed(url, {maxwidth}): a link's preview card; known providers directly, any other
 // page by its own oEmbed link. null when the link has none.
 async function __oembed(url, options = {}) {

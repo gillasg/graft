@@ -37,6 +37,7 @@ graft abilities            # list, run, test and version saved abilities
 graft doctor               # check every piece; names the one fix if something is missing
 graft login                # connect a model account
 graft mcp                  # stdio MCP server
+graft read https://example.com/story   # a page as clean Markdown, in a hidden background tab
 ```
 
 The MCP server's default surface is five fixed tools: `browser_code`, `graft_find`, `graft_call`, `graft_resume` and `graft_run`. `--surface full` adds every chat tool (`browser_tabs`, `browser_context`, `crawl`, `site_mapper`, `extract`) and one tool per mapped operation; `--memory` is read-only over tabs, history, bookmarks, downloads and saved sites. Calls with the same `session` share variables, tabs and files. When the client supports MCP sampling, Graft can use the client's model for its own calls (`graft settings set mcpUseClientModel=true`).
