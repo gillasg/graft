@@ -202,19 +202,21 @@ export function withWebMcp(base: SiteCapabilities, tools: WebMcpToolLike[]): Sit
   return { ...base, ...grouped([...kept, ...mapped].sort(lookupsFirst)) };
 }
 
+function webmcpIsWrite(tool: WebMcpToolLike): boolean {
+  return tool.annotations?.readOnlyHint === false || tool.annotations?.destructiveHint === true;
+}
+
+function webmcpInputs(tool: WebMcpToolLike): string[] {
+  if (tool.inputSchema === null || typeof tool.inputSchema !== "object") return [];
+  if (Array.isArray(tool.inputSchema)) return [];
+  const { properties } = tool.inputSchema as { properties?: unknown };
+  if (properties === null || typeof properties !== "object" || Array.isArray(properties)) return [];
+  return Object.keys(properties);
+}
+
 function webmcpSummary(tool: WebMcpToolLike): SiteAbilitySummary {
-  const write =
-    tool.annotations?.readOnlyHint === false || tool.annotations?.destructiveHint === true;
-  const properties =
-    tool.inputSchema !== null &&
-    typeof tool.inputSchema === "object" &&
-    !Array.isArray(tool.inputSchema)
-      ? (tool.inputSchema as { properties?: unknown }).properties
-      : undefined;
-  const inputs =
-    properties !== null && typeof properties === "object" && !Array.isArray(properties)
-      ? Object.keys(properties)
-      : [];
+  const write = webmcpIsWrite(tool);
+  const inputs = webmcpInputs(tool);
   return {
     name: tool.name,
     title: tool.title ?? tool.description ?? tool.name,
