@@ -33,6 +33,7 @@ import { takesCall } from "./native-browser-takes.js";
 import { settingsCall } from "./native-browser-settings.js";
 import { closeTabCall } from "./code-tab-close.js";
 import { bringTabToFront } from "./code-tab-front.js";
+import { currentFocusPolicy } from "./engine-config.js";
 import { rulesCall } from "./native-browser-rules.js";
 import { permissionCall } from "./native-browser-permissions.js";
 import { googleCall } from "./native-browser-google.js";
@@ -358,7 +359,8 @@ function browserEffects(host: EffectHost): Effect<Cell>[] {
     {
       name: "tab.front",
       match: named("tabs", "front"),
-      run: (_, value) => bringTabToFront(value),
+      // Background mode holds a normal run's bringToFront back; Work in front still fronts.
+      run: async (_, value) => bringTabToFront(value, undefined, await currentFocusPolicy()),
     },
     {
       name: "browser.settings",

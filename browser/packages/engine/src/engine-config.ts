@@ -1,3 +1,9 @@
+import {
+  BACKGROUND_MODE_KEY,
+  backgroundModeFromStored,
+  type FocusPolicy,
+} from "./native-browser-focus.js";
+
 // Host-specific presentation. Each extension that embeds the engine sets these once at startup.
 export interface EngineConfig {
   /** Toolbar tooltip while an agent controls a tab. */
@@ -18,6 +24,13 @@ export interface EngineConfig {
    * Off by default. Screen recorders (Graft Recorder) rely on it to film the agent's work; keep it.
    */
   agentInFront: () => Promise<boolean>;
+  /**
+   * Background mode: normal runs stay in background tabs and never steal focus (no
+   * Page.bringToFront, no window focus) while they paste, type or read. On by default;
+   * explicit foreground actions (a hand-off, a visible sign-in, Work in front) still come
+   * forward. The engine setting `backgroundMode` writes the same storage key.
+   */
+  backgroundMode: () => Promise<boolean>;
   /**
    * Whether every tab a chat drives is recorded (native-browser-takes.ts). Off by default. Screen
    * recorders (Graft Recorder) switch it on for a run and collect the takes; keep it.
@@ -66,6 +79,15 @@ export const engineConfig: EngineConfig = {
   tabGroupTitle: (_owner, title) => title ?? "Agent",
   agentView: () => Promise.resolve("split"),
   agentInFront: () => Promise.resolve(false),
+  backgroundMode: async () =>
+    backgroundModeFromStored(
+      (
+        (await chrome.storage.local.get(BACKGROUND_MODE_KEY).catch(() => ({}))) as Record<
+          string,
+          unknown
+        >
+      )[BACKGROUND_MODE_KEY],
+    ),
   recordAgentTabs: () => Promise.resolve(false),
   hideAgentCursor: async () =>
     (
@@ -106,4 +128,13 @@ export const engineConfig: EngineConfig = {
 
 export function configureEngine(patch: Partial<EngineConfig>): void {
   Object.assign(engineConfig, patch);
+}
+
+/** The focus policy right now, from the host's settings; a failed read keeps the safe side. */
+export async function currentFocusPolicy(extra: Partial<FocusPolicy> = {}): Promise<FocusPolicy> {
+  return {
+    backgroundMode: await engineConfig.backgroundMode().catch(() => true),
+    agentInFront: await engineConfig.agentInFront().catch(() => false),
+    ...extra,
+  };
 }

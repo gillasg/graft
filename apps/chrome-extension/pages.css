@@ -739,6 +739,31 @@
 .settings-row[data-tone="ok"] .settings-row-value {
   color: var(--graft-muted);
 }
+/* Setup & Chrome Readiness: green when ready, amber when it still needs the user. */
+.setup-readiness-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--graft-s-2);
+  margin-left: var(--graft-s-2);
+  color: var(--graft-needs);
+  font-size: var(--graft-fs-xs);
+  vertical-align: middle;
+}
+.setup-readiness-status[data-ready="true"] {
+  color: var(--graft-diff-add-fg);
+}
+.setup-readiness-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--graft-needs);
+}
+.setup-readiness-status[data-ready="true"] .setup-readiness-dot {
+  background: var(--graft-diff-add-fg);
+}
+.setup-readiness-skip {
+  display: block;
+}
 .settings-row .graft-button {
   flex: none;
 }

@@ -364,6 +364,7 @@ function Management({
       {...(props.onBlockedSiteAdd ? { onBlockedSiteAdd: props.onBlockedSiteAdd } : {})}
       {...(props.onBlockedSiteRemove ? { onBlockedSiteRemove: props.onBlockedSiteRemove } : {})}
       {...(props.outsideContext !== undefined ? { outsideContext: props.outsideContext } : {})}
+      {...(props.missingChromeFlags ? { missingChromeFlags: props.missingChromeFlags } : {})}
       privacy={props.privacy}
       {...(props.onOutsideContext ? { onOutsideContext: props.onOutsideContext } : {})}
       {...(props.onSuggest ? { onSuggest: props.onSuggest } : {})}

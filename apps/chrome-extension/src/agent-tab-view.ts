@@ -9,13 +9,21 @@ export const RECORD_AGENT_TABS_KEY = "graftRecordAgentTabs";
 export const HUMAN_LIKE_INPUT_KEY = "graftHumanLikeInput";
 /** Web notifications into Graft's event log (`graft events`, `on: notification` routines). */
 export const NOTIFICATION_EVENTS_KEY = "graftNotificationEvents";
+/** Background mode (Settings default-on): normal runs never steal focus. Same key the engine reads. */
+export const BACKGROUND_MODE_KEY = "graftBackgroundMode";
+/** Password-manager autofill opt-in. Same key the engine reads; off until Settings turns it on. */
+export const PASSWORD_MANAGER_AUTOFILL_KEY = "graft-allow-password-manager-autofill";
 const FLAGS = [
   NOTIFICATION_EVENTS_KEY,
   AGENT_IN_FRONT_KEY,
   HIDE_AGENT_CURSOR_KEY,
   RECORD_AGENT_TABS_KEY,
   HUMAN_LIKE_INPUT_KEY,
+  BACKGROUND_MODE_KEY,
+  PASSWORD_MANAGER_AUTOFILL_KEY,
 ];
+/** Flags whose untouched default is on, so mirroring a fresh page must not store them off. */
+const DEFAULT_ON_FLAGS = new Set([BACKGROUND_MODE_KEY]);
 
 // The Blocked sites setting: a JSON list in page localStorage, read by the browser engine from
 // chrome.storage.local under "blocked-sites".
@@ -79,9 +87,10 @@ export function mirrorAgentTabView(): void {
     const flags: Record<string, boolean> = {};
     for (const key of FLAGS) {
       try {
-        flags[key] = localStorage.getItem(key) === "on";
+        const stored = localStorage.getItem(key);
+        flags[key] = stored === null ? DEFAULT_ON_FLAGS.has(key) : stored === "on";
       } catch {
-        flags[key] = false;
+        flags[key] = DEFAULT_ON_FLAGS.has(key);
       }
     }
     void chrome.storage.local.set(flags).catch(() => undefined);

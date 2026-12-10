@@ -23,6 +23,8 @@ export interface ManagementSurfaceProps {
   onBlockedSiteRemove?(site: string): void;
   /** Outside agents may see the user's open tabs (opt-in, stored by the daemon). */
   outsideContext?: boolean;
+  /** Chrome launch flags the daemon says this Chrome is missing (Setup & Chrome Readiness). */
+  missingChromeFlags?: readonly string[] | undefined;
   /** Settings → Privacy. */
   privacy?: PrivacySettingsProps | undefined;
   onOutsideContext?(enabled: boolean): void;

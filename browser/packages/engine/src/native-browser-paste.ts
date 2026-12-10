@@ -3,6 +3,8 @@ import { BrowserActionError } from "./native-browser-common.js";
 import { onNode, fillTextNode } from "./native-browser-dom.js";
 import { toOffscreen } from "./code-offscreen-host.js";
 import { send } from "./cdp/send.js";
+import { currentFocusPolicy } from "./engine-config.js";
+import { mayBringToFront } from "./native-browser-focus.js";
 
 // Paste is its own file: the clipboard swap runs in the offscreen document, the page fallback
 // writes through navigator.clipboard, and the value only counts once the editor shows it.
@@ -12,9 +14,12 @@ export async function pasteNode(
   text: string,
   html: string,
 ): Promise<void> {
-  await send(debuggee, "Page.bringToFront", undefined, { label: "pasteNode" }).catch(
-    () => undefined,
-  );
+  // A normal background run pastes without bringing its tab forward; only a foreground run
+  // (Work in front) fronts the page first, as before.
+  if (mayBringToFront(await currentFocusPolicy()))
+    await send(debuggee, "Page.bringToFront", undefined, { label: "pasteNode" }).catch(
+      () => undefined,
+    );
   const swap = (await toOffscreen({
     target: "graft-code-offscreen",
     kind: "clipboardSwap",

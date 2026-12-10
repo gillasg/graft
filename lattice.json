@@ -1,0 +1,12 @@
+{
+  "id": "graft",
+  "name": "Graft",
+  "url": null,
+  "web_port": null,
+  "systemd_units": [],
+  "process_patterns": ["graft"],
+  "colab_session_prefixes": ["graft"],
+  "metrics_endpoint": null,
+  "status_file": null,
+  "safe_actions": ["start", "restart", "stop"]
+}
