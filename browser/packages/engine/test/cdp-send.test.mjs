@@ -120,7 +120,7 @@ function actionResult(lateReply) {
   };
 }
 
-test("a read that is still in flight is brought forward once and can still answer", async () => {
+test("a read that is still in flight is woken once without taking focus and can still answer", async () => {
   engineConfig.cdpLimitFactor = 1;
   const updates = [];
   chrome.tabs.update = async (id, info) => {
@@ -139,8 +139,8 @@ test("a read that is still in flight is brought forward once and can still answe
     mock.timers.enable({ apis: ["setTimeout"] });
     const pending = send({ tabId: 41 }, "Page.getFrameTree", undefined, { label: "read" });
     mock.timers.tick(10_000);
-    assert.equal(updates.length, 1);
-    assert.deepEqual(updates[0], { id: 41, info: { active: true } });
+    // A hung read is woken with the lifecycle state alone; it never activates the tab.
+    assert.equal(updates.length, 0);
     assert.equal(calls.filter((call) => call.method === "Page.getFrameTree").length, 1);
     assert.equal(calls.filter((call) => call.method === "Page.setWebLifecycleState").length, 1);
     release({ ok: true });

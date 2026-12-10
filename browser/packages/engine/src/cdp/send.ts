@@ -107,19 +107,11 @@ export function sendWake<T = unknown>(
 }
 
 /**
- * One foregrounding of a tab whose read did not answer. Fired beside the in-flight command:
- * waiting on the wake would stall the second window when the renderer is what is hung.
+ * One wake of a tab whose read did not answer. It never takes the person's screen: only
+ * Page.setWebLifecycleState goes out (no tab activation, no window focus), so a routine read that
+ * has to be woken still runs in the background.
  */
 export function bringTabForward(tabId: number): void {
-  const update = chrome.tabs?.update as
-    ((id: number, props: { active: boolean }) => Promise<unknown>) | undefined;
-  if (typeof update === "function") {
-    try {
-      void Promise.resolve(update(tabId, { active: true })).catch(() => undefined);
-    } catch {
-      // A missing tabs API still leaves the read its second window.
-    }
-  }
   try {
     void Promise.resolve(
       chrome.debugger.sendCommand({ tabId }, "Page.setWebLifecycleState", { state: "active" }),
