@@ -179,9 +179,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: graft-build
-      # Every check is independent, so all eight run side by side instead of the old
-      # format/lint batch followed by a typecheck batch.
-      - name: Format, lint, typecheck, agent text and artifact gate (parallel)
+      # Every check in the first batch is independent, so they run side by side instead of the
+      # old format/lint batch followed by a typecheck batch. The typecheck commands emit into
+      # dist/, so the checks that import those artifacts (agent text, artifact gate) run only
+      # after that batch finishes: importing a file mid-emit can catch it before an export it
+      # gains lands, which reads as a missing export rather than a code error.
+      - name: Format, lint and typecheck (parallel), then agent text and artifact gate
         shell: bash
         run: |
           set -uo pipefail
@@ -192,6 +195,8 @@ jobs:
             "pnpm --dir browser run typecheck && pnpm typecheck"
             "pnpm format:check"
             "pnpm lint"
+          )
+          after=(
             "pnpm agent-text:check"
             "pnpm test:artifact-gate"
           )
@@ -207,6 +212,11 @@ jobs:
             cat "$RUNNER_TEMP/static/$i.log"
             echo "::endgroup::"
             [ "$status" = FAILED ] && echo "::error::${checks[$i]} failed"
+          done
+          for check in "${after[@]}"; do
+            if bash -c "$check"; then status=ok; else status=FAILED; failed=1; fi
+            echo "${status}: ${check}"
+            [ "$status" = FAILED ] && echo "::error::${check} failed"
           done
           exit "$failed"
 

@@ -1,4 +1,9 @@
-import { removeAgentCursor, showAgentBadge, showAgentGlow } from "./native-browser-cursor.js";
+import {
+  clearAgentCursors,
+  removeAgentCursor,
+  showAgentBadge,
+  showAgentGlow,
+} from "./native-browser-cursor.js";
 import { forgetDebuggerBlock, renewAttach } from "./native-browser-attach-block.js";
 import {
   evictForeignFrames,
@@ -87,6 +92,10 @@ export function endBrowserRun(chatId: string): void {
     return;
   }
   runs.delete(chatId);
+  // The run is over (complete, error or cancelled alike: every cell outcome lands here): its
+  // pill and cursor leave now. The debugger may linger its 20 s below; the working surface
+  // does not, and a missed detach no longer leaves a "Working" pill behind.
+  void clearAgentCursors(chatId);
   for (const [tabId, entry] of attachments) {
     if (entry.chatId !== chatId) continue;
     if (entry.timer !== undefined) clearTimeout(entry.timer);
@@ -260,6 +269,9 @@ async function runWithBrowserDebugger<T>(
 
 export async function releaseBrowserSessions(chatId?: string, reset = false): Promise<void> {
   releaseBrowserEvents(chatId);
+  // Sweep every tab this worker painted for the chat, not only the ones it still owns: a
+  // caption-only tab (or one whose ownership moved on) keeps no pill past the release.
+  void clearAgentCursors(chatId);
   if (reset || !chatId)
     for (const [tabId, owner] of cancelled)
       if (!chatId || owner === chatId) cancelled.delete(tabId);

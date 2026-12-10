@@ -66,6 +66,7 @@ import {
   NativeOpenChatResponseSchema,
   NativePageGrantResponseSchema,
 } from "./native-extension-message.js";
+import { clearAgentCursors } from "@browserkit/engine/native-browser-cursor";
 import { synchronizeBrowserInventory } from "@browserkit/engine/native-inventory-client";
 import { handleBrowserExecutorMessage } from "@browserkit/engine/native-browser-executor";
 import {
@@ -152,7 +153,11 @@ registerSetting("cursor", {
   about: "Show the agent's cursor and caption on the pages it works on",
   values: ["shown", "hidden"],
   read: async () => ((await readAgentFlag(HIDE_AGENT_CURSOR_KEY)) ? "hidden" : "shown"),
-  write: (value) => chrome.storage.local.set({ [HIDE_AGENT_CURSOR_KEY]: value === "hidden" }),
+  write: async (value) => {
+    await chrome.storage.local.set({ [HIDE_AGENT_CURSOR_KEY]: value === "hidden" });
+    // Hiding the cursor takes every pill already painted down with it, at once.
+    if (value === "hidden") await clearAgentCursors();
+  },
 });
 registerSetting("notificationEvents", {
   about:
@@ -541,11 +546,18 @@ function dropExecutor(connection: ExecutorConnection, event?: CloseEvent): void 
   logNativeLink("native link dropped", { ...reason, wasCurrent: executor === connection });
   if (executor === connection) {
     executor = undefined;
+    // The link is down: nothing on screen may keep saying the agent is working. Ownership and
+    // running cells stay put for the reconnect to rebind and repaint; only the painted
+    // pill-and-cursor surface leaves, here and again once the link settles as down.
+    void clearAgentCursors();
     reportLink("reconnecting", "browser link closed");
     if (linkDownTimer !== undefined) globalThis.clearTimeout(linkDownTimer);
     linkDownTimer = globalThis.setTimeout(() => {
       linkDownTimer = undefined;
-      if (!executor) reportLink("down", "still reconnecting");
+      if (!executor) {
+        reportLink("down", "still reconnecting");
+        void clearAgentCursors();
+      }
     }, 45_000);
     scheduleExecutorReconnect(ensureExecutor);
   }

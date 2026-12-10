@@ -11,6 +11,7 @@ import { currentInventoryTabs } from "./native-inventory-client.js";
 import { onEngineInstall } from "./native-engine-install.js";
 import { followReplacement } from "./native-browser-replaced.js";
 import { spaceWindowIds } from "./native-browser-spaces.js";
+import { clearAgentCursors } from "./native-browser-cursor.js";
 import { setFetchTabOwner } from "./native-browser-fetch-tab.js";
 import { setClosingTab } from "./evidence/dialogs.js";
 import {
@@ -406,6 +407,8 @@ export async function tidyChatTabs(chatId: string): Promise<number[]> {
     reason: "closed at the end of the run",
   });
   await collapseAgentGroups(chatId);
+  // The run is over: even the last-used tab tidy keeps loses its pill and cursor.
+  await clearAgentCursors(chatId);
   return closed;
 }
 
@@ -416,6 +419,8 @@ export async function tidyAllChatTabs(): Promise<void> {
     [...tracked.values()].flatMap((entry) => (entry.chatId ? [entry.chatId] : [])),
   );
   for (const chatId of owners) await tidyChatTabs(chatId);
+  // No run survives a daemon restart: even the last-used tabs tidy keeps lose their pill.
+  await clearAgentCursors();
 }
 
 /** browser.reset(): close every tab this chat/session opened, except ones kept for the user. */
@@ -428,6 +433,8 @@ export async function resetChatTabs(
     all: true,
     reason: "closed by browser.reset",
   });
+  // Tabs reset could not close (pinned, audible, guarded) keep no pill past the reset either.
+  await clearAgentCursors(chatId);
   return { closed, remaining: chatTabs(chatId).length };
 }
 

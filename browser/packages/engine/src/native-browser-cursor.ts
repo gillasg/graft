@@ -14,7 +14,7 @@ import {
   NEUTRAL_GLOW,
 } from "./cursor-mark.js";
 import { engineConfig } from "./engine-config.js";
-import { browserSessionTabs } from "./native-browser-session.js";
+import { browserSessionOwner, browserSessionTabs } from "./native-browser-session.js";
 import { onEngineInstall } from "./native-engine-install.js";
 export interface CursorUpdate {
   x?: number;
@@ -156,18 +156,57 @@ const epochs = new Map<number, number>();
 function cursorEpoch(tabId: number): number {
   return epochs.get(tabId) ?? 0;
 }
+/** Every tab this worker has painted a cursor host into, with the chat that owned it then.
+ * A caption-only tab (a read, a navigation: never pointed in) is on this list too, which the
+ * session-owner list alone misses once ownership has moved on. Terminal paths sweep from it. */
+const shownTabs = new Map<number, string | undefined>();
+/** Chats a sweep already took the cursor from and that have shown nothing since: the attention
+ * heartbeat re-reports idle chats every few seconds, and sweeping them again would script into
+ * their tabs forever. Showing a cursor for the chat again reopens the sweep. */
+const staleCleared = new Set<string>();
+function noteShown(tabId: number): void {
+  const owner = browserSessionOwner(tabId);
+  shownTabs.set(tabId, owner);
+  if (owner) staleCleared.delete(owner);
+}
+/** The tabs whose painted host this worker still owes a terminal cleanup, for one chat or all. */
+export function trackedCursorTabs(chatId?: string): number[] {
+  return [...shownTabs]
+    .filter(([, owner]) => chatId === undefined || owner === chatId)
+    .map(([tabId]) => tabId);
+}
+/** Painted tabs no chat owns now (shown before a bind, or after ownership let go): no per-chat
+ * list names them, so any chat's terminal sweep takes them rather than leaving their pill. */
+function orphanCursorTabs(): number[] {
+  return [...shownTabs]
+    .filter(([tabId, owner]) => owner === undefined && browserSessionOwner(tabId) === undefined)
+    .map(([tabId]) => tabId);
+}
+function sweepCursorTabs(chatId?: string): number[] {
+  if (chatId === undefined) return trackedCursorTabs();
+  return [...trackedCursorTabs(chatId), ...orphanCursorTabs()];
+}
 onEngineInstall(() => {
   chrome.tabs.onRemoved.addListener((tabId) => {
     lastPositions.delete(tabId);
     driving.delete(tabId);
     epochs.delete(tabId);
+    shownTabs.delete(tabId);
   });
 });
 
-/** A caption without moving the cursor, e.g. while reading or navigating. */
+/** A caption without moving the cursor, e.g. while reading or navigating. It still rides at
+ * the tab's last point when there is one, so the pill is never shown beside a cursor the
+ * glow-only paint hid: pill and cursor stay one unit for pointer and non-pointer steps alike. */
 export function showAgentCaption(debuggee: chrome.debugger.Debuggee, caption: string): void {
-  noteDriving(debuggee.tabId, { caption, transient: false });
-  updateAgentCursor(debuggee, { caption, soft: true });
+  const tabId = debuggee.tabId;
+  const prior = tabId === undefined ? undefined : (lastPositions.get(tabId) ?? driving.get(tabId));
+  noteDriving(tabId, { caption, transient: false });
+  updateAgentCursor(debuggee, {
+    caption,
+    soft: true,
+    ...(prior ? { x: prior.x, y: prior.y } : {}),
+  });
 }
 
 // Tabs being recorded on video: nothing of ours is drawn, or only the cursor when asked for.
@@ -282,7 +321,21 @@ function updateAgentCursor(debuggee: chrome.debugger.Debuggee, update: CursorUpd
     .catch(() => false)
     .then((hidden) => {
       if (tabId !== undefined && epoch !== cursorEpoch(tabId)) return undefined;
-      return hidden || tabId === undefined ? undefined : paintIsolated(tabId, update);
+      if (tabId === undefined) return undefined;
+      if (hidden) {
+        // The cursor was turned off after this tab was painted: the next paint of any kind
+        // (a pointer step, a caption-only read, the glow) takes the pill that is already up
+        // away with it, instead of leaving it showing beside a cursor that no longer paints.
+        if (shownTabs.has(tabId)) void removeAgentCursor(tabId);
+        return undefined;
+      }
+      noteShown(tabId);
+      // A terminal sweep landing while this paint was in flight bumps the epoch: the paint
+      // may still have recreated the host after the sweep's removal, so take it down again
+      // rather than letting the finished run's pill come back.
+      const painted = (): Promise<void> | undefined =>
+        epoch === cursorEpoch(tabId) ? undefined : removeAgentCursor(tabId);
+      return paintIsolated(tabId, update).then(painted, painted);
     })
     .catch(() => undefined);
 }
@@ -309,15 +362,28 @@ function callPainter(update: object, css: string, mark: object): boolean {
   return true;
 }
 
-/** Fade out and remove the cursor in a session's tabs (all tabs without a session), e.g. once
- * the agent's turn is over. */
+/** Fade out and remove the cursor in a chat's tabs (all painted tabs without one), e.g. once
+ * the agent's turn is over. The session's tabs and every tab this worker painted for the chat
+ * are swept, so a caption-only tab the session no longer owns still loses its pill. A chat
+ * sweep with nothing painted and nothing new since its last sweep is a no-op: the daemon's
+ * idle heartbeat can call this on every snapshot without scripting into tabs forever. */
 export async function clearAgentCursors(chatId?: string): Promise<void> {
-  await Promise.all(browserSessionTabs(chatId).map(removeAgentCursor));
+  if (chatId) {
+    if (!sweepCursorTabs(chatId).length && staleCleared.has(chatId)) return;
+    staleCleared.add(chatId);
+  } else {
+    // A global sweep (link down, daemon restart) settles every chat it painted for, so the
+    // heartbeat's per-chat sweeps that follow stay no-ops until the chat paints again.
+    for (const owner of shownTabs.values()) if (owner) staleCleared.add(owner);
+  }
+  const tabs = new Set([...browserSessionTabs(chatId), ...sweepCursorTabs(chatId)]);
+  await Promise.all([...tabs].map(removeAgentCursor));
 }
 export async function removeAgentCursor(tabId: number): Promise<void> {
   // A recording that asked for no cursor drops it. Otherwise a summoned cursor glides home.
   const drop = recording.get(tabId)?.cursor === false;
   epochs.set(tabId, cursorEpoch(tabId) + 1);
+  shownTabs.delete(tabId);
   // The agent let go of this tab: a later page load there shows no cursor of the run.
   driving.delete(tabId);
   await Promise.resolve()
@@ -333,25 +399,51 @@ export async function removeAgentCursor(tabId: number): Promise<void> {
 }
 function removeCursor(drop?: boolean): void {
   // Injected with chrome.scripting into the isolated world the painter runs in: no imports.
-  const parent = document.documentElement || document.body;
-  let host: HTMLElement | undefined;
-  for (const child of Array.from(parent.children)) {
-    if ((child as HTMLElement & { __cursorSurface?: boolean }).__cursorSurface) {
-      host = child as HTMLElement;
-      break;
+  // Every host leaves, in whichever root it was mounted: a page can hold more than one (mounted
+  // under documentElement, then reparented or remounted under body), and stopping at the first
+  // would orphan the rest with their pills still up.
+  const hosts: HTMLElement[] = [];
+  const roots: ParentNode[] = [];
+  if (document.documentElement) roots.push(document.documentElement);
+  if (document.body && document.body !== document.documentElement) roots.push(document.body);
+  for (const root of roots)
+    for (const child of Array.from(root.children)) {
+      const el = child as HTMLElement & { __cursorSurface?: boolean };
+      if (el.__cursorSurface) hosts.push(el);
     }
+  if (!hosts.length) return;
+  let glideHome = false;
+  for (const hostEl of hosts) {
+    const surface = hostEl as HTMLElement & {
+      __s?: { summoned?: boolean; teardown?: () => void };
+      __cursorRemoveTimer?: number;
+    };
+    // A host whose painter state never landed (or already rested away) still leaves the page:
+    // removing the element removes its pill with it, whatever state it was in.
+    if (!surface.__s) {
+      hostEl.remove();
+      continue;
+    }
+    if (!drop && surface.__s.summoned) {
+      glideHome = true;
+      continue;
+    }
+    hostEl.style.transition = "opacity 300ms ease";
+    hostEl.style.opacity = "0";
+    // The timer lives on the host so a paint racing this fade can cancel it (see cursor-page).
+    // Teardown rides the same timer: it runs only when the host really leaves, never when a
+    // racing paint revives the host and cancels the fade.
+    if (surface.__cursorRemoveTimer !== undefined) clearTimeout(surface.__cursorRemoveTimer);
+    surface.__cursorRemoveTimer = setTimeout(() => {
+      if (surface.__s?.teardown) surface.__s.teardown();
+      hostEl.remove();
+    }, 320);
   }
-  const surface = host as (HTMLElement & { __s?: { summoned?: boolean } }) | undefined;
-  if (!host || !surface) return;
-  if (!drop && surface.__s?.summoned) {
+  if (glideHome) {
     // A summoned cursor glides home: a command on the isolated-world bus, never on the page's window.
     const scope = globalThis as { __cursorBus?: EventTarget };
     scope.__cursorBus?.dispatchEvent(
       new CustomEvent("cursor-overlay-command", { detail: { x: 0, y: 0, release: true } }),
     );
-    return;
   }
-  host.style.transition = "opacity 300ms ease";
-  host.style.opacity = "0";
-  setTimeout(() => host.remove(), 320);
 }

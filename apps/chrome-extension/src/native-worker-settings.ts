@@ -8,6 +8,7 @@ import {
   applyHumanLikeInput,
   humanLikeInputOn,
 } from "@browserkit/engine/native-browser-human-input";
+import { clearAgentCursors } from "@browserkit/engine/native-browser-cursor";
 import {
   AGENT_IN_FRONT_KEY,
   HIDE_AGENT_CURSOR_KEY,
@@ -41,6 +42,8 @@ async function applySettings(set: {
   if (set.humanLikeInput !== undefined) changes[HUMAN_LIKE_INPUT_KEY] = set.humanLikeInput;
   if (set.permissionMode !== undefined) changes[PERMISSION_MODE_KEY] = set.permissionMode;
   if (Object.keys(changes).length) await chrome.storage.local.set(changes);
+  // Turning the cursor off takes every pill already painted down with it, at once.
+  if (set.hideAgentCursor === true) void clearAgentCursors();
   if (set.humanLikeInput !== undefined) applyHumanLikeInput(humanLikeInputOn(set.humanLikeInput));
   const stored = (await chrome.storage.local.get(PERMISSION_MODE_KEY).catch(() => ({}))) as Record<
     string,
