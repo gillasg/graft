@@ -24,6 +24,7 @@
   "harvest.e2e.test.mjs": 3,
   "hold.e2e.test.mjs": 4.7,
   "hostile-forms-fixture.e2e.test.mjs": 5.4,
+  "isolated-contexts.e2e.test.mjs": 18,
   "last-tab.e2e.test.mjs": 1.4,
   "learn-real.e2e.test.mjs": 4.7,
   "live-watchers.e2e.test.mjs": 5.6,
