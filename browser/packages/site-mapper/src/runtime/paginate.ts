@@ -1,3 +1,4 @@
+import { RepeatedCursorError } from "../feed-drain.js";
 import { getPointer } from "../infer/schema.js";
 import { itemsPointer } from "../infer/pagination.js";
 import type { Operation, Pagination } from "../types.js";
@@ -39,6 +40,8 @@ function startValue(
 class Pager {
   private offset: number;
   private page: number;
+  private readonly usedCursors = new Set<string>();
+  private readonly usedLinks = new Set<string>();
 
   constructor(
     private readonly operation: Operation,
@@ -73,9 +76,17 @@ class Pager {
 
   private cursor(response: RuntimeResponse, param: string): Params | undefined {
     const cursor = read(response.json, this.pagination.nextPointer);
-    return cursor === undefined || cursor === null || cursor === ""
-      ? undefined
-      : { [param]: cursor };
+    if (cursor === undefined || cursor === null || cursor === "") return undefined;
+    const key = JSON.stringify(cursor);
+    if (this.usedCursors.has(key))
+      throw new RepeatedCursorError(
+        `FEED_DRAIN_REPEATED_CURSOR: ${this.operation.id} did not advance ` +
+          `(cursor ${key} offered again); stopping instead of fetching the same page again`,
+        [],
+        typeof cursor === "string" ? cursor : undefined,
+      );
+    this.usedCursors.add(key);
+    return { [param]: cursor };
   }
 
   private nextOffset(response: RuntimeResponse, param: string, count: number): Params | undefined {
@@ -94,7 +105,16 @@ class Pager {
       ? /<([^>]+)>;\s*rel="?next"?/i.exec(response.headers.link ?? "")?.[1]
       : read(response.json, this.pagination.nextPointer);
     if (typeof value !== "string" || !value) return undefined;
-    return { $url: new URL(value, response.url ?? this.operation.origin).href };
+    const url = new URL(value, response.url ?? this.operation.origin).href;
+    if (this.usedLinks.has(url))
+      throw new RepeatedCursorError(
+        `FEED_DRAIN_REPEATED_CURSOR: ${this.operation.id} offered the same next link again (${url}); ` +
+          `stopping instead of fetching the same page again`,
+        [],
+        url,
+      );
+    this.usedLinks.add(url);
+    return { $url: url };
   }
 }
 

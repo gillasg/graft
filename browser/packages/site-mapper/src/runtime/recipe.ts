@@ -16,6 +16,7 @@ import {
 } from "../recipes.js";
 import { mapRecords, matchesFilters, pickPath, recordKey } from "../recipe-map.js";
 import { boundedExec } from "../bounded-regex.js";
+import { RepeatedCursorError } from "../feed-drain.js";
 import type { SiteModel } from "../types.js";
 
 /** A strategy that cannot run here (no browser for collect, site not mapped): try the next one. */
@@ -41,6 +42,11 @@ export interface RecipeHost {
   call(operation: string, params: Record<string, unknown>): Promise<unknown>;
   /** A write operation (receipts guard repeats). */
   write?: (operation: string, params: Record<string, unknown>) => Promise<unknown>;
+  /**
+   * Read-only account check run before a write is sent (see account-verify: verify the active
+   * account with a whoami probe first). Throwing refuses the write; nothing is sent or receipted.
+   */
+  verifyBeforeWrite?: (operation: string, params: Record<string, unknown>) => Promise<void>;
   /** Opens a page before an API call that must come from it (best effort). */
   open?: (url: string) => Promise<void>;
   /** Reads rows from the page (browser side). */
@@ -186,6 +192,7 @@ async function runWrite(
     throw new RecipeError(`Recipe ${recipe.name} has no write operation`, [
       { strategy: "write", error: "missing operation" },
     ]);
+  if (host.verifyBeforeWrite) await host.verifyBeforeWrite(operation, inputs);
   const response = await host.write(operation, inputs);
   await writeReceipt(site, recipe.name, key, response);
   await health(site, recipe, { ok: true, strategy: "write" }, options);
@@ -346,14 +353,17 @@ async function collectApi(
   const params = apiParams(strategy, inputs);
   const pagination = strategy.pagination;
   const items: unknown[] = [];
+  const usedCursors = new Set<string>();
   let pages = 0;
   let cursor: unknown;
   while (pages < maxPages && items.length < wanted) {
+    if (cursor !== undefined) usedCursors.add(JSON.stringify(cursor));
     const page = await host.call(operation, params);
     pages += 1;
     items.push(...itemsOf(page, pagination, strategy.records?.find.exists));
-    const next = pagination ? advanceCursor(page, pagination, cursor) : undefined;
+    const next = pagination ? advanceCursor(page, pagination) : undefined;
     if (next === undefined || !pagination) break;
+    guardRecipeCursor(next, usedCursors, items, pages);
     cursor = next;
     setParam(params, pagination.param, next);
     if (pagination.limitParam && pagination.pageSize)
@@ -379,12 +389,31 @@ function setParam(params: Record<string, unknown>, path: string, value: unknown)
 }
 
 /** The next cursor, or undefined when this page was the last. */
-function advanceCursor(page: unknown, pagination: RecipePagination, cursor: unknown): unknown {
+function advanceCursor(page: unknown, pagination: RecipePagination): unknown {
   const next = cursorValue(page, pagination.next);
   const more = pagination.hasMore ? cursorValue(page, pagination.hasMore) : true;
   if (next === undefined || next === null || next === "" || more === false) return undefined;
-  if (next === cursor) return undefined;
   return next;
+}
+
+/**
+ * A cursor the drain already sent (or just sent) would fetch the same page again forever:
+ * stop this strategy with the typed feed-drain error instead of looping to maxPages on dupes.
+ * The recipe runner then falls through to the next strategy, if it has one.
+ */
+function guardRecipeCursor(
+  next: unknown,
+  usedCursors: ReadonlySet<string>,
+  items: readonly unknown[],
+  pages: number,
+): void {
+  if (!usedCursors.has(JSON.stringify(next))) return;
+  throw new RepeatedCursorError(
+    `FEED_DRAIN_REPEATED_CURSOR: the feed did not advance (cursor ${JSON.stringify(next)} on page ${pages}); ` +
+      `stopping with ${items.length} items rather than fetching the same page again`,
+    [...items],
+    typeof next === "string" ? next : undefined,
+  );
 }
 
 function apiParams(
