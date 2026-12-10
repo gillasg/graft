@@ -1,5 +1,5 @@
 import { listSites } from "@browserkit/tools/site-to-api";
-import { CODE_SURFACE_TOOLS } from "./mcp-code-mode.js";
+import { CODE_SURFACE_TOOLS, LEGACY_SURFACE_TOOLS } from "./mcp-code-mode.js";
 
 // `graft mcp --memory`: a read-only server over what the user has open and where they have been.
 // Open tabs, history, bookmarks, downloads, new-tab top sites and the user's mapped (saved) sites;
@@ -61,7 +61,11 @@ export const MEMORY_TOOLS = [
 ];
 
 /** The surfaces with a fixed tool list (every surface but `full`). */
-export const FIXED_SURFACES = { code: CODE_SURFACE_TOOLS, memory: MEMORY_TOOLS };
+export const FIXED_SURFACES = {
+  code: CODE_SURFACE_TOOLS,
+  five: LEGACY_SURFACE_TOOLS,
+  memory: MEMORY_TOOLS,
+};
 
 export const MEMORY_TOOL_NAMES = new Set(MEMORY_TOOLS.map((tool) => tool.name));
 

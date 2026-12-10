@@ -1,5 +1,6 @@
-// The five-tool code surface: its footprint gate, parking a cell on a hand-off and resuming it,
-// per-client tokens, and the stdio-only server (HTTP and WebMCP removed).
+// The Code Mode default surface: browser_code and catalog_search, the older five behind --tools
+// five, its footprint gate, parking a cell on a hand-off and resuming it with browser_code
+// {resume}, per-client tokens, and the stdio-only server (HTTP and WebMCP removed).
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, rm, stat } from "node:fs/promises";
@@ -10,12 +11,14 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   CODE_SURFACE_TOOLS,
+  LEGACY_SURFACE_TOOLS,
   ParkingLot,
   pausedLine,
   pendingHandoff,
   pollHandoff,
   runParkableCell,
 } from "../dist/mcp-code-mode.js";
+import { codeSurfaceCall } from "../dist/mcp-code-tools.js";
 import {
   createToken,
   readTokens,
@@ -25,6 +28,7 @@ import {
 } from "../dist/mcp-tokens.js";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+const CODE = ["browser_code", "catalog_search"];
 const FIVE = ["browser_code", "graft_find", "graft_call", "graft_resume", "graft_run"];
 const BUDGET = 3.5 * 1024;
 
@@ -51,15 +55,38 @@ function listTools(args) {
   });
 }
 
-test("default tools/list is exactly the five code tools, within 3.5 KB", async () => {
+test("default tools/list is exactly browser_code and catalog_search, within 3.5 KB", async () => {
   const tools = await listTools([]);
   assert.deepEqual(
     tools.map((tool) => tool.name),
-    FIVE,
+    CODE,
   );
   const bytes = Buffer.byteLength(JSON.stringify(tools));
   assert.ok(bytes <= BUDGET, `tools/list is ${bytes} bytes, over ${BUDGET}`);
   assert.ok(Buffer.byteLength(JSON.stringify(CODE_SURFACE_TOOLS)) <= BUDGET);
+});
+
+test("--tools five serves the older five-tool surface and --tools all is the full one", async () => {
+  const explicit = await listTools(["--tools", "code"]);
+  assert.deepEqual(
+    explicit.map((tool) => tool.name),
+    CODE,
+    "--tools code is the default surface",
+  );
+  const five = await listTools(["--tools", "five"]);
+  assert.deepEqual(
+    five.map((tool) => tool.name),
+    FIVE,
+    "--tools five keeps the older surface reachable",
+  );
+  assert.ok(Buffer.byteLength(JSON.stringify(LEGACY_SURFACE_TOOLS)) <= BUDGET);
+  const all = await listTools(["--tools", "all"]);
+  const full = await listTools(["--surface", "full"]);
+  assert.deepEqual(
+    all.map((tool) => tool.name),
+    full.map((tool) => tool.name),
+    "--tools all and --surface full list the same tools",
+  );
 });
 
 test("graft mcp keeps its stdio surfaces and refuses the removed HTTP and WebMCP ones", async () => {
@@ -123,6 +150,36 @@ test("a cell that finishes first never parks", async () => {
       new Promise((resolve) => signal.addEventListener("abort", () => resolve(undefined))),
   });
   assert.equal(result.content[0].text, "ok");
+});
+
+test("browser_code {resume} continues a parked cell on the one-tool surface", async () => {
+  const lot = new ParkingLot();
+  const cell = deferred();
+  const paused = lot.park(cell.promise, { why: "Touch ID for checkout" });
+  assert.deepEqual(paused.resumeCall, {
+    tool: "browser_code",
+    arguments: { resume: paused.handle },
+  });
+  cell.resolve({ content: [{ type: "text", text: "200 rows" }], isError: false });
+  const deps = {
+    graft: async () => {
+      throw new Error("no daemon needed to resume a parked cell");
+    },
+    parking: lot,
+    catalog: () => [],
+    catalogReady: async () => {},
+    session: "test",
+    runs: new Map(),
+    startRun: async () => ({ runId: "r1" }),
+    callChat: async () => {
+      throw new Error("no chat needed to resume a parked cell");
+    },
+  };
+  const done = await codeSurfaceCall("browser_code", { resume: paused.handle }, deps);
+  assert.equal(done.content[0].text, "200 rows");
+  const refused = await codeSurfaceCall("browser_code", {}, deps);
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /needs \{code\} or \{resume/);
 });
 
 test("a task-augmented cell goes input_required while parked and back to working", async () => {

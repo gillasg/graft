@@ -17,7 +17,8 @@ import {
 } from "./mcp-code-mode.js";
 import type { Run } from "./mcp.js";
 
-// The handlers behind the five code-surface tools.
+// The handlers behind the code-surface tools: two by default (browser_code, catalog_search) and
+// the older five with --tools five.
 
 type Json = Record<string, unknown>;
 const RUN_HANDLE = "h_run_";
@@ -64,6 +65,20 @@ export async function codeSurfaceCall(
 }
 
 function browserCode(args: Json, deps: CodeToolDeps): Promise<unknown> {
+  // The default surface is one tool: {resume} continues what {code} parked, so a paused cell and
+  // a Graft run stay reachable without graft_resume being listed.
+  if (typeof args.code !== "string" || !args.code.trim()) {
+    if (typeof args.resume === "string" && args.resume.trim())
+      return resume(
+        {
+          handle: args.resume,
+          ...(typeof args.reply === "string" ? { reply: args.reply } : {}),
+          ...(typeof args.waitSeconds === "number" ? { waitSeconds: args.waitSeconds } : {}),
+        },
+        deps,
+      );
+    return Promise.reject(new Error('browser_code needs {code} or {resume: "h_…"}'));
+  }
   const listTabs = async () =>
     (
       await (

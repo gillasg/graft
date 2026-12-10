@@ -1,17 +1,47 @@
 import { randomBytes } from "node:crypto";
+import { CATALOG_SEARCH_TOOL } from "./catalog.js";
 
-// The default `graft mcp` surface: five fixed tools, whatever the number of mapped sites.
-//   browser_code  run JS in the persistent browser realm (done | paused | error)
-//   graft_find     search refs, or read one ref's .d.ts signature
-//   graft_call     run a mapped operation or ability by ref, no JS
-//   graft_resume   continue a parked cell or a graft_run chat
-//   graft_run      hand a whole task to Graft's own agent
+// The default `graft mcp` surface: one primary tool and one discovery tool, whatever the number
+// of mapped sites.
+//   browser_code   run JS in the persistent browser realm (done | paused | error), and continue a
+//                  parked cell or a Graft run with {resume}
+//   catalog_search find a mapped operation or saved ability by text; site.<domain>.* inside code
+//                  runs it, and the typed signature is one catalog_search away
 // A cell that blocks on human.handoff / bu.handoff (a passkey, a fingerprint, a code) is parked:
 // it stays an unresolved await in the daemon realm, and the caller gets a handle to resume.
+// The older five-tool surface (browser_code, graft_find, graft_call, graft_resume, graft_run)
+// stays reachable with `--tools five`; `--tools all` lists every chat and mapped tool.
 
 type Json = Record<string, unknown>;
 
-export const CODE_SURFACE_TOOLS = [
+/** The one primary tool: run code, or hand a paused handle back with {resume}. */
+export const BROWSER_CODE_TOOL = {
+  name: "browser_code",
+  description:
+    "Run JavaScript in the user's real Chrome, in a persistent realm: browser.*, page.*, site.*, human.*, mcp.* and help(topic). Variables survive between calls. Returns done, error, or paused when the user must act in Chrome; continue a paused handle with {resume}. Find a site's typed operations or a saved ability with catalog_search, then call it as site.<domain>.<operation>(params) (or site.run(name, inputs)).",
+  inputSchema: {
+    type: "object",
+    properties: {
+      code: { type: "string", minLength: 1 },
+      session: { type: "string", description: "REPL to use; default per client." },
+      resume: {
+        type: "string",
+        minLength: 1,
+        description: "A paused cell's handle (h_…) or a Graft run's handle (h_run_…).",
+      },
+      reply: { type: "string", maxLength: 20000, description: "Answer a run's question." },
+      waitSeconds: { type: "number", minimum: 0, maximum: 50 },
+    },
+    anyOf: [{ required: ["code"] }, { required: ["resume"] }],
+    additionalProperties: false,
+  },
+} as const;
+
+/** The default surface: the primary tool and the catalog search that finds what to call. */
+export const CODE_SURFACE_TOOLS = [BROWSER_CODE_TOOL, CATALOG_SEARCH_TOOL] as const;
+
+/** What `graft mcp` served by default before Code Mode: kept whole behind `--tools five`. */
+export const LEGACY_SURFACE_TOOLS = [
   {
     name: "browser_code",
     description:
@@ -87,6 +117,11 @@ export const CODE_SURFACE_NAMES: ReadonlySet<string> = new Set(
   CODE_SURFACE_TOOLS.map((tool) => tool.name),
 );
 
+/** The five-tool surface's names, so a legacy client's calls still reach their handlers. */
+export const LEGACY_SURFACE_NAMES: ReadonlySet<string> = new Set(
+  LEGACY_SURFACE_TOOLS.map((tool) => tool.name),
+);
+
 /** What a pending hand-off says, as the tab lists it. */
 export interface Handoff {
   why: string;
@@ -103,6 +138,8 @@ export interface Paused {
   where: { tab: string; title: string };
   expiresAt: string;
   resumeWith: "graft_resume";
+  /** The same resume on the default one-tool surface, so either surface can continue it. */
+  resumeCall: { tool: "browser_code"; arguments: { resume: string } };
 }
 
 const PARK_MS = 10 * 60_000;
@@ -145,6 +182,7 @@ export class ParkingLot {
       where: { tab: handoff.tab ?? "", title: handoff.title ?? "" },
       expiresAt: new Date(now + PARK_MS).toISOString(),
       resumeWith: "graft_resume",
+      resumeCall: { tool: "browser_code", arguments: { resume: handle } },
     };
     const parked: Parked = { outcome, paused, createdAt: now };
     outcome.then(
