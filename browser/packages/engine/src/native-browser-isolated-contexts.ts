@@ -14,9 +14,11 @@
 // The lifecycle class takes its CDP and jar-store calls as injected deps, like AccountJars, so the
 // whole lifecycle (creation order, cookie mapping, rollback, teardown order, main-profile
 // isolation) is unit-testable with a mocked CDP. The chrome wiring at the bottom is the only part
-// that talks to the real browser.
+// that talks to the real browser. Its browser-level Target.* calls (create/dispose context,
+// create target in context) go over a true browser-level CDP WebSocket session held by the
+// bridge: Chrome refuses them on every extension session, and no in-browser context may open
+// that socket, so the extension delegates instead of sending them from a tab session.
 
-import { send } from "./cdp/send.js";
 import {
   accountName,
   jarOrigin,
@@ -24,7 +26,6 @@ import {
   type AccountStoreData,
   type JarCookie,
 } from "./native-browser-accounts.js";
-import { browserSessionOwner, ensureBrowserAttachment } from "./native-browser-session.js";
 
 /** One cookie as imported or read from a jar, before it becomes a CDP Network.Cookie. */
 export interface IsolatedCookie {
@@ -527,51 +528,98 @@ function messageOf(error: unknown): string {
 }
 
 // ---- Chrome wiring: the only code here that talks to the real browser. ----
+//
+// Target.createBrowserContext / disposeBrowserContext / createTarget({browserContextId}) are
+// browser-level commands: Chrome refuses them (-32000 "Not allowed") on every session an
+// extension can open -- chrome.debugger has no browser target, and no in-browser JS context
+// may open the DevTools browser socket (its Origin is rejected). The bridge (Node) is the one
+// process that can hold a true browser-level CDP WebSocket session, so these calls are
+// delegated to it over the executor socket and answered there. Without a connected bridge or
+// a configured browser endpoint the failure is typed, never a silent tab-session retry.
 
-let preferredAnchorTabId: number | undefined;
+let bridgeSocket: WebSocket | undefined;
+const browserLevelPending = new Map<
+  string,
+  { resolve: (value: unknown) => void; reject: (error: Error) => void }
+>();
+const BROWSER_LEVEL_TIMEOUT_MS = 30_000;
 
-async function anchorTabId(): Promise<number> {
-  const candidates: number[] = [];
-  if (preferredAnchorTabId !== undefined) candidates.push(preferredAnchorTabId);
-  const tabs = await chrome.tabs.query({}).catch(() => [] as chrome.tabs.Tab[]);
-  for (const tab of tabs) if (tab.id !== undefined) candidates.push(tab.id);
-  for (const tabId of candidates) {
-    const tab = await chrome.tabs.get(tabId).catch(() => undefined);
-    if (tab && /^https?:|^about:|^chrome-extension:/.test(tab.url ?? "")) {
-      preferredAnchorTabId = tabId;
-      return tabId;
-    }
-  }
-  throw new Error(
-    "ISOCTX_NO_ANCHOR: no page tab to send browser-context commands from; open any page first",
+/** The executor socket, noted by the CDP forwarder whenever a bridge message arrives. */
+export function noteIsolatedBridgeSocket(socket: WebSocket): void {
+  bridgeSocket = socket;
+}
+
+/** Settles one delegated browser-level call when the bridge's reply lands. */
+export function handleIsolatedBrowserReply(candidate: unknown): boolean {
+  if (!candidate || typeof candidate !== "object" || !("kind" in candidate)) return false;
+  const message = candidate as { kind?: unknown; id?: unknown; result?: unknown; error?: unknown };
+  if (message.kind !== "cdp.result") return false;
+  const id = String(message.id ?? "");
+  const pending = browserLevelPending.get(id);
+  if (!pending) return false;
+  browserLevelPending.delete(id);
+  if (message.error) pending.reject(new Error(String(message.error)));
+  else pending.resolve(message.result ?? {});
+  return true;
+}
+
+function browserLevelUnavailable(): Error {
+  return new Error(
+    "ISOCTX_BROWSER_SESSION_UNAVAILABLE: isolated contexts need a browser-level CDP session " +
+      "for Target.createBrowserContext/disposeBrowserContext/createTarget, which Chrome refuses " +
+      "on extension tab sessions (-32000); the bridge could not open one (no browser endpoint: " +
+      "launch Chrome with --remote-debugging-port or set BROWSERKIT_BROWSER_WS_URL for the bridge)",
   );
 }
 
 async function browserSend<T>(method: string, params: Record<string, unknown>): Promise<T> {
-  const tabId = await anchorTabId();
-  const owner = browserSessionOwner(tabId);
-  if (owner) await ensureBrowserAttachment(tabId, owner);
-  else await chrome.debugger.attach({ tabId }, "1.3").catch(() => undefined);
-  return send<T>({ tabId }, method, params, { label: "isolatedContext" });
+  const socket = bridgeSocket;
+  if (!socket || socket.readyState !== WebSocket.OPEN) throw browserLevelUnavailable();
+  const id = crypto.randomUUID();
+  const result = new Promise<unknown>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      browserLevelPending.delete(id);
+      reject(
+        new Error(
+          `ISOCTX_BROWSER_LEVEL_TIMEOUT: ${method} was not answered by the bridge browser session in ${BROWSER_LEVEL_TIMEOUT_MS}ms`,
+        ),
+      );
+    }, BROWSER_LEVEL_TIMEOUT_MS);
+    browserLevelPending.set(id, {
+      resolve: (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      reject: (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    });
+  });
+  socket.send(JSON.stringify({ kind: "cdp.browserLevel", id, method, params }));
+  return result as Promise<T>;
 }
 
 /** An attached session for a CDP-created target id; detaches only what it attached itself. */
-async function withTargetSession<T>(targetId: string, run: () => Promise<T>): Promise<T> {
-  let attachedHere = false;
+async function withTargetSession<T>(
+  targetId: string,
+  run: (sessionId: string) => Promise<T>,
+): Promise<T> {
+  const attached = await browserSend<{ sessionId?: unknown }>("Target.attachToTarget", {
+    targetId,
+    flatten: true,
+  });
+  const sessionId = attached.sessionId;
+  if (typeof sessionId !== "string" || !sessionId)
+    throw new Error("ISOCTX_CREATE: Chrome returned no session for the isolated target");
   try {
-    await chrome.debugger.attach({ targetId }, "1.3");
-    attachedHere = true;
-  } catch {
-    // Already attached (or attachable another way); sending will say so plainly if it cannot.
-  }
-  try {
-    return await run();
+    return await run(sessionId);
   } finally {
-    if (attachedHere) await chrome.debugger.detach({ targetId }).catch(() => undefined);
+    await browserSend("Target.detachFromTarget", { sessionId }).catch(() => undefined);
   }
 }
 
-/** CDP Target.createBrowserContext on the real browser, for the CDP endpoint and the lifecycle. */
+/** CDP Target.createBrowserContext over the bridge's browser-level session (never a tab session). */
 export async function createBrowserContextNow(): Promise<string> {
   const result = await browserSend<{ browserContextId?: unknown }>(
     "Target.createBrowserContext",
@@ -618,26 +666,15 @@ async function setCookiesNow(
   browserContextId: string,
   cookies: CdpCookie[],
 ): Promise<void> {
-  await withTargetSession(targetId, () =>
-    send(
-      targetIdDebuggee(targetId),
-      "Network.setCookies",
-      { cookies, browserContextId },
-      {
-        label: "isolatedSetCookies",
-      },
-    ),
+  await withTargetSession(targetId, (sessionId) =>
+    browserSend("Network.setCookies", { cookies, browserContextId, sessionId }),
   );
 }
 
 async function navigateTargetNow(targetId: string, url: string): Promise<void> {
-  await withTargetSession(targetId, () =>
-    send(targetIdDebuggee(targetId), "Page.navigate", { url }, { label: "isolatedNavigate" }),
+  await withTargetSession(targetId, (sessionId) =>
+    browserSend("Page.navigate", { url, sessionId }),
   );
-}
-
-function targetIdDebuggee(targetId: string): chrome.debugger.Debuggee {
-  return { targetId };
 }
 
 /** Reads one named saved jar from the browser.accounts store, without touching the live session. */
@@ -653,10 +690,8 @@ export async function readSavedJar(
 
 let browserContexts: IsolatedContexts | undefined;
 
-/** The contexts on the real browser; the step's tab becomes the preferred command anchor. */
-export function chromeIsolatedContexts(anchorTabIdHint?: number): IsolatedContexts {
-  if (anchorTabIdHint !== undefined && Number.isSafeInteger(anchorTabIdHint))
-    preferredAnchorTabId = anchorTabIdHint;
+/** The contexts on the real browser; browser-level calls delegate to the bridge (see above). */
+export function chromeIsolatedContexts(): IsolatedContexts {
   browserContexts ??= new IsolatedContexts({
     createBrowserContext: createBrowserContextNow,
     disposeBrowserContext: disposeBrowserContextNow,

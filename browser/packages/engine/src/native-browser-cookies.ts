@@ -163,13 +163,14 @@ function filterOf(step: CookieStep): { url?: string; domain?: string; name?: str
 
 /**
  * Generalized isolated account contexts: isolatedCreate, isolatedLoad, isolatedDispose,
- * isolatedList. The step's target tab is only the anchor browser-level CDP commands are sent
- * from; the context gets its own tab inside an ephemeral browser context, and the main
- * profile's cookies are never read or written. For a named jar, `url` is the jar's site and
+ * isolatedList. The context gets its own tab inside an ephemeral browser context, and the main
+ * profile's cookies are never read or written. Browser-level context calls cannot run on an
+ * extension tab session (Chrome refuses them there), so they delegate to the bridge's
+ * browser-level CDP WebSocket session. For a named jar, `url` is the jar's site and
  * `account` its name in the browser.accounts store.
  */
 async function isolatedStep(step: CookieStep): Promise<unknown> {
-  const contexts = chromeIsolatedContexts(step.target.tabId);
+  const contexts = chromeIsolatedContexts();
   const source = {
     ...(step.account ? { account: step.account } : {}),
     ...((step.url ?? step.domain) ? { site: (step.url ?? step.domain) as string } : {}),

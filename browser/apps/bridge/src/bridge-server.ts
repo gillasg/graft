@@ -5,6 +5,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { dataDirectory, statePath, type BridgeState } from "./paths.js";
+import { BrowserLevelSession, answerBrowserLevel } from "./browser-level.js";
 import { CdpServer } from "@browserkit/cdp";
 import { BrowserRealmServer } from "@browserkit/engine/code-realm-server";
 import { isSiteSkillRequest, siteSkillCall } from "./site-skills.js";
@@ -82,7 +83,7 @@ export class Bridge {
     string,
     { resolve: (value: Json) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
   >();
-
+  private readonly browserLevel = new BrowserLevelSession();
   constructor(
     private readonly token: string,
     private readonly liveness: LivenessOptions = {},
@@ -351,6 +352,8 @@ export class Bridge {
       cell?.progress(message);
     } else if (message.kind === "browser.code.result") {
       this.complete(message);
+    } else if (message.kind === "cdp.browserLevel") {
+      void answerBrowserLevel(this.browserLevel, executor.socket, message);
     } else if (message.kind === "cdp.result" || message.kind === "cdp.tab") {
       this.completeCdp(message);
     } else if (message.kind === "cdp.event" || message.kind === "cdp.detached") {
@@ -630,11 +633,9 @@ export class Bridge {
   }
 
   private async cdpBrowserContext(action: "create" | "dispose", browserContextId?: string) {
-    const reply = await this.cdpSend({ kind: `cdp.${action}BrowserContext`, browserContextId });
-    if (reply.error) throw new Error(String(reply.error));
-    if (action === "create" && !(reply.result as Json | undefined)?.browserContextId)
-      throw new Error("Chrome returned no context id");
-    return String((reply.result as Json | undefined)?.browserContextId ?? "");
+    return action === "create"
+      ? this.browserLevel.createBrowserContext()
+      : this.browserLevel.disposeBrowserContext(browserContextId ?? "").then(() => "");
   }
   private async cdpOpenTab(session: string, url: string, browserContextId?: string) {
     const body: Json = { kind: "cdp.newTab", chatId: session, url };

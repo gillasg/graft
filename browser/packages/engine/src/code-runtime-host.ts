@@ -33,6 +33,7 @@ import { mayHaveLanded, refusedEffect, sentActionEffect } from "./native-browser
 import { jobs } from "./code-runtime-jobs.js";
 import { finishJob, cancelJobs, loseJob } from "./code-runtime-job-control.js";
 import { executeLocalBrowserStep } from "./native-browser-executor.js";
+import { noteIsolatedBridgeSocket } from "./native-browser-isolated-contexts.js";
 import { agentTypedIn, noteAgentText } from "./native-browser-password-lock.js";
 import { scrubError } from "./native-browser-secrets.js";
 import { releaseCall, releaseStep, sealCallResult, sealStepResult } from "./code-runtime-seal.js";
@@ -113,6 +114,9 @@ export function handleBrowserCodeMessage(
   candidate: unknown,
 ): boolean {
   bindRealmSocket(socket);
+  // Code cells enter here, not via the executor pump: isolated-context browser-level calls
+  // delegate to the bridge over this socket, so it is noted on every code frame too.
+  noteIsolatedBridgeSocket(socket);
   if (handleRealmFrame(socket, candidate, realmEvent)) return true;
   if (handleHandoffAnswer(candidate)) return true;
   const run = BrowserCodeRunSchema.safeParse(candidate);
