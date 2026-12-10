@@ -15,6 +15,8 @@ import {
   createBrowserContextNow,
   createTargetInContextNow,
   disposeBrowserContextNow,
+  handleIsolatedBrowserReply,
+  noteIsolatedBridgeSocket,
 } from "./native-browser-isolated-contexts.js";
 
 // A local CDP client (Playwright, Puppeteer) drives agent tabs through the debugger sessions the
@@ -29,10 +31,14 @@ let identity: BrowserIdentity | undefined;
 export function noteCdpSocket(next: WebSocket, nextIdentity: BrowserIdentity): void {
   socket = next;
   identity = nextIdentity;
+  // Isolated-context browser-level calls delegate to the bridge over this same socket.
+  noteIsolatedBridgeSocket(next);
 }
 
 export function handleCdpMessage(candidate: unknown): boolean {
   if (!candidate || typeof candidate !== "object" || !("kind" in candidate)) return false;
+  // Replies to this extension's own delegated browser-level calls (isolated contexts).
+  if (handleIsolatedBrowserReply(candidate)) return true;
   const message = candidate as Record<string, unknown>;
   if (message.kind === "cdp.bind") {
     const tabId = Number(message.tabId);
@@ -142,7 +148,11 @@ async function listTabs(id: string): Promise<void> {
   }
 }
 
-/** Target.createBrowserContext / disposeBrowserContext for the local CDP endpoint. */
+/**
+ * Target.createBrowserContext / disposeBrowserContext for the local CDP endpoint. The calls
+ * themselves run on the bridge's browser-level WebSocket session (see isolated-contexts
+ * wiring): this handler only relays them, so both entry points share one browser session.
+ */
 async function browserContext(
   id: string,
   action: "create" | "dispose",
