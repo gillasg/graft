@@ -18,7 +18,7 @@ const LAYER_STYLE = `
    frame: it morphs its size and place on one deceleration curve, never swapping surfaces. */
 iframe {
   position: fixed; left: 0; top: 0; border: 0; background: transparent;
-  pointer-events: auto; color-scheme: normal; opacity: 0;
+  pointer-events: auto; color-scheme: light dark; opacity: 0;
   transform: scale(.96); transform-origin: 0 0;
   transition: opacity .22s ease, transform .38s cubic-bezier(.16, 1, .3, 1),
     width .38s cubic-bezier(.16, 1, .3, 1), height .38s cubic-bezier(.16, 1, .3, 1),

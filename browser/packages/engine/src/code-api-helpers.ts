@@ -121,3 +121,19 @@ function __drag(target, xOrOptions, y, toX, toY) {
     given.steps !== undefined ? {steps: Math.max(1, Math.min(200, Math.floor(Number(given.steps)) || 20))} : {}));
 }
 `;
+
+// browser.clickExtensionOverlay / browser.evictAutofillOverlay: closed shadow roots and
+// chrome-extension:// iframes are invisible to page JS, so both resolve a tab and go through the
+// kernel's protocol effect. Defined here to keep code-api.ts under the source line limit.
+export const browserOverlayApi = `
+function __overlayTarget(options) {
+  return options.target ? __targetNow(options.target) : (__lastTarget || browser.activeTab().then(page => page.target));
+}
+async function __overlayCall(key, options) {
+  return __call({[key]: Object.assign({}, options, {target: await __overlayTarget(options)})});
+}
+const __overlayApi = {
+  clickExtensionOverlay: (options = {}) => __overlayCall('extensionOverlay', options),
+  evictAutofillOverlay: (options = {}) => __overlayCall('autofillOverlay', options),
+};
+`;

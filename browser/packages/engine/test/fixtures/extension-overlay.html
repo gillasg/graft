@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Closed shadow autofill overlay</title>
+<!--
+  A password manager's menu, reproduced without any extension: the suggestions live in a closed
+  shadow root, so page JavaScript cannot query them and Element.shadowRoot is null. The host sits
+  over the email field. A real click on an option fills the field; the page has no other way to
+  do it. browser.clickExtensionOverlay pierces this tree on the DevTools protocol and sends the
+  click at the box model's coordinates.
+-->
+<style>
+  body {
+    font:
+      16px system-ui,
+      sans-serif;
+    margin: 40px;
+  }
+  label {
+    display: block;
+    margin-bottom: 6px;
+  }
+  #email {
+    width: 320px;
+    padding: 10px;
+    font-size: 16px;
+  }
+  #overlay {
+    position: absolute;
+    left: 40px;
+    top: 92px;
+    width: 344px;
+    height: 96px;
+    z-index: 5;
+  }
+</style>
+<label for="email">Email</label>
+<input id="email" type="email" autocomplete="username" />
+<div id="overlay"></div>
+<script>
+  customElements.define(
+    "x-autofill-menu",
+    class extends HTMLElement {
+      constructor() {
+        super();
+        const root = this.attachShadow({ mode: "closed" });
+        root.innerHTML =
+          "<style>" +
+          ".menu{font:15px system-ui,sans-serif;background:#fff;border:1px solid #ccc;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);overflow:hidden;height:96px}" +
+          ".item{padding:10px 12px;cursor:pointer}.item:hover{background:#eef}" +
+          "</style>" +
+          '<div class="menu" role="listbox" aria-label="Saved logins">' +
+          '<div class="item" role="option" data-account="Work account">Work account</div>' +
+          '<div class="item" role="option" data-account="Personal account">Personal account</div>' +
+          "</div>";
+        for (const item of root.querySelectorAll(".item"))
+          item.addEventListener("click", () => {
+            document.getElementById("email").value = item.dataset.account + "@example.test";
+            document.getElementById("email").dispatchEvent(new Event("input", { bubbles: true }));
+            this.remove();
+          });
+      }
+    },
+  );
+  const menu = document.createElement("x-autofill-menu");
+  document.getElementById("overlay").append(menu);
+</script>
