@@ -66,11 +66,7 @@ export function contextStale(tabUrl: string, capturedUrl: string): boolean {
 /** The openTab step with its owner title and space filled in, when the chat defaults give them. */
 export function namedOpenStep<
   T extends { ownerTitle?: string | undefined; space?: "window" | "tabs" | undefined },
->(
-  step: T,
-  title: string | undefined,
-  space: "window" | "tabs" | undefined,
-): T {
+>(step: T, title: string | undefined, space: "window" | "tabs" | undefined): T {
   return { ...step, ...(title ? { ownerTitle: title } : {}), ...(space ? { space } : {}) };
 }
 
