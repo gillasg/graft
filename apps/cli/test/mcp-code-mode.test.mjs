@@ -1,6 +1,7 @@
 // The Code Mode default surface: browser_code and catalog_search, the older five behind --tools
 // five, its footprint gate, parking a cell on a hand-off and resuming it with browser_code
-// {resume}, per-client tokens, and the stdio-only server (HTTP and WebMCP removed).
+// {resume}, per-client tokens, and the stdio surfaces (WebMCP still refused; Streamable HTTP
+// is covered by mcp-http.test.mjs).
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, rm, stat } from "node:fs/promises";
@@ -89,7 +90,7 @@ test("--tools five serves the older five-tool surface and --tools all is the ful
   );
 });
 
-test("graft mcp keeps its stdio surfaces and refuses the removed HTTP and WebMCP ones", async () => {
+test("graft mcp keeps its stdio surfaces and still refuses the removed WebMCP one", async () => {
   const full = await listTools(["--surface", "full"]);
   assert.ok(full.length > FIVE.length, "--surface full lists every chat and mapped tool");
   const memory = await listTools(["--memory"]);
@@ -97,7 +98,7 @@ test("graft mcp keeps its stdio surfaces and refuses the removed HTTP and WebMCP
     memory.map((tool) => tool.name),
     ["memory_lookup", "memory_top", "memory_saved_sites"],
   );
-  for (const flag of [["--http"], ["webmcp"]]) {
+  for (const flag of [["webmcp"]]) {
     const { status, stderr } = spawnSync(process.execPath, [cli, "mcp", ...flag], {
       encoding: "utf8",
       input: "",

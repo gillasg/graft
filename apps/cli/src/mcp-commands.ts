@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { flag, has, type Args } from "browserkit/dist/args.js";
+import { flag, has, list, type Args } from "browserkit/dist/args.js";
 import type { Command } from "browserkit/dist/usage.js";
 import {
   generateStandaloneClient,
@@ -10,12 +10,13 @@ import {
   serve,
   siteName,
 } from "@browserkit/tools/site-to-api";
-import { runMcpServer, type McpSurface } from "./mcp.js";
+import { runMcpServer, startMcpServer, type McpSurface } from "./mcp.js";
+import { serveMcpHttp } from "./mcp-http.js";
 import { MCP_SERVER_ACTIONS, MCP_SERVERS_HELP, mcpServersCommand } from "./mcp-servers-cmd.js";
 import { createToken, readTokens, revokeToken, verifyToken } from "./mcp-tokens.js";
 
-// `graft mcp` (stdio: code, full or read-only memory surface), its per-client tokens for
-// `graft rest` (the local REST server) and `graft compile`.
+// `graft mcp` (stdio, or Streamable HTTP with --http: code, full or read-only memory surface),
+// its per-client tokens for the HTTP and `graft rest` servers, and `graft compile`.
 
 const out = (line: string) => process.stdout.write(`${line}\n`);
 
@@ -71,11 +72,50 @@ async function mcpCommand(args: Args): Promise<number> {
   const surface = surfaceOf(args);
   if (surface === "memory" && (flag(args, "site") ?? args.positional[0]))
     throw new Error("--memory serves the browser's own memory; it takes no site");
-  if (has(args, "http") || args.positional[0] === "webmcp")
-    throw new Error(
-      "HTTP and WebMCP were removed: graft mcp is stdio only, and `graft rest` serves a local API.",
-    );
+  if (args.positional[0] === "webmcp")
+    throw new Error("WebMCP was removed: graft mcp serves stdio, or Streamable HTTP with --http.");
+  if (has(args, "http")) return httpCommand(args, surface);
   await runMcpServer(flag(args, "site") ?? args.positional[0], { surface });
+  return 0;
+}
+
+/** `graft mcp --http`: the same server state as stdio, over one Streamable HTTP endpoint. */
+async function httpCommand(args: Args, surface: McpSurface): Promise<number> {
+  if (flag(args, "site") ?? args.positional[0])
+    throw new Error("--http serves Graft itself; a site argument is only for the stdio server");
+  const portFlag = flag(args, "port");
+  const port = portFlag === undefined ? undefined : Number(portFlag);
+  if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65_535))
+    throw new Error(`Invalid --port: ${portFlag}`);
+  let broadcast: (message: Record<string, unknown>) => void = () => undefined;
+  const session = await startMcpServer({ surface }, (message) => broadcast(message));
+  try {
+    const server = await serveMcpHttp({
+      ...(port === undefined ? {} : { port }),
+      ...(flag(args, "host") ? { host: flag(args, "host") } : {}),
+      allowedHosts: list(args, "allowed-host"),
+      allowedOrigins: list(args, "allowed-origin"),
+      receive: (message, send) => session.receive(message, send),
+    });
+    broadcast = server.broadcast;
+    out(`MCP (Streamable HTTP) at ${server.url}`);
+    if (server.authMode === "loopback-anon") {
+      process.stderr.write(
+        "Warning: no token is configured, so this server accepts unauthenticated loopback " +
+          "requests only. Never expose it through a tunnel or on a non-loopback address: set " +
+          "GRAFT_MCP_HTTP_TOKEN or run `graft mcp token create --name <client>` first.\n",
+      );
+    } else {
+      out(
+        "Clients send Authorization: Bearer <token> (GRAFT_MCP_HTTP_TOKEN, or a token from " +
+          "`graft mcp token create --name <client>`).",
+      );
+    }
+    await waitForSignal();
+    await server.close();
+  } finally {
+    await session.close();
+  }
   return 0;
 }
 
@@ -146,11 +186,14 @@ export function mcpCommands(map: Command | undefined): Command[] {
     {
       name: "mcp",
       group: "Browser",
-      summary: "Graft as an MCP server (stdio), or the MCP servers Graft's chats can call",
+      summary:
+        "Graft as an MCP server (stdio or Streamable HTTP), or the MCP servers Graft's chats can call",
       help: `Usage: graft mcp [site] [--tools code|five|all|memory]
+       graft mcp --http [--port 4790] [--host 127.0.0.1] [--allowed-host <h,h>] [--allowed-origin <o,o>]
        graft mcp token create|list|revoke --name <client>
 
-Without a site: Graft for another agent, over stdio. The default surface (--tools code) is two
+Without a site: Graft for another agent, over stdio, or over Streamable HTTP with --http (one
+/mcp endpoint for ChatGPT, Claude and other web clients; see docs/web-mcp.md). The default surface (--tools code) is two
 tools: browser_code, which runs JavaScript in the user's Chrome and continues a paused handle with
 {resume: "h_…"}, and catalog_search, which finds a mapped operation or saved ability to call from
 code. --tools five is the older five-tool surface (browser_code, graft_find, graft_call,
@@ -158,7 +201,10 @@ graft_resume, graft_run); --tools all (same as --surface full) lists every chat 
 per mapped operation too. --memory (same as --tools memory) is read-only: it lists only
 memory_lookup (open tabs, history, bookmarks, downloads, top sites), memory_top and
 memory_saved_sites, with no tool that opens, clicks, types or runs page code. With a site: that
-site's operations as MCP tools. Tokens are for graft rest and compiled clients.
+site's operations as MCP tools. --http needs Authorization: Bearer <token> on every request: the
+GRAFT_MCP_HTTP_TOKEN environment secret or a per-client token from graft mcp token create. With
+no token configured it serves loopback requests only and refuses any non-loopback bind. Tokens
+are also for graft rest and compiled clients.
 
 ${MCP_SERVERS_HELP}`,
       run: mcpCommand,

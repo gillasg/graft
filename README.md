@@ -37,6 +37,7 @@ graft abilities            # list, run, test and version saved abilities
 graft doctor               # check every piece; names the one fix if something is missing
 graft login                # connect a model account
 graft mcp                  # stdio MCP server
+graft mcp --http           # the same server over Streamable HTTP, for web clients (docs/web-mcp.md)
 graft read https://example.com/story   # a page as clean Markdown, in a hidden background tab
 ```
 
