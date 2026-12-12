@@ -237,6 +237,66 @@ test("a hand-off counts by ownership first: another client's never pauses this c
   );
 });
 
+function codeSurfaceDeps(catalog = []) {
+  return {
+    graft: async () => {
+      throw new Error("no daemon needed here");
+    },
+    parking: new ParkingLot(),
+    catalog: () => catalog,
+    catalogReady: async () => {},
+    session: "test",
+    runs: new Map(),
+    startRun: async () => ({ runId: "r1" }),
+    callChat: async () => {
+      throw new Error("no chat needed here");
+    },
+  };
+}
+
+const LAMP_TOOL = {
+  name: "site__example_com__searchLamps",
+  site: "example.com",
+  kind: "operation",
+  id: "searchLamps",
+  effect: "read",
+  description: "Search lamps (read).",
+  inputSchema: { type: "object", properties: { q: { type: "string" } } },
+  annotations: { readOnlyHint: true, destructiveHint: false },
+};
+
+test("catalog_search works on the code surface (the default MCP surface)", async () => {
+  const found = await codeSurfaceCall(
+    "catalog_search",
+    { query: "lamps" },
+    codeSurfaceDeps([LAMP_TOOL]),
+  );
+  assert.equal(found.isError, false, found.content?.[0]?.text);
+  const matches = JSON.parse(found.content[0].text);
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].name, "site__example_com__searchLamps");
+  assert.equal(matches[0].effect, "read");
+  assert.deepEqual(matches[0].inputSchema, LAMP_TOOL.inputSchema);
+});
+
+test("every tool advertised on the code and five surfaces is routable from codeSurfaceCall", async () => {
+  const deps = codeSurfaceDeps([LAMP_TOOL]);
+  const advertised = [
+    ...new Set([...CODE_SURFACE_TOOLS, ...LEGACY_SURFACE_TOOLS].map((tool) => tool.name)),
+  ];
+  assert.ok(advertised.includes("catalog_search"), "the advertised list includes catalog_search");
+  for (const name of advertised) {
+    const args = name === "catalog_search" || name === "graft_find" ? { query: "lamps" } : {};
+    const result = await codeSurfaceCall(name, args, deps);
+    const text = result?.content?.[0]?.text ?? "";
+    assert.notEqual(
+      text,
+      `Unknown tool ${name}`,
+      `${name} is advertised on the code/five surface but codeSurfaceCall cannot route it`,
+    );
+  }
+});
+
 test("client tokens: hashed at rest in a 0600 file, verified, revoked", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "graft-tokens-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
