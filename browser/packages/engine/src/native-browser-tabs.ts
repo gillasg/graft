@@ -17,6 +17,7 @@ import {
 } from "./native-browser-tab-cleanup.js";
 import { drivablePage, sameTarget } from "./native-browser-common.js";
 import { controlOf } from "./native-browser-control.js";
+import { tabOwnerChat } from "./native-browser-tab-ownership.js";
 import { handoffFor } from "./native-browser-handoff-state.js";
 import { debuggerBlocked } from "./native-browser-attach-block.js";
 import { ensureSpacesRestored, labelOf } from "./native-browser-spaces.js";
@@ -89,9 +90,21 @@ async function refreshActiveTabs(): Promise<void> {
 
 // A tab the user already has open, picked from browser.tabs(): the runtime host checked the
 // target is listed; it is borrowed, not owned, so it is not grouped or bound to the session.
-export function attachTab(target: BrowserTargetKey): BrowserExecutorResult {
+// Another active session's agent-opened tab is refused instead: attach is a take-over, and the
+// requesting session should open its own tab on that site (see the claim conflict hint).
+/** The refusal for reaching into another active session's agent-opened tab. */
+export function assertNotForeignTab(tabId: number, chatId: string): void {
+  const holder = browserSessionHolder(tabId);
+  if (holder && holder !== chatId && tabOwnerChat(tabId) === holder)
+    throw new Error(
+      "CLAIM_CONFLICT: that tab belongs to another active session; open your own instead: browser.openTab(url, {newTab: true}). For a different account: graft browsers launch <name>, then --browser <name>.",
+    );
+}
+
+export function attachTab(target: BrowserTargetKey, chatId?: string): BrowserExecutorResult {
   const tab = currentInventoryTabs().find((known) => sameTarget(known.target, target));
   if (!tab || !drivablePage(tab.url)) throw new Error("TARGET_LOST");
+  if (chatId !== undefined) assertNotForeignTab(tab.target.tabId, chatId);
   borrowAgentTab(tab.target.tabId);
   return BrowserExecutorResultSchema.parse({ kind: "tab", tab });
 }
