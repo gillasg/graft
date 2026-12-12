@@ -9,6 +9,8 @@
 export const SELF_RELOAD_KEY = "graft-last-self-reload";
 export const RELOAD_PENDING_KEY = "graft-self-reload-pending";
 export const RELOAD_BROKEN_KEY = "graft-self-reload-broken";
+/** The daemon build this extension last reloaded itself for, if it passed one in. */
+export const RELOAD_FOR_KEY = "graft-self-reload-for";
 const SELF_RELOAD_GAP_MS = 10 * 60_000;
 /** A reload Chrome honours restarts the worker within seconds. */
 const RELOAD_RETURN_MS = 60_000;
@@ -27,16 +29,28 @@ export async function noteWorkerStart(storage: ReloadStorage, now = Date.now()):
   if (now - pending > RELOAD_RETURN_MS) await storage.set({ [RELOAD_BROKEN_KEY]: true });
 }
 
-/** Whether to reload for a new build now; records the reload when it says yes. */
+/**
+ * Whether to reload for a new build now; records the reload when it says yes. `build` is the
+ * daemon build being asked for, when the caller has it: one mismatched build gets exactly one
+ * self-reload. A reload that came back still mismatched (the loaded folder is not the folder
+ * the build was written to, so Chrome reloads the same old files forever) must not loop every
+ * ten minutes indefinitely; a different build later may still reload.
+ */
 export async function mayReloadForBuild(
   storage: ReloadStorage,
   now = Date.now(),
+  build?: string,
 ): Promise<boolean> {
   const stored = await storage.get(SELF_RELOAD_KEY);
   if ((await storage.get(RELOAD_BROKEN_KEY))[RELOAD_BROKEN_KEY] === true) return false;
   // At most one self-reload per 10 minutes: an extension loaded from another folder never
   // matches the daemon's build, and must not reload on every heartbeat.
   if (now - Number(stored[SELF_RELOAD_KEY] ?? 0) < SELF_RELOAD_GAP_MS) return false;
-  await storage.set({ [SELF_RELOAD_KEY]: now, [RELOAD_PENDING_KEY]: now });
+  if (build && (await storage.get(RELOAD_FOR_KEY))[RELOAD_FOR_KEY] === build) return false;
+  await storage.set({
+    [SELF_RELOAD_KEY]: now,
+    [RELOAD_PENDING_KEY]: now,
+    ...(build ? { [RELOAD_FOR_KEY]: build } : {}),
+  });
   return true;
 }

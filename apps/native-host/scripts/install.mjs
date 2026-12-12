@@ -14,6 +14,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appRoot, dataDirectory, hostPaths } from "../node/paths.mjs";
 import { stopSupervisor } from "../node/host.mjs";
+import { copyToStableFolder, nativeDist, stableFolder } from "./extension-folder.mjs";
+import { describeBootstrapFailure } from "./launch-agent.mjs";
 import { launchAgent, systemdUnit } from "./service-files.mjs";
 
 // Installs the Mac/Linux half of Graft: the Node native host wrapper, its Chrome manifests, the
@@ -22,13 +24,7 @@ import { launchAgent, systemdUnit } from "./service-files.mjs";
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const hostEntry = join(repoRoot, "apps", "native-host", "node", "native-host.mjs");
 const daemonEntry = join(repoRoot, "apps", "daemon", "dist", "main.js");
-const extensionManifest = join(
-  repoRoot,
-  "apps",
-  "chrome-extension",
-  "native-dist",
-  "manifest.json",
-);
+const extensionManifest = join(nativeDist, "manifest.json");
 const EXTENSION_ID = "npcdopokfkpfmepknhoecppgdgmkmihh";
 const EXTENSION_KEY =
   "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA89DgbMVu50oH2AAiN0vILGKRKc2ePGR9r1W92yDIiVq9n1rxtqxQZSLsxPKuymvi3wB9hpo0h9vJ3++teaw8fqBllliSeELEAUmPNhauLcvlKe1nhkbgRf2wXilCUVI+zumNinkqw5h85rew1FI894ev8M9wWzSHm90eL9WILlWTrjhdaNTpMs2w9sF8GrsKj+sX1anF9/iUfZ9hbracUa47Z2b4KiviZp5SlF6o+0SwFHbeOVM0Aq2nHMFujmfaOcW7TkxDdPXBns2uRY1CTmRIyi3B1pONLQd8ERteRbOlj2BM9AYIrnGyJScaKAu7OUht0gI4C/NlEhdQruxTfQIDAQAB";
@@ -57,9 +53,16 @@ writeJson(join(root, "host-config.json"), {
   dataDirectory: data,
 });
 writeManifests();
-const service = installService();
+// Chrome loads the extension from the stable folder in Graft's data dir, not from the repo's
+// native-dist. Copy the new build there on every install: writing native-dist alone leaves
+// the loaded folder on the old build while the daemon runs the new one, and the extension's
+// self-reload then fires for a build it can never reach (see self-reload.ts).
+const extension = stableFolder();
+const copiedExtension = existsSync(extensionManifest);
+if (copiedExtension) copyToStableFolder(nativeDist, extension);
+const service = await installService();
 say(`Registered com.graft.native_host for chrome-extension://${EXTENSION_ID}/`);
-say(`Browser extension: ${dirname(extensionManifest)}`);
+say(`Browser extension: ${copiedExtension ? extension : dirname(extensionManifest)}`);
 say(`Daemon data: ${data}`);
 if (service) say(`Service: ${servicePath()}`);
 
@@ -127,9 +130,9 @@ function nativeMessagingFolders() {
 }
 
 /** Installs the login service, and says so when this machine has none to install into. */
-function installService() {
+async function installService() {
   if (process.platform === "darwin") {
-    installLaunchAgent();
+    await installLaunchAgent();
     return true;
   }
   // Containers and some WSL images have no systemd; a clean install must still finish there.
@@ -185,20 +188,45 @@ function enableLinger() {
   }
 }
 
-function installLaunchAgent() {
+const LAUNCH_LABEL = "com.graft.daemon";
+
+function launchAgentLoaded(uid) {
+  try {
+    execFileSync("launchctl", ["print", `gui/${uid}/${LAUNCH_LABEL}`], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Writes the plist, boots the old job out, waits for launchd to actually unload it, then
+ * bootstraps the new one. The ordering is unchanged (plist first, so bootstrap loads the new
+ * definition); the wait is new: bootstrapping while the old job is still unloading is what
+ * surfaced as launchctl's bare "Bootstrap failed: 5: Input/output error" and the load -w
+ * fallback that restarted the supervisor twice. A failure is now logged with its meaning
+ * (describeBootstrapFailure) before the load -w fallback.
+ */
+async function installLaunchAgent() {
   const path = servicePath();
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, launchAgent({ node, hostEntry, root }));
   const uid = process.getuid();
   try {
-    execFileSync("launchctl", ["bootout", `gui/${uid}/com.graft.daemon`], { stdio: "ignore" });
+    execFileSync("launchctl", ["bootout", `gui/${uid}/${LAUNCH_LABEL}`], { stdio: "ignore" });
   } catch {
     // Not loaded yet.
   }
+  for (let waited = 0; waited < 5_000 && launchAgentLoaded(uid); waited += 200)
+    await new Promise((done) => setTimeout(done, 200));
   try {
-    execFileSync("launchctl", ["bootstrap", `gui/${uid}`, path], { stdio: "inherit" });
-  } catch {
-    run("launchctl", ["load", "-w", path]);
+    execFileSync("launchctl", ["bootstrap", `gui/${uid}`, path], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    say(describeBootstrapFailure(error));
+    if (!launchAgentLoaded(uid)) run("launchctl", ["load", "-w", path]);
   }
 }
 

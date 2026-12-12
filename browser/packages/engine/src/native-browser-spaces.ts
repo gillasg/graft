@@ -91,6 +91,36 @@ export function knownSpaceWindow(chatId: string): number | undefined {
   return spaces.get(chatId)?.windowId;
 }
 
+/**
+ * Which existing normal window a new tab belongs in: the focused one when it is still open,
+ * else a focused window, else the first normal window. Never a new window: callers that must
+ * not spawn one (the CDP endpoint's newTab) place the tab here, or omit the window entirely
+ * and let Chrome choose, rather than calling spaceWindow().
+ */
+export function pickExistingWindowId(
+  windows: readonly {
+    id?: number | undefined;
+    focused?: boolean | undefined;
+    type?: string | undefined;
+  }[],
+  focusedId?: number,
+): number | undefined {
+  const normal = windows.filter(
+    (window) => window.id !== undefined && (window.type === undefined || window.type === "normal"),
+  );
+  if (focusedId !== undefined) {
+    const focused = normal.find((window) => window.id === focusedId);
+    if (focused) return focused.id;
+  }
+  return normal.find((window) => window.focused)?.id ?? normal[0]?.id;
+}
+
+/** The user's existing window for a tab that must not spawn a window of its own. */
+export async function existingUserWindowId(): Promise<number | undefined> {
+  const windows = await chrome.windows.getAll({ populate: false }).catch(() => []);
+  return pickExistingWindowId(windows, currentFocusedWindowId());
+}
+
 export function spaceOf(chatId: string): SpaceKind | undefined {
   return spaces.get(chatId)?.space;
 }

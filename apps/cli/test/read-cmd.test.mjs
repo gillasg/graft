@@ -1,9 +1,18 @@
 // graft read: flag bounds, the one browser.read cell, Markdown to stdout with a receipt, --json,
 // an empty read named honestly, and exit codes. The browser is a stub, so nothing opens Chrome.
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import test from "node:test";
 import { parseArgs } from "browserkit/dist/args.js";
-import { emptyMessage, formatReceipt, parseReadArgs, readCell, runRead } from "../dist/read-cmd.js";
+import {
+  DAEMON_UNAVAILABLE,
+  emptyMessage,
+  formatReceipt,
+  parseReadArgs,
+  readCell,
+  runRead,
+} from "../dist/read-cmd.js";
+import { staticRead } from "../dist/read-static.js";
 
 const URL_ = "https://news.example/story";
 
@@ -142,4 +151,74 @@ test("a failed cell exits 1 with its own message; a bad URL exits 2", async () =
   const usage = harness();
   assert.equal(await runRead(parseArgs(["--help"]), usage.deps), 0);
   assert.match(usage.io.stdout, /Usage: graft read/);
+});
+
+test("--static with no daemon running falls back to the standalone reader", async () => {
+  const down = harness(
+    new Error("Graft is not running. Open Chrome with Graft loaded, then retry."),
+  );
+  let fallbackUrl;
+  down.deps.staticRead = async (url) => {
+    fallbackUrl = url;
+    return result({
+      mode: "static",
+      markdown: "# Standalone\n\nFetched plainly.",
+      text: "# Standalone\n\nFetched plainly.",
+    });
+  };
+  assert.equal(await runRead(parseArgs(["--static", URL_]), down.deps), 0);
+  assert.equal(fallbackUrl, URL_);
+  assert.match(down.io.stdout, /Fetched plainly/);
+  assert.match(down.io.stderr, /^static ·/);
+  assert.match(DAEMON_UNAVAILABLE.source, /not running/);
+});
+
+test("a --static page failure and a rendered daemon failure do not fall back", async () => {
+  const pageFailure = harness(new Error("TARGET_LOST: the page closed"));
+  let called = false;
+  pageFailure.deps.staticRead = async () => {
+    called = true;
+    return result();
+  };
+  assert.equal(await runRead(parseArgs(["--static", URL_]), pageFailure.deps), 1);
+  assert.equal(called, false);
+  assert.match(pageFailure.io.stderr, /TARGET_LOST/);
+
+  const rendered = harness(new Error("Graft is not running."));
+  rendered.deps.staticRead = async () => {
+    called = true;
+    return result();
+  };
+  assert.equal(await runRead(parseArgs([URL_]), rendered.deps), 1);
+  assert.equal(called, false, "only --static reads go standalone");
+});
+
+test("staticRead turns one HTTP response into Markdown with no daemon", async () => {
+  const body = [
+    ...Array.from(
+      { length: 6 },
+      (_, i) => `<p>Paragraph ${i} of the story carries enough plain words to read well.</p>`,
+    ),
+  ].join("");
+  const server = createServer((_request, response) => {
+    response.setHeader("content-type", "text/html; charset=utf-8");
+    response.end(
+      `<!doctype html><html><head><title>Plain Story</title></head><body><article><h1>Plain Story</h1>${body}</article></body></html>`,
+    );
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/story`;
+    const read = await staticRead(url, { max: 40_000, timeoutMs: 10_000 });
+    assert.equal(read.mode, "static");
+    assert.equal(read.finalUrl, url);
+    assert.match(read.markdown, /Paragraph 0 of the story/);
+    assert.match(read.markdown, /Paragraph 5 of the story/);
+    assert.ok(
+      read.notes.some((note) => /no daemon/.test(note)),
+      JSON.stringify(read.notes),
+    );
+  } finally {
+    server.close();
+  }
 });

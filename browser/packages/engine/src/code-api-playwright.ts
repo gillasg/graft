@@ -419,8 +419,16 @@ function __readTable(selector, options) {
   return options.raw ? rows.slice(0, 1 + (options.limit || 500)) : body.map((cells) => Object.fromEntries(headers.map((h, i) => [h, cells[i] ?? ''])));
 }
 function __readLinks(selector) {
-  var root = document.querySelector(selector) || document.body;
-  return [...root.querySelectorAll('a[href]')].slice(0, 500).map((a) => ({text: (a.innerText || a.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim().slice(0, 200), href: a.href}));
+  // Strict filtering: an anchor is kept only when it matches the selector itself or sits
+  // inside an element that does (a container selector like ".card"). The old code took the
+  // first element matching the selector as a root and silently fell back to <body> when
+  // nothing matched, so page.links(css) could return every anchor on the page instead of
+  // none. An invalid selector throws, as querySelector does.
+  document.querySelector(selector);
+  return [...document.querySelectorAll('a[href]')]
+    .filter((a) => a.matches(selector) || Boolean(a.closest(selector)))
+    .slice(0, 500)
+    .map((a) => ({text: (a.innerText || a.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim().slice(0, 200), href: a.href}));
 }
 // google.search: real Google results through the user's browser (their region and language),
 // parsed into {title, url, source, snippet}. At most 2 run at once and 6 start per 30 s; a query
@@ -464,6 +472,17 @@ async function __waitForLoad(base, options) {
     }
     throw error;
   }
+}
+// page.press(key) with no element: Playwright presses the key on the page. Alias known key
+// names (and single characters) to the keyboard step instead of treating "Enter" as a CSS
+// selector for a <enter> element and silently doing nothing; anything else is a usage error
+// that names the alias.
+function __pressAlone(target, element) {
+  var named = {enter:'Enter',escape:'Escape',esc:'Escape',tab:'Tab',backspace:'Backspace',delete:'Delete',arrowup:'ArrowUp',arrowdown:'ArrowDown',arrowleft:'ArrowLeft',arrowright:'ArrowRight',home:'Home',end:'End',pageup:'PageUp',pagedown:'PageDown',space:'Space',' ':'Space',spacebar:'Space'};
+  var wanted = named[String(element).toLowerCase()];
+  if (wanted) return browser.page(target).keyboard(wanted);
+  if (typeof element === 'string' && element.length === 1) return browser.page(target).keyboard(element);
+  throw Error('INVALID_INPUT: page.press(key) needs a key name (Enter, Escape, Tab, ArrowDown, ...): page.keyboard.press(' + JSON.stringify(String(element)) + ') presses it on the page; to press on an element use page.press(element, key) or locator.press(key)');
 }
 function __extendPage(target, base) {
   var css = (selector) => base.locator(selector);

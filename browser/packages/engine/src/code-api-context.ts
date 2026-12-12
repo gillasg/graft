@@ -114,7 +114,10 @@ async function __readUrl(url, options = {}) {
       var pdf = await page.pdfText().catch(() => '');
       if (String(pdf || '').trim()) { markdown = String(pdf); mode = 'pdf'; }
     }
-    var finalUrl = await page.url().catch(() => target);
+    // page.url() is a callable string: it returns the address synchronously (or undefined while
+    // a wall is loading), never a promise, so .catch on it crashed the whole read on a
+    // challenge wall. Read it as a value, with the requested URL as the fallback.
+    var finalUrl = String((await Promise.resolve().then(() => page.url()).catch(() => '')) || target);
     var title = clean(read && read.title) || (await page.title().catch(() => ''));
     return {mode: mode, url: target, finalUrl: finalUrl, title: title, byline: '', published: '',
       siteName: __contextHost(finalUrl), markdown: markdown.slice(0, max),

@@ -1,5 +1,9 @@
 import { removeAgentCursor, showAgentBadge, showAgentGlow } from "./native-browser-cursor.js";
-import { forgetDebuggerBlock, renewAttach } from "./native-browser-attach-block.js";
+import {
+  attachBlockKind,
+  forgetDebuggerBlock,
+  renewAttach,
+} from "./native-browser-attach-block.js";
 import {
   evictForeignFrames,
   FOREIGN_FRAME,
@@ -311,7 +315,15 @@ async function attach(tabId: number): Promise<void> {
     await renewAttach(tabId, () =>
       send({ tabId }, "Page.getFrameTree", undefined, { label: "attach", cls: "attach" }).catch(
         (cause: unknown) => {
-          throw new Error("Another debugger is already attached: " + String(cause));
+          const text = String(cause instanceof Error ? cause.message : cause);
+          // A manager's chrome-extension:// frame in the page also makes this probe fail;
+          // labelling that "another debugger" sends the user to close the wrong thing, and
+          // renewAttach would lose the cause it needs to tell the two apart.
+          throw new Error(
+            attachBlockKind(text) === "extension-frame"
+              ? text
+              : "Another debugger is already attached: " + text,
+          );
         },
       ),
     );

@@ -107,7 +107,10 @@ function __isTargetKey(value) {
   return !!value && typeof value === 'object' && __uuid(value.clientInstanceId) && __uuid(value.browserRunId) && __uuid(value.tabIncarnation) && typeof value.tabId === 'number';
 }
 function __uuid(value) {
-  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+  // The protocol schema (zod uuid()) also accepts the nil and max UUIDs; a target carrying one
+  // passes every engine and daemon check, so it must pass here too or bu.use reports a live
+  // tab as TARGET_LOST.
+  return typeof value === 'string' && /^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/i.test(value);
 }
 // Sync bind when this session has already listed or opened the tab. page() stays synchronous.
 function __targetNow(target) {
@@ -148,8 +151,11 @@ async function __tabTarget(target) {
     var closed = __closedTabs.get(target);
     throw Error('CLOSED_BY_YOU: tab ' + target + (closed.url ? ' (' + closed.url + ')' : '') + ' was closed by you');
   }
-  var find = () => [...__tabs.values()].find(tab => tab.target.tabId === target);
-  var tab = find() || (await browser.tabs(), find());
+  var find = (validOnly) => [...__tabs.values()].find(tab => tab.target.tabId === target && (!validOnly || __isTargetKey(tab.target)));
+  // A cached entry whose target is not a valid key is stale, never the answer: list again and
+  // take the live target for this tab id instead of handing the malformed one back.
+  var tab = find(true);
+  if (!tab) { await browser.tabs(); tab = find(true) || find(false); }
   if (!tab) throw Error('TARGET_LOST: tab ' + target + ' is not open (closed, or never opened); browser.tabs() lists live tabs');
   return tab.target;
 }

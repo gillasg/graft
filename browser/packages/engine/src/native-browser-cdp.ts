@@ -9,7 +9,7 @@ import { currentInventoryTabs, refreshInventoryTab } from "./native-inventory-cl
 import { browserSessionOwner } from "./native-browser-session.js";
 import { claimAgentTab, groupAgentTab } from "./native-browser-groups.js";
 import { closeChatTab, markAgentTabGrouped, trackAgentTab } from "./native-browser-tab-cleanup.js";
-import { noteLabel, noteSpace, spaceWindow } from "./native-browser-spaces.js";
+import { existingUserWindowId, noteLabel, noteSpace } from "./native-browser-spaces.js";
 import { callClass, send as cdpSend } from "./cdp/send.js";
 import {
   createBrowserContextNow,
@@ -184,16 +184,25 @@ async function newTab(
 ): Promise<void> {
   try {
     if (!chatId) throw new Error("INVALID_CDP_COMMAND");
-    const { windowId } = await spaceWindow(chatId);
     const target =
       !url || /^about:blank$/i.test(url)
         ? "data:text/html,%3C!doctype html%3E%3Ctitle%3E%3C/title%3E"
         : url;
     // In an isolated browser context the tab is a CDP target, not a chrome.tabs.create call;
     // Chrome still gives it a tab id, and the normal tracking below takes over from there.
+    // Otherwise the tab ALWAYS opens inside an existing Chrome window: a CDP client asking for
+    // a new tab must never spawn a new window (spaceWindow() would create one behind the
+    // user's back). With no window to name, windowId is omitted and Chrome picks its current
+    // one; the only window ever created here is the isolated context's own, which the caller
+    // asked for by naming a browserContextId.
+    const windowId = browserContextId ? undefined : await existingUserWindowId();
     const tab = browserContextId
       ? await tabInContext(browserContextId, target)
-      : await chrome.tabs.create({ windowId, url: target, active: true });
+      : await chrome.tabs.create({
+          ...(windowId !== undefined ? { windowId } : {}),
+          url: target,
+          active: true,
+        });
     // Let the initial document commit before a CDP client attaches; a blank frame tree makes
     // Playwright wait for a first navigation.
     await new Promise((done) => setTimeout(done, 300));
@@ -203,7 +212,9 @@ async function newTab(
     markAgentTabGrouped(tab.id);
     claimAgentTab(tab.id);
     await groupAgentTab(tab.id, tab.windowId, chatId, "CDP");
-    noteSpace(chatId, "window", windowId);
+    // The tab sits in the user's window, not a space window of its own: recording it as one
+    // would let idle cleanup close the user's window with the session's tabs.
+    noteSpace(chatId, "tabs");
     const known = await refreshInventoryTab(tab.id);
     if (!known) throw new Error("TARGET_LOST");
     noteLabel(chatId, tab.id, known.url);

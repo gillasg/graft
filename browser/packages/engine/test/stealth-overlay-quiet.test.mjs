@@ -3,14 +3,13 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
+// domQuietProbe lives in its own module now (native-browser-quiet-probe.ts); slice it from
+// there, dropping the `export` the built file carries.
 const built = readFileSync(
-  new URL("../dist/native-browser-navigation.js", import.meta.url),
+  new URL("../dist/native-browser-quiet-probe.js", import.meta.url),
   "utf8",
 );
-const probe = built.slice(
-  built.indexOf("function domQuietProbe()"),
-  built.indexOf("async function showingDocument"),
-);
+const probe = built.slice(built.indexOf("function domQuietProbe()"));
 
 class Node {}
 class Element extends Node {

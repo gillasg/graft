@@ -66,6 +66,20 @@ test("at most one self-reload per ten minutes", async () => {
   assert.equal(await mayReloadForBuild(storage, t + 60_000), false);
 });
 
+test("one mismatched build triggers one reload, not one every ten minutes forever", async () => {
+  const { mayReloadForBuild, noteWorkerStart } = await load();
+  const storage = memory();
+  const t = 1_000_000_000;
+  assert.equal(await mayReloadForBuild(storage, t, "build-2"), true);
+  // The reload is honoured (worker back in seconds) but the loaded folder still holds the old
+  // build, so the daemon keeps reporting build-2: no second reload for the same build.
+  await noteWorkerStart(storage, t + 2_000);
+  assert.equal(await mayReloadForBuild(storage, t + 11 * 60_000, "build-2"), false);
+  assert.equal(await mayReloadForBuild(storage, t + 60 * 60_000, "build-2"), false);
+  // A different, later build may still reload once.
+  assert.equal(await mayReloadForBuild(storage, t + 60 * 60_000, "build-3"), true);
+});
+
 test("a worker start with no reload asked leaves the setting alone", async () => {
   const { noteWorkerStart, RELOAD_BROKEN_KEY } = await load();
   const storage = memory();

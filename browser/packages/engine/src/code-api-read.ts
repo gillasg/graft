@@ -73,7 +73,12 @@ async function __pageRead(base, target, options) {
   var max = Math.max(2000, Math.min(200000, Number(options.max) || 40000));
   var waitMs = Math.min(options.waitMs ?? 5000, Math.max(0, deadline - Date.now()));
   var batch = await __readBatchCall(base, options, max, false, waitMs);
-  var more = await __readMore(base, options, batch.probe, deadline);
+  // A bot check, captcha or wall on the page: auto-scroll (the list collector, the window
+  // feed and the panel scrollers below) only re-triggers the check and burns the budget, so
+  // it stops before the first scroll and the read says why. Heuristic: any challenge the
+  // page-side detector names, a login form included, counts as a wall for scrolling.
+  var wall = typeof __challenges === 'function' ? await __challenges(target).catch(() => []) : [];
+  var more = wall && wall.length ? {list: null, feed: null, wall} : await __readMore(base, options, batch.probe, deadline);
   // The feed grew: its new items are in the page now, so read the Markdown again.
   if (more.feed && more.feed.rounds > 1)
     batch = {...batch, ...(await __readBatchCall(base, {...options, expand: false}, max, true, 0).then(({expand, wait, ...rest}) => rest))};
@@ -112,7 +117,7 @@ async function __readFinish(base, target, options, run) {
   if (throttled) throw Error(throttled);
   // The one scroll panel a complete list was collected from is already read.
   var listPanel = more.list && more.list.complete && more.list.scroller === 'inner' ? 1 : 0;
-  var scrollers = options.scrollers === false || timedOut() || batch.probe.scrollers <= listPanel
+  var scrollers = options.scrollers === false || timedOut() || more.wall || batch.probe.scrollers <= listPanel
     ? []
     : await __readScrollers(base, {deadline, maxChars: Math.floor(max / 2)}).catch(() => []);
   var embedded = await __readEmbeddedText(target, batch.probe, {deadline, maxChars: Math.floor(max / 4), frames: options.frames !== false});
@@ -126,6 +131,7 @@ async function __readFinish(base, target, options, run) {
     ...((batch.data && batch.data.notes) || []),
     ...(waited.note ? [waited.note] : []),
     ...(more.listNote ? [more.listNote] : []),
+    ...(more.wall && more.wall.length ? ['auto-scroll skipped: a ' + more.wall.map((c) => c.kind + ' (' + c.provider + ')').join(', ') + ' is on this page; handing off or waiting it out reads more than scrolling into it'] : []),
     ...(more.feed && !more.feed.complete ? ['the feed was still loading more when the time budget ran out'] : []),
   ].map(__cleanNote);
   var partial = !!(markdown.partial || (batch.data && batch.data.partial) || (list && list.partial) || waited.partial || panels.some((panel) => !panel.complete) || (more.feed && !more.feed.complete));

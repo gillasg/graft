@@ -26,6 +26,7 @@ import { callClass, send } from "./cdp/send.js";
 import { refusedCdp } from "./native-browser-guards.js";
 import { onEngineInstall } from "./native-engine-install.js";
 import { noteInjectedScript } from "./stealth.js";
+import { domQuietProbe } from "./native-browser-quiet-probe.js";
 
 interface Activity {
   pending: Map<string, number>;
@@ -313,106 +314,6 @@ async function probeOnce(debuggee: chrome.debugger.Debuggee): Promise<PageProbe 
   if (result.exceptionDetails) throw new Error("Execution context changed");
   return result.result?.value;
 }
-function domQuietProbe() {
-  // Runs in the tab's own isolated world (or, on a page that has none, its own window). The
-  // observer and its state never touch the page's globals in the normal case.
-  // Graft's own layers (labels, annotations, the agent cursor) are not the page changing.
-  const OVERLAY = "[data-v-7f3a2c1e],[data-v-7f3a2c1e]";
-  const host = window as unknown as {
-    __uxQuiet?: { last: number; changes: number; document: string; observer: MutationObserver };
-  };
-  if (!host.__uxQuiet) {
-    const state = {
-      last: performance.now(),
-      changes: 0,
-      document: Math.random().toString(36),
-      observer: undefined as unknown as MutationObserver,
-    };
-    const styles = new WeakMap<Node, number>();
-    state.observer = new MutationObserver((records) => {
-      const now = performance.now();
-      for (const record of records) {
-        if (ownOverlay(record)) continue;
-        if (overlayNode(record)) continue;
-        if (unchangedAttribute(record)) continue;
-        if (record.attributeName === "style") {
-          const previous = styles.get(record.target) ?? -Infinity;
-          styles.set(record.target, now);
-          if (now - previous < 200) continue;
-        }
-        state.last = now;
-        state.changes++;
-      }
-    });
-    state.observer.observe(document, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeOldValue: true,
-      characterData: true,
-    });
-    const changed = () => {
-      state.last = performance.now();
-      state.changes++;
-    };
-    document.addEventListener("input", changed, true);
-    // A text field's change fires late, when focus leaves it: that is the earlier typing
-    // committing, not the click that moved focus doing anything.
-    document.addEventListener(
-      "change",
-      (event) => {
-        if (event.target === document.activeElement || !blurCommit(event.target)) changed();
-      },
-      true,
-    );
-    host.__uxQuiet = state;
-  }
-  return {
-    ready: document.readyState,
-    idle: performance.now() - host.__uxQuiet.last,
-    url: location.href,
-    document: host.__uxQuiet.document,
-    changes: host.__uxQuiet.changes,
-  };
-  function blurCommit(target: EventTarget | null) {
-    return (
-      target instanceof HTMLTextAreaElement ||
-      (target instanceof HTMLInputElement &&
-        !["checkbox", "radio", "file", "range", "color"].includes(target.type))
-    );
-  }
-  function ownOverlay(record: MutationRecord) {
-    return !!(record.target as Element).closest?.(OVERLAY) || stealthHost(record.target);
-  }
-  function overlayNode(record: MutationRecord) {
-    for (const node of [...record.addedNodes, ...record.removedNodes]) {
-      if (stealthHost(node)) return true;
-      if (node instanceof Element && (node.matches(OVERLAY) || node.closest(OVERLAY))) return true;
-    }
-    return false;
-  }
-  // The cursor and its controls mount unmarked hosts (a page must not find them): an empty div
-  // whose only attribute is a full-viewport, click-through, topmost style. Its content lives in a
-  // closed shadow root, so to this world it has no children and no shadowRoot.
-  function stealthHost(node: Node) {
-    if (!(node instanceof HTMLDivElement)) return false;
-    if (node.attributes.length !== 1 || node.childNodes.length || node.shadowRoot) return false;
-    const style = node.style;
-    return (
-      style.position === "fixed" &&
-      style.zIndex === "2147483647" &&
-      style.pointerEvents === "none" &&
-      ["top", "right", "bottom", "left"].every((side) => style.getPropertyValue(side) === "0px")
-    );
-  }
-  function unchangedAttribute(record: MutationRecord) {
-    return (
-      !!record.attributeName &&
-      record.oldValue === (record.target as Element).getAttribute(record.attributeName)
-    );
-  }
-}
-
 async function showingDocument(tabId: number, fallback: string): Promise<string> {
   const live = (await send(
     { tabId },
@@ -461,7 +362,14 @@ export async function pageStillChanging(
 
 const INTERIM_PAGE = /^(chrome-extension|chrome|edge|about|chrome-search|chrome-untrusted):/i;
 
-// Resolves once the tab has committed to the requested page and reached DOMContentLoaded.
+// Resolves once the tab has committed to the requested page and reached DOMContentLoaded,
+// then settles. The listeners stay up through the settle: an OAuth-style redirect chain (an
+// SPA shell that bounces to an identity provider and back, a full-page reload to the very URL
+// that was asked for) commits a new document while the first one is settling, and finishing
+// on the first DOMContentLoaded would race that reload: the caller's next evaluate() then
+// lands mid-navigation and times out against a dying context. A commit that lands during a
+// settle restarts the settle on the new document, bounded by the caller's deadline and a
+// redirect count, so a page that never stops navigating still returns.
 export async function navigateReady(
   tabId: number,
   url: string,
@@ -470,79 +378,135 @@ export async function navigateReady(
   reload = false,
 ): Promise<{ url: string; timedOut: boolean; note?: string } & IdleResult> {
   const deadline = Date.now() + timeoutMs;
-  const navigation = await new Promise<{ url: string; timedOut: boolean; note?: string }>(
-    (resolve, reject) => {
-      let committed = false;
-      const top = (event: { tabId: number; frameId: number }) =>
-        event.tabId === tabId && event.frameId === 0;
-      const clean = () => {
+  // The first document gets the old reserve (a quarter of the budget, capped) so a navigation
+  // that never commits is stopped in time to say what is still showing.
+  const firstDeadline =
+    Date.now() + Math.max(100, timeoutMs - Math.min(2000, Math.floor(timeoutMs * 0.25)));
+  let commits = 0;
+  let readyCommit = 0;
+  let docSeq = 0;
+  let readyUrl = "";
+  let failure: Error | undefined;
+  const waiters = new Set<() => void>();
+  const poke = (): void => {
+    for (const wake of [...waiters]) wake();
+    waiters.clear();
+  };
+  const waitWake = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      const wake = (): void => {
         clearTimeout(timer);
-        chrome.webNavigation.onCommitted.removeListener(commit);
-        chrome.webNavigation.onDOMContentLoaded.removeListener(ready);
-        chrome.webNavigation.onErrorOccurred.removeListener(error);
-        chrome.webNavigation.onHistoryStateUpdated.removeListener(sameDocument);
-        chrome.webNavigation.onReferenceFragmentUpdated.removeListener(sameDocument);
-      };
-      const fail = (cause: Error) => {
-        clean();
-        reject(cause);
-      };
-      const finish = (nextUrl: string, timedOut = false) => {
-        clean();
-        resolve({ url: nextUrl, timedOut });
-      };
-      // A new-tab, extension or blank page committed on the way is not the requested page.
-      const interim = (eventUrl: string) => INTERIM_PAGE.test(eventUrl) && !INTERIM_PAGE.test(url);
-      const commit = (event: chrome.webNavigation.WebNavigationTransitionCallbackDetails) => {
-        if (top(event) && !interim(event.url)) committed = true;
-      };
-      const ready = (event: chrome.webNavigation.WebNavigationFramedCallbackDetails) => {
-        if (top(event) && committed && !interim(event.url)) finish(event.url);
-      };
-      const sameDocument = (event: chrome.webNavigation.WebNavigationTransitionCallbackDetails) => {
-        if (top(event) && !interim(event.url)) finish(event.url);
-      };
-      const error = (event: chrome.webNavigation.WebNavigationFramedErrorCallbackDetails) => {
-        const failure = top(event) ? navigationError(event.error, event.url || url) : undefined;
-        if (failure) fail(failure);
+        resolve();
       };
       const timer = setTimeout(
         () => {
-          const wasCommitted = committed;
-          clean();
-          void navigationTimedOut(tabId, url, wasCommitted).then(
-            (shown) =>
-              resolve({
-                url: shown.url,
-                timedOut: true,
-                ...(shown.note ? { note: shown.note } : {}),
-              }),
-            reject,
-          );
+          waiters.delete(wake);
+          resolve();
         },
-        Math.max(100, timeoutMs - Math.min(2000, Math.floor(timeoutMs * 0.25))),
+        Math.max(0, ms),
       );
-      chrome.webNavigation.onCommitted.addListener(commit);
-      chrome.webNavigation.onDOMContentLoaded.addListener(ready);
-      chrome.webNavigation.onErrorOccurred.addListener(error);
-      chrome.webNavigation.onHistoryStateUpdated.addListener(sameDocument);
-      chrome.webNavigation.onReferenceFragmentUpdated.addListener(sameDocument);
-      const navigate = reload
-        ? send({ tabId }, "Page.reload", {}, { label: "reloadReady" })
-        : referer
-          ? send({ tabId }, "Page.navigate", { url, referrer: referer }, { label: "navigateReady" })
-          : chrome.tabs.update(tabId, { url });
-      void navigate.then((done) => {
-        const failed = navigateResultError(done, url);
-        if (failed) fail(failed);
-      }, fail);
+      waiters.add(wake);
+    });
+  const top = (event: { tabId: number; frameId: number }) =>
+    event.tabId === tabId && event.frameId === 0;
+  // A new-tab, extension or blank page committed on the way is not the requested page.
+  const interim = (eventUrl: string) => INTERIM_PAGE.test(eventUrl) && !INTERIM_PAGE.test(url);
+  const commit = (event: chrome.webNavigation.WebNavigationTransitionCallbackDetails): void => {
+    if (top(event) && !interim(event.url)) {
+      commits += 1;
+      poke();
+    }
+  };
+  const ready = (event: chrome.webNavigation.WebNavigationFramedCallbackDetails): void => {
+    if (top(event) && commits > 0 && !interim(event.url)) {
+      readyCommit = commits;
+      readyUrl = event.url;
+      docSeq += 1;
+      poke();
+    }
+  };
+  const sameDocument = (
+    event: chrome.webNavigation.WebNavigationTransitionCallbackDetails,
+  ): void => {
+    if (top(event) && !interim(event.url)) {
+      readyCommit = commits;
+      readyUrl = event.url;
+      docSeq += 1;
+      poke();
+    }
+  };
+  const error = (event: chrome.webNavigation.WebNavigationFramedErrorCallbackDetails): void => {
+    const failed = top(event) ? navigationError(event.error, event.url || url) : undefined;
+    if (failed && !failure) {
+      failure = failed;
+      poke();
+    }
+  };
+  const navigate = (): Promise<unknown> =>
+    reload
+      ? send({ tabId }, "Page.reload", {}, { label: "reloadReady" })
+      : referer
+        ? send({ tabId }, "Page.navigate", { url, referrer: referer }, { label: "navigateReady" })
+        : chrome.tabs.update(tabId, { url });
+  chrome.webNavigation.onCommitted.addListener(commit);
+  chrome.webNavigation.onDOMContentLoaded.addListener(ready);
+  chrome.webNavigation.onErrorOccurred.addListener(error);
+  chrome.webNavigation.onHistoryStateUpdated.addListener(sameDocument);
+  chrome.webNavigation.onReferenceFragmentUpdated.addListener(sameDocument);
+  const clean = (): void => {
+    chrome.webNavigation.onCommitted.removeListener(commit);
+    chrome.webNavigation.onDOMContentLoaded.removeListener(ready);
+    chrome.webNavigation.onErrorOccurred.removeListener(error);
+    chrome.webNavigation.onHistoryStateUpdated.removeListener(sameDocument);
+    chrome.webNavigation.onReferenceFragmentUpdated.removeListener(sameDocument);
+  };
+  const fail = (cause: Error): void => {
+    if (!failure) failure = cause;
+    poke();
+  };
+  void navigate().then(
+    (done) => {
+      const failed = navigateResultError(done, url);
+      if (failed) fail(failed);
     },
+    (cause: unknown) => fail(cause instanceof Error ? cause : new Error(String(cause))),
   );
-  const idle = navigation.timedOut
-    ? stillLoading(pendingRequests(tabId))
-    : await waitForIdleUntil(tabId, deadline);
-  const note = [navigation.note, idle.note].filter(Boolean).join("; ");
-  return { ...navigation, ...idle, ...(note ? { note } : {}) };
+  try {
+    while (!failure && readyCommit === 0 && Date.now() < firstDeadline)
+      await waitWake(firstDeadline - Date.now());
+    if (failure) throw failure;
+    if (readyCommit === 0) {
+      const shown = await navigationTimedOut(tabId, url, commits > 0);
+      const idle = stillLoading(pendingRequests(tabId));
+      const note = [shown.note, idle.note].filter(Boolean).join("; ");
+      return { url: shown.url, timedOut: true, ...idle, ...(note ? { note } : {}) };
+    }
+    // Settle, following further commits (OAuth bounces, SPA-boot reloads) until the document
+    // that is showing is also the document that settled.
+    for (let redirects = 0; ; redirects += 1) {
+      if (failure) throw failure;
+      while (!failure && readyCommit < commits && Date.now() < deadline)
+        await waitWake(deadline - Date.now());
+      if (failure) throw failure;
+      if (readyCommit < commits) {
+        const shown = await navigationTimedOut(tabId, url, true);
+        const idle = stillLoading(pendingRequests(tabId));
+        const note = [shown.note, idle.note].filter(Boolean).join("; ");
+        return { url: shown.url, timedOut: true, ...idle, ...(note ? { note } : {}) };
+      }
+      const docAtSettle = docSeq;
+      const commitsAtSettle = commits;
+      const idle = await waitForIdleUntil(tabId, deadline);
+      if (failure) throw failure;
+      if (redirects >= 10 || (docSeq === docAtSettle && commits === commitsAtSettle)) {
+        const note = idle.note;
+        return { url: readyUrl, timedOut: false, ...idle, ...(note ? { note } : {}) };
+      }
+    }
+  } finally {
+    clean();
+    poke();
+  }
 }
 
 // Only commands that can change what the page shows wait for it to settle. Getters, captures,

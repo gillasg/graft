@@ -98,10 +98,11 @@ function evaluateValue(expression) {
 }
 
 let listed = null;
+let openTabReply = null;
 function reply(request) {
   if (request.browserInfo) return { clientInstanceIds: [KEY.clientInstanceId] };
   if (request.op === "listTabs") return { kind: "tabs", focusedWindowId: 1, tabs: listed || [TAB] };
-  if (request.op === "openTab") return { kind: "tab", tab: TAB, navigation: "ok" };
+  if (request.op === "openTab") return { kind: "tab", tab: openTabReply || TAB, navigation: "ok" };
   if (request.op === "observe") {
     return {
       kind: "semantic",
@@ -275,6 +276,53 @@ test("browser.page(id) binds the live run and incarnation after Chrome reuses a 
     assert.deepEqual(targetOf(second.steps, "evaluate", "marker-eval").target, NEW);
     const gone = await box.cell("return await browser.page(7).evaluate(() => 'marker-eval');");
     assert.match(String(gone.error?.message), /TARGET_LOST/);
+  } finally {
+    listed = null;
+  }
+});
+
+test("openTab binds a tab whose incarnation is a nil or max UUID (both protocol-valid)", async () => {
+  for (const tabIncarnation of [
+    "00000000-0000-0000-0000-000000000000",
+    "ffffffff-ffff-ffff-ffff-ffffffffffff",
+  ]) {
+    const box = await realm(await sandboxSource());
+    const key = { ...KEY, tabIncarnation };
+    openTabReply = { ...TAB, target: key };
+    listed = [openTabReply];
+    try {
+      const opened = await box.cell(
+        "page = await browser.openTab('https://pixelscan.net/');\nreturn [page.target.tabId, await page.evaluate(() => 'marker-eval')];",
+      );
+      assert.equal(
+        opened.error,
+        undefined,
+        `${tabIncarnation}: ${opened.error?.message}\n${opened.logs.join("\n")}`,
+      );
+      assert.equal(opened.value?.[0], KEY.tabId);
+      assert.equal(opened.value?.[1], "marker-eval");
+      assert.deepEqual(targetOf(opened.steps, "evaluate", "marker-eval")?.target, key);
+    } finally {
+      openTabReply = null;
+      listed = null;
+    }
+  }
+});
+
+test("bu.use re-lists when the cached target for a tab id is not a valid key", async () => {
+  const box = await realm(await sandboxSource());
+  const stale = { ...KEY, tabIncarnation: "" };
+  listed = [{ ...TAB, target: stale }];
+  const first = await box.cell("return (await browser.tabs()).length;");
+  assert.equal(first.error, undefined, first.error?.message);
+  listed = [{ ...TAB, target: KEY }];
+  try {
+    const used = await box.cell(
+      `return await (await bu.use(${JSON.stringify(stale)})).evaluate(() => 'marker-eval');`,
+    );
+    assert.equal(used.error, undefined, `${used.error?.message}\n${used.logs.join("\n")}`);
+    assert.equal(used.value, "marker-eval");
+    assert.deepEqual(targetOf(used.steps, "evaluate", "marker-eval")?.target, KEY);
   } finally {
     listed = null;
   }
