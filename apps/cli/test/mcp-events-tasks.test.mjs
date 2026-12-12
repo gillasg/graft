@@ -256,6 +256,61 @@ test("tasks: an irreversible call goes working -> input_required -> completed", 
   assert.deepEqual(statuses, ["working", "input_required", "working", "completed"]);
 });
 
+test("tasks: cancelling the confirmation card does not run the irreversible call", async (t) => {
+  const { client } = await fixture(t);
+  await client.call("tools/list");
+  const created = await client.call("tools/call", {
+    name: "site__127_0_0_1__placeOrder",
+    arguments: { q: "lamp" },
+    task: { ttl: 60000 },
+  });
+  const { taskId } = created.task;
+  const asked = await until(async () => {
+    const task = await client.call("tasks/get", { taskId });
+    return task.status === "input_required" && task;
+  }, "input_required");
+  assert.equal(asked.inputRequest.kind, "confirm");
+  assert.match(asked.inputRequest.message, /placeOrder|site__127_0_0_1__placeOrder/);
+  assert.match(asked.inputRequest.message, /Payload: \{"q":"lamp"\}/);
+  assert.equal(
+    asked.inputRequest.requestedSchema?.properties?.arguments,
+    undefined,
+    "the card asks with a masked summary, never the raw arguments",
+  );
+  const result = client.request("tasks/result", { taskId });
+  await client.call("tasks/input", { taskId, response: { confirm: false } });
+  const settled = await result;
+  assert.match(settled.error?.message ?? "", /USER_CANCELLED: .* nothing was run/);
+  assert.equal((await client.call("tasks/get", { taskId })).status, "failed");
+  // Let the server's task-save chain land and stop the child here, so fixture teardown
+  // does not race either the save or the kill.
+  await new Promise((done) => setTimeout(done, 250));
+  client.close();
+});
+
+test("tasks: an unanswered confirmation card times out to Cancel and does not run", async (t) => {
+  process.env.GRAFT_CONFIRM_TIMEOUT_MS = "250";
+  t.after(() => delete process.env.GRAFT_CONFIRM_TIMEOUT_MS);
+  const { client } = await fixture(t);
+  await client.call("tools/list");
+  const created = await client.call("tools/call", {
+    name: "site__127_0_0_1__placeOrder",
+    arguments: { q: "lamp" },
+    task: { ttl: 60000 },
+  });
+  const { taskId } = created.task;
+  await until(async () => {
+    const task = await client.call("tasks/get", { taskId });
+    return task.status === "input_required" && task;
+  }, "input_required");
+  // Never answer: GRAFT_CONFIRM_TIMEOUT_MS makes the card default to Cancel, fail-closed.
+  const settled = await client.request("tasks/result", { taskId });
+  assert.match(settled.error?.message ?? "", /USER_CANCELLED: .* timed out .* defaulted to Cancel/);
+  assert.equal((await client.call("tasks/get", { taskId })).status, "failed");
+  await new Promise((done) => setTimeout(done, 250));
+  client.close();
+});
+
 test("tasks: a watch task completes on the next event and can be cancelled", async (t) => {
   const { client, data } = await fixture(t);
   const watch = await client.call("tasks/create", {

@@ -8,6 +8,7 @@ import {
   parseWebhook,
 } from "./routine-fields.js";
 import { optionalListen } from "./routine-listen.js";
+import type { SqliteWatcherHistoryStore, WatcherHistoryQuery } from "@graft/store";
 import { automationArgs, findSlot, slotReplaceArgs } from "./routine-automation.js";
 import { nextRoutineOccurrence, parseRoutineSchedule } from "./routine-schedule.js";
 import type { RoutineScheduler } from "./routine-scheduler.js";
@@ -21,6 +22,7 @@ const ROUTINE_TOOLS = new Set([
   "list_routines",
   "run_routine",
   "delete_routine",
+  "watcher_history",
 ]);
 
 export function isRoutineTool(name: string): boolean {
@@ -31,6 +33,7 @@ export class RoutineManagementTools {
   constructor(
     private readonly store: GraftProductStore,
     private readonly routines: RoutineScheduler,
+    private readonly watcherHistoryStore?: SqliteWatcherHistoryStore,
   ) {}
 
   execute(name: string, args: Record<string, unknown>, chatId: ChatId): unknown {
@@ -64,6 +67,8 @@ export class RoutineManagementTools {
         return this.run(args, chatId);
       case "delete_routine":
         return this.remove(args, chatId);
+      case "watcher_history":
+        return this.history(args, chatId);
       default:
         throw new Error(`Unknown daemon routine tool '${name}'.`);
     }
@@ -200,6 +205,26 @@ export class RoutineManagementTools {
       integer(args.expectedRevision),
       new Date().toISOString(),
     );
+  }
+
+  private history(args: Record<string, unknown>, chatId: ChatId): unknown {
+    if (!this.watcherHistoryStore)
+      throw new Error("Watcher history is unavailable in this daemon.");
+    const routine = this.requireOwned(requiredString(args.routineId, "routineId"), chatId);
+    const query: WatcherHistoryQuery = { watcherId: routine.routineId };
+    const field = optionalText(args.field, "field", 100);
+    if (field !== undefined) query.field = field;
+    const sinceMs = optionalTimestampMs(args.since, "since");
+    if (sinceMs !== undefined) query.sinceMs = sinceMs;
+    const untilMs = optionalTimestampMs(args.until, "until");
+    if (untilMs !== undefined) query.untilMs = untilMs;
+    const lastN = optionalBoundedInt(args.lastN, "lastN", 1000);
+    if (lastN !== undefined) query.lastN = lastN;
+    const limit = optionalBoundedInt(args.limit, "limit", 1000);
+    if (limit !== undefined) query.limit = limit;
+    const bucketMs = optionalBoundedInt(args.bucketMs, "bucketMs", Number.MAX_SAFE_INTEGER);
+    if (bucketMs !== undefined) query.bucketMs = bucketMs;
+    return this.watcherHistoryStore.history(query);
   }
 
   private requireOwned(id: string, chatId: ChatId): RoutineRecord {
@@ -341,6 +366,30 @@ function optionalSite(value: unknown): string {
 function integer(value: unknown): number {
   if (!Number.isInteger(value) || (value as number) < 0)
     throw new Error("expectedRevision is invalid.");
+  return value as number;
+}
+
+function optionalText(value: unknown, label: string, max: number): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !value.trim() || value.length > max)
+    throw new Error(`${label} must be text of at most ${max} characters.`);
+  return value.trim();
+}
+
+function optionalTimestampMs(value: unknown, label: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length > 40)
+    throw new Error(`${label} must be an ISO time such as 2026-12-01T09:00:00Z.`);
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms))
+    throw new Error(`${label} must be an ISO time such as 2026-12-01T09:00:00Z.`);
+  return ms;
+}
+
+function optionalBoundedInt(value: unknown, label: string, max: number): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isSafeInteger(value) || (value as number) < 1 || (value as number) > max)
+    throw new Error(`${label} must be an integer between 1 and ${max}.`);
   return value as number;
 }
 

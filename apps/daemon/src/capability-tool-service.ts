@@ -13,6 +13,7 @@ import { verifyCliCapability } from "./capability-verification.js";
 import { parseCapability } from "./capability-parsing.js";
 import { PiMcpConfigMigration } from "./pi-mcp-config-migration.js";
 import { piMcpServerName } from "./mcp-registry-mapping.js";
+import type { SqliteWatcherHistoryStore } from "@graft/store";
 import type { RoutineScheduler } from "./routine-scheduler.js";
 import type { ManagementActionName } from "./management-actions.js";
 import { isRoutineTool, RoutineManagementTools } from "./routine-management-tools.js";
@@ -34,8 +35,9 @@ export class CapabilityToolService implements CapabilityToolHost {
     private readonly piMcp: PiMcpSessionHost,
     private readonly store: GraftProductStore,
     private readonly routines: RoutineScheduler,
+    watcherHistory?: SqliteWatcherHistoryStore,
   ) {
-    this.routineTools = new RoutineManagementTools(store, routines);
+    this.routineTools = new RoutineManagementTools(store, routines, watcherHistory);
   }
 
   async executeManagementAction(

@@ -1,4 +1,5 @@
 import { graftDataDirectory } from "@graft/location";
+import { runWithConfirmation, type ConfirmationCard } from "@graft/protocol";
 import { EVENTS_EXTENSION, EventHub, nextEvent } from "./mcp-events.js";
 import { TASKS_EXTENSION, TaskManager, type TaskContext } from "./mcp-tasks.js";
 import type { CatalogTool } from "./catalog.js";
@@ -37,10 +38,17 @@ export function createExtensions(
     pollMs: Number.isFinite(pollMs) && pollMs >= 20 ? pollMs : 1000,
     ...(graft ? { tap: new BrowserTapSource(cellRunner(graft)) } : {}),
   });
+  const confirmTimeoutMs = Number(process.env.GRAFT_CONFIRM_TIMEOUT_MS);
   const tasks = new TaskManager({
     dataDirectory,
     notify,
-    run: (name, args, context) => runTask(name, args, context, { events, callTool, catalog }),
+    run: (name, args, context) =>
+      runTask(name, args, context, {
+        events,
+        callTool,
+        catalog,
+        ...(Number.isFinite(confirmTimeoutMs) && confirmTimeoutMs > 0 ? { confirmTimeoutMs } : {}),
+      }),
   });
   return {
     events,
@@ -100,6 +108,7 @@ interface RunDeps {
   events: EventHub;
   callTool: CallTool;
   catalog: () => readonly CatalogTool[];
+  confirmTimeoutMs?: number;
 }
 
 async function runTask(name: string, args: Json, context: TaskContext, deps: RunDeps) {
@@ -109,27 +118,42 @@ async function runTask(name: string, args: Json, context: TaskContext, deps: Run
     return { content: [{ type: "text", text: JSON.stringify(event) }], structuredContent: event };
   }
   const tool = deps.catalog().find((item) => item.name === name);
-  if (tool?.effect === "irreversible") await confirm(tool, args, context);
-  const result = await deps.callTool(name, args, context.signal, context);
-  if (needsSignIn(result)) {
-    await context.ask({ kind: "sign_in", message: `Sign in for ${name}, then answer to retry.` });
-    return deps.callTool(name, args, context.signal);
-  }
-  return result;
-}
-
-/** The cliff edge: an irreversible call waits for the agent (or its human) to say yes. */
-async function confirm(tool: CatalogTool, args: Json, context: TaskContext): Promise<void> {
-  const answer = await context.ask({
-    kind: "confirm",
-    message: `${tool.name} is irreversible. Confirm to run it with these arguments.`,
-    requestedSchema: {
-      type: "object",
-      properties: { confirm: { type: "boolean" }, arguments: { const: args } },
-      required: ["confirm"],
+  // The cliff edge: an irreversible call waits behind its confirmation card for the agent
+  // (or its human) to say yes. Cancel and timeout are fail-closed (USER_CANCELLED, nothing
+  // runs); reversible calls get no card. The card shows a masked payload summary, never
+  // the raw arguments.
+  return runWithConfirmation(
+    {
+      action: tool?.name ?? name,
+      ...(tool ? { target: tool.site, effect: tool.effect } : {}),
+      payload: args,
     },
-  });
-  if (answer.confirm !== true) throw new Error("Declined: the irreversible call was not run.");
+    (card: ConfirmationCard) =>
+      context.ask({
+        kind: "confirm",
+        message: card.message,
+        requestedSchema: {
+          type: "object",
+          properties: { confirm: { type: "boolean" } },
+          required: ["confirm"],
+        },
+      }),
+    async () => {
+      const result = await deps.callTool(name, args, context.signal, context);
+      if (needsSignIn(result)) {
+        await context.ask({
+          kind: "sign_in",
+          message: `Sign in for ${name}, then answer to retry.`,
+        });
+        return deps.callTool(name, args, context.signal);
+      }
+      return result;
+    },
+    {
+      signal: context.signal,
+      ...(deps.confirmTimeoutMs !== undefined ? { timeoutMs: deps.confirmTimeoutMs } : {}),
+    },
+  );
 }
 
 function needsSignIn(result: unknown): boolean {

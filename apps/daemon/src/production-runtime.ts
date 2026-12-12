@@ -99,17 +99,17 @@ export function createProductionRuntime(dataDirectory: string): {
   const threadCoordination = new ThreadCoordinationService(service, store);
   const routines = new RoutineScheduler(store, service, browserControl);
   routines.onAlert = (chatId, title, message) => attention.alert(chatId, title, message);
-  routines.onCheck = (routine, check) => void pins.recordCheck(routine, check);
-  routines.onFired = (routine, value) =>
-    void recordRoutineEvent(dataRoot, routine, value).catch(() => undefined);
+  wireWatcherChecks(routines, pins, store.watcherHistory, dataRoot);
   installNotificationEvents(dataRoot, routines);
-  attention.waiting = installAttention({
-    directory: dataRoot,
-    browser: browserControl,
-    routines: () => store.listRoutines(),
-    waitingChats: () => browserControl.waitingChats(),
-  });
-  const capabilityTools = new CapabilityToolService(registry, mcpMigration, pi, store, routines);
+  installWaiting(attention, dataRoot, browserControl, store);
+  const capabilityTools = new CapabilityToolService(
+    registry,
+    mcpMigration,
+    pi,
+    store,
+    routines,
+    store.watcherHistory,
+  );
   pi.setThreadToolHost(threadCoordination);
   pi.setCapabilityToolHost(capabilityTools);
   installManagementActions(service, browserControl, capabilityTools, dataRoot);
@@ -153,6 +153,47 @@ export function createProductionRuntime(dataDirectory: string): {
       siteScripts.close();
       closeRuntimeStores(service, store);
     },
+  };
+}
+
+function installWaiting(
+  attention: CoreAttention,
+  dataRoot: string,
+  browserControl: BrowserControlService,
+  store: ReturnType<typeof openChatStore>,
+): void {
+  attention.waiting = installAttention({
+    directory: dataRoot,
+    browser: browserControl,
+    routines: () => store.listRoutines(),
+    waitingChats: () => browserControl.waitingChats(),
+  });
+}
+
+/**
+ * Every watcher check updates two things: its pin on home, and a point in the SQLite time
+ * series watcher_history reads. A history failure must never disturb the check itself, so
+ * it is reported and swallowed.
+ */
+function wireWatcherChecks(
+  routines: RoutineScheduler,
+  pins: PinnedResults,
+  watcherHistory: ReturnType<typeof openChatStore>["watcherHistory"],
+  dataRoot: string,
+): void {
+  routines.onFired = (routine, value) =>
+    void recordRoutineEvent(dataRoot, routine, value).catch(() => undefined);
+  routines.onCheck = (routine, check) => {
+    void pins.recordCheck(routine, check);
+    try {
+      watcherHistory.recordCheck(routine.routineId, check, {
+        site: routine.sites?.[0] ?? null,
+      });
+    } catch (error) {
+      process.stderr.write(
+        `Graft watcher history: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+    }
   };
 }
 

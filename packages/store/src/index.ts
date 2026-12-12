@@ -10,3 +10,14 @@ export { SqliteChangeSetsStore, type ChangeSetEntries } from "./sqlite-change-se
 export { SqliteEventLog, StaleEpochError, type EventRecord } from "./sqlite-event-log.js";
 
 export { maintainDatabase, tuneDatabase, type HygieneReport } from "./sqlite-hygiene.js";
+
+export {
+  SqliteWatcherHistoryStore,
+  WATCHER_HISTORY_DEFAULT_LIMIT,
+  WATCHER_HISTORY_MAX_LIMIT,
+  type WatcherHistoryBucket,
+  type WatcherHistoryPoint,
+  type WatcherHistoryPointInput,
+  type WatcherHistoryQuery,
+  type WatcherHistoryResult,
+} from "./sqlite-watcher-history-store.js";
