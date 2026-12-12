@@ -41,6 +41,7 @@ coverage/
 !/skills/graft/SKILL.md
 # The skill is generated from these sources, and the bench has its own README.
 !/skills/graft/parts/*.md
+!/skills/storescore/SKILL.md
 !/benchmarks/README.md
 !/templates/video/*.md
 # Graft-only lines for the generated browser guidance.
