@@ -581,6 +581,19 @@ test("delta marks a changed control and a quiet page hides the rest", () => {
   assert.match(view, /\* \[50\] button "Saved"/);
 });
 
+test("an empty page scan keeps the dialog text instead of stripping every text node", () => {
+  const ax = el("RootWebArea", "Inert main", [
+    el("dialog", "Consent", [
+      el("statictext", "Accept cookies?"),
+      el("button", "Accept", [el("statictext", "Accept")]),
+    ]),
+  ]);
+  assert.match(render(ax, { text: "Accept cookies? Accept" }).view, /Accept cookies\?/);
+  const failed = render(ax, { text: "" }).view;
+  assert.match(failed, /button "Accept"/);
+  assert.match(failed, /Accept cookies\?/);
+});
+
 test("the budget drops text and spare rows before a control", () => {
   seq = 0;
   const essay = el("RootWebArea", "Notes", [

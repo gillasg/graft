@@ -93,6 +93,10 @@ function depthsOf(nodes: AxNode[]): Map<string, number> {
 }
 export function filterVisibleTextNodes(nodes: AxNode[], visibleText: string): AxNode[] {
   const normalized = visibleText.replace(/\s+/g, " ").toLowerCase();
+  // No scan text at all means the page scan failed or timed out, not that the page has no
+  // text: keeping the AX text is the safe failure mode (ignored nodes are still dropped
+  // downstream), while filtering on an empty string would strip every text node.
+  if (!normalized.trim()) return nodes;
   return nodes.filter((node) => {
     if (!["statictext", "heading", "paragraph"].includes(textValue(node.role?.value).toLowerCase()))
       return true;
