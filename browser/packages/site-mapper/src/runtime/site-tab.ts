@@ -26,10 +26,31 @@ export function siteTabCode(home: string, callerTab?: number): string {
   return `
 const __origin = ${JSON.stringify(origin)};
 const __onOrigin = async (t) => { try { return new URL(String(await t.url())).origin === __origin; } catch { return false; } };
+// A page handle's url() reads the session's cached tab list, so a tab closed since it was
+// stored still answers its last URL and passes an origin check. Liveness comes from the live
+// tab list instead: same tab id, same incarnation when both sides carry one.
+const __targetOf = (t) => { try { const target = t && typeof t === "object" ? t.target : undefined; return target && typeof target === "object" ? target : t; } catch { return t; } };
+const __tabIdOf = (t) => { const target = __targetOf(t); const id = target?.tabId ?? t?.tabId ?? t?.id; return typeof id === "number" ? id : undefined; };
+const __isLiveTab = async (t) => {
+  try {
+    const id = __tabIdOf(t);
+    if (id === undefined) return false;
+    const mine = __targetOf(t);
+    return (await browser.tabs()).some((listed) => {
+      const target = __targetOf(listed);
+      if ((target?.tabId ?? listed?.tabId ?? listed?.id) !== id) return false;
+      return !(mine?.tabIncarnation && target?.tabIncarnation) || mine.tabIncarnation === target.tabIncarnation;
+    });
+  } catch { return false; }
+};
 const __store = (globalThis.__abilityTabs ??= {});
 let __tab;
-${callerTab === undefined ? "" : `try { const __caller = await browser.tab(${JSON.stringify(callerTab)}); if (await __onOrigin(__caller)) __tab = __caller; } catch { __tab = undefined; }`}
-if (!__tab && __store[__origin] && await __onOrigin(__store[__origin])) __tab = __store[__origin];
+${callerTab === undefined ? "" : `try { const __caller = await browser.tab(${JSON.stringify(callerTab)}); if (await __isLiveTab(__caller) && await __onOrigin(__caller)) __tab = __caller; } catch { __tab = undefined; }`}
+if (!__tab && __store[__origin]) {
+  const __stored = __store[__origin];
+  if (await __isLiveTab(__stored) && await __onOrigin(__stored)) __tab = __stored;
+  else delete __store[__origin];
+}
 if (!__tab) {
   try {
     const __same = (await browser.tabs()).filter((t) => { try { return !t.heldByOther && !t.graftUi && new URL(t.url).origin === __origin; } catch { return false; } });
