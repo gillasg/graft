@@ -2,22 +2,51 @@
 // browser.diff(): one flow run as several Chrome profiles in one cell, and what each one saw.
 // Evaluated in the code sandbox with the other APIs.
 export const browserProfilesApi = `
+function __usableProfiles(list) {
+  return (list || []).map((entry) => {
+    entry = entry || {};
+    var id = entry.clientInstanceId || entry.id;
+    return {id: typeof id === 'string' ? id : undefined,
+      name: entry.name || String(id || '').slice(0, 8),
+      ...(entry.label ? {label: entry.label} : {}),
+      ...(entry.focused !== undefined ? {focused: entry.focused === true} : {}),
+      ...(entry.tabs !== undefined ? {tabs: entry.tabs} : {})};
+  }).filter((profile) => typeof profile.id === 'string' && profile.id.trim().length > 0);
+}
 async function __profiles() {
   var info = await __call({browserInfo: true}) || {};
   var list = Array.isArray(info.browsers) && info.browsers.length ? info.browsers
     : (info.clientInstanceIds || []).map((id) => ({clientInstanceId: id}));
-  return list.map((entry) => ({id: entry.clientInstanceId || entry.id,
-    name: entry.name || String(entry.clientInstanceId || entry.id).slice(0, 8),
-    ...(entry.label ? {label: entry.label} : {}),
-    ...(entry.focused !== undefined ? {focused: entry.focused === true} : {}),
-    ...(entry.tabs !== undefined ? {tabs: entry.tabs} : {})}));
+  // A just-loaded extension can report a browser before its identity is minted, with neither
+  // clientInstanceId nor id. Such an entry has no usable id: never propagate it (an undefined
+  // id used to surface far away as a misleading "clientInstanceId: Invalid UUID" schema error).
+  return __usableProfiles(list);
+}
+// Like __profiles, but waits briefly for a starting browser's identity to arrive: a profile
+// list with entries yet none usable is a race, not an offline browser. After the settle it
+// says which it was (sawUnidentified), so the caller can name BROWSER_STARTING honestly.
+async function __profilesSettled() {
+  var deadline = Date.now() + 1500;
+  for (;;) {
+    var info = await __call({browserInfo: true}) || {};
+    var raw = Array.isArray(info.browsers) && info.browsers.length ? info.browsers
+      : (info.clientInstanceIds || []).map((id) => ({clientInstanceId: id}));
+    var profiles = __usableProfiles(raw);
+    if (profiles.length || !raw.length || Date.now() >= deadline)
+      return {profiles, sawUnidentified: raw.length > 0 && profiles.length === 0};
+    if (typeof __sleep === 'function') await __sleep(200);
+    else await new Promise((done) => setTimeout(done, 200));
+  }
+}
+function __startingError() {
+  return Error('BROWSER_STARTING: a browser is connected but has not reported its client id yet (it may still be starting); wait a moment and retry');
 }
 // A profile by name, label or id prefix, case-insensitive; an exact id or name wins over a prefix.
 function __resolveProfile(alias, profiles) {
   var wanted = String(alias).toLowerCase();
   var names = (p) => [p.name, p.label].filter(Boolean).map((n) => String(n).toLowerCase());
-  var exact = profiles.filter((p) => p.id.toLowerCase() === wanted || names(p).includes(wanted));
-  var hits = exact.length ? exact : profiles.filter((p) => p.id.toLowerCase().startsWith(wanted));
+  var exact = profiles.filter((p) => String(p.id || '').toLowerCase() === wanted || names(p).includes(wanted));
+  var hits = exact.length ? exact : profiles.filter((p) => String(p.id || '').toLowerCase().startsWith(wanted));
   var known = profiles.map((p) => p.name).join(', ') || 'none connected';
   if (hits.length === 1) return hits[0];
   if (!hits.length) throw Error('UNKNOWN_BROWSER: no profile matches "' + alias + '"; connected: ' + known);
@@ -25,9 +54,15 @@ function __resolveProfile(alias, profiles) {
 }
 async function __pickClient(options, last) {
   if (options.clientInstanceId) return options.clientInstanceId;
-  if (options.browser) return __resolveProfile(options.browser, await __profiles()).id;
+  if (options.browser) {
+    var named = await __profilesSettled();
+    if (!named.profiles.length && named.sawUnidentified) throw __startingError();
+    return __resolveProfile(options.browser, named.profiles).id;
+  }
   if (last && last.clientInstanceId) return last.clientInstanceId;
-  var profiles = await __profiles();
+  var settled = await __profilesSettled();
+  var profiles = settled.profiles;
+  if (!profiles.length && settled.sawUnidentified) throw __startingError();
   if (!profiles.length) throw Error('BROWSER_OFFLINE: no browser executor is connected');
   if (profiles.length === 1) return profiles[0].id;
   var focused = profiles.filter((p) => p.focused);
@@ -45,7 +80,9 @@ function __placementStep(options) {
 // One lane per named profile, all at once: fn(page, item, profile) on each item in that profile's
 // own background tab, closed when the lane ends. Returns {[profile]: [{ok, item, value|error}]}.
 async function __poolAcross(items, worker, options = {}) {
-  var profiles = await __profiles();
+  var settled = await __profilesSettled();
+  if (!settled.profiles.length && settled.sawUnidentified) throw __startingError();
+  var profiles = settled.profiles;
   var lanes = options.across.map((alias) => ({alias: String(alias), profile: __resolveProfile(alias, profiles)}));
   var list = Array.from(items), out = {};
   await Promise.all(lanes.map(async (lane) => {

@@ -2,6 +2,7 @@ import { flag, has, type Args } from "browserkit/dist/args.js";
 import type { Command } from "browserkit/dist/usage.js";
 import { checkFetchUrl } from "./fetch-cmd.js";
 import type { DaemonHost } from "./host.js";
+import { staticRead as standaloneStaticRead, type StaticReadOptions } from "./read-static.js";
 
 // `graft read <url>`: one page as readable Markdown, in the user's signed-in Chrome. The default
 // opens a background tab nobody sees (a JS-rendered page or one behind the user's login reads
@@ -14,7 +15,9 @@ Reads one page as clean Markdown with the user's signed-in Chrome:
   graft read https://example.com/article
   graft read --static --max 20000 https://news.example/story | head -60
 
-      --static            fetch the HTML and read that, with no tab (fastest; no JavaScript)
+      --static            fetch the HTML and read that, with no tab (fastest; no JavaScript).
+                          With no Graft daemon running it falls back to a standalone HTTP
+                          fetch (no Chrome cookies), instead of failing.
       --selector <css>    read only this part of the page
       --max <chars>       cap the text (40000; 1000-200000)
       --json              print {mode, url, finalUrl, title, markdown, words, chars, truncated, ...}
@@ -62,7 +65,13 @@ export interface ReadDeps {
   stdout(text: string): void;
   stderr(text: string): void;
   now?: () => number;
+  /** The daemon-free `--static` reader (tests stub it; the command wires the real one). */
+  staticRead?(url: string, options: StaticReadOptions): Promise<ReadResult>;
 }
+
+/** A failure that means no daemon answered, so a `--static` read can go standalone. */
+export const DAEMON_UNAVAILABLE =
+  /Graft is not running|did not answer the connection|ECONNREFUSED/i;
 
 const MAX_DEFAULT = 40_000;
 const MAX_FLOOR = 1_000;
@@ -136,6 +145,48 @@ function isResult(value: unknown): value is ReadResult {
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/** The standalone `--static` read, naming both failures when it also fails. */
+async function staticFallback(
+  deps: ReadDeps,
+  options: ReadOptions,
+  cause: unknown,
+): Promise<ReadResult> {
+  try {
+    return await (deps.staticRead ?? standaloneStaticRead)(options.url, {
+      ...(options.selector ? { selector: options.selector } : {}),
+      max: options.max,
+      timeoutMs: options.timeoutMs,
+    });
+  } catch (fallbackError) {
+    throw new Error(
+      `${message(cause)} (and the standalone read failed: ${message(fallbackError)})`,
+      { cause: fallbackError },
+    );
+  }
+}
+
+/**
+ * The read itself: one browser cell, except that a `--static` read with no daemon answering
+ * falls back to a standalone HTTP fetch -> Markdown (--static needs no tab and no JavaScript,
+ * so no daemon is no reason to fail it). Any other failure, and every rendered read, surfaces
+ * as itself.
+ */
+async function readOne(deps: ReadDeps, options: ReadOptions): Promise<ReadResult> {
+  try {
+    const value = await deps.run(readCell(options), {
+      session: "cli-read",
+      timeoutMs: options.timeoutMs + 5_000,
+      ...(options.browser ? { browser: options.browser } : {}),
+    });
+    if (!isResult(value)) throw new Error("the page read returned no result");
+    return value;
+  } catch (error) {
+    if (options.static && DAEMON_UNAVAILABLE.test(message(error)))
+      return staticFallback(deps, options, error);
+    throw error;
+  }
+}
+
 /** Runs the command; 2 for bad usage, 1 for a failed or empty read, 0 when text came back. */
 export async function runRead(args: Args, deps: ReadDeps): Promise<number> {
   const now = deps.now ?? Date.now;
@@ -154,13 +205,7 @@ export async function runRead(args: Args, deps: ReadDeps): Promise<number> {
   const started = now();
   let result: ReadResult;
   try {
-    const value = await deps.run(readCell(options), {
-      session: "cli-read",
-      timeoutMs: options.timeoutMs + 5_000,
-      ...(options.browser ? { browser: options.browser } : {}),
-    });
-    if (!isResult(value)) throw new Error("the page read returned no result");
-    result = value;
+    result = await readOne(deps, options);
   } catch (error) {
     deps.stderr(`graft read: ${message(error)}\n`);
     return 1;

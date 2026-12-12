@@ -45,3 +45,105 @@ Audit against `main` at `645e081d` (#143). Status per item, with one line of pro
   `orb.css` root rule, `orb.html` meta, the iframe style and the reveal sync all declare both
   schemes; `apps/chrome-extension/test/orb-color-scheme.test.mjs` (from #143) still passes
   unchanged and nothing here touches those files' scheme rules.
+
+# Next batch — Category 2: core browser and reliability bugs
+
+Audit against `main` at `645e081d` (#143) for the Category 2 items; Category 1 above
+landed with PR #144. Status per item, with one line of proof each.
+
+- [x] **1. `openTab(..., {newTab: true})` spawning a new Chrome window** — fixed by this PR.
+  The normal engine path already opens in the user's window by default
+  (`native-browser-open-tab.ts` `createTab`, `space: "tabs"` default in `engine-config.ts`),
+  but the CDP endpoint's `newTab` called `spaceWindow(chatId)` unconditionally, which creates
+  a window when the chat has none. It now names an existing window
+  (`existingUserWindowId`/`pickExistingWindowId` in `native-browser-spaces.ts`, used by
+  `native-browser-cdp.ts` `newTab`; no window is created, and the tab is recorded as `tabs`,
+  not `window`, so idle cleanup cannot close the user's window). The isolated-browser-context
+  path is unchanged: naming a `browserContextId` is the caller asking for that context's tab.
+  Covered by `cdp-existing-window.test.mjs`.
+
+- [x] **2. `page.goto()` hanging on SPA OAuth routes** — fixed by this PR (local fixture; the
+  live my.contabo.com route was not reproduced). `navigateReady` finished on the first
+  DOMContentLoaded and removed its listeners, so a shell→IdP→callback redirect chain raced
+  the settle: the next `evaluate()` landed on a dying context and timed out (10–35 s) with an
+  empty tree. Listeners now stay up through the settle and a commit during it restarts the
+  settle on the final document, bounded by the caller's deadline and 10 redirects
+  (`native-browser-navigation.ts` `navigateReady`). Covered by `navigate-redirect.test.mjs`
+  (mocked webNavigation + settle probe, shell doc `loading` then an IdP commit mid-settle).
+
+- [x] **3a. `browser.read()` crash on a challenge wall** — fixed by this PR.
+  `__readUrl` did `page.url().catch(...)`, but `page.url()` is a synchronous callable string
+  (a value or `undefined`), never a promise, so the read died with
+  "page.url(...).catch is not a function" exactly on walls. It now reads the value with the
+  requested URL as fallback (`code-api-context.ts` `__readUrl`). Covered by
+  `read-wall-links.test.mjs`.
+
+- [x] **3b. `page.read()` auto-scroll on a CAPTCHA/wall** — fixed by this PR (heuristic).
+  `__pageRead` now asks the existing page-side challenge detector before any scrolling and
+  skips the list collector, window feed and panel scrollers when a bot-check/captcha/block/
+  rate-limit/login wall is present, saying so in `notes` (`code-api-read.ts`). Heuristic:
+  any challenge the detector names counts, login included. Covered by
+  `read-wall-links.test.mjs`.
+
+- [x] **3c. `page.links(css)` returning non-matching anchors** — fixed by this PR.
+  `__readLinks` took the first element matching the selector as a root and fell back to
+  `<body>` when nothing matched, so a missing selector returned every anchor on the page (and
+  an anchor selector returned the first anchor's descendants). It now keeps only anchors that
+  match the selector or sit inside an element that does, and returns `[]` on no match
+  (`code-api-playwright.ts` `__readLinks`). Covered by `read-wall-links.test.mjs`.
+
+- [x] **4a. `page.press("Enter")` doing nothing** — fixed by this PR.
+  `page.press(element, key)` parsed a lone `"Enter"` as a CSS selector. A one-argument
+  `page.press` now aliases known key names (Enter, Escape/Esc, Tab, arrows, Home/End,
+  PageUp/PageDown, Space, single characters) to the keyboard step, and anything else fails
+  with an `INVALID_INPUT` hint naming `page.keyboard.press` (`code-api.ts` `press`).
+  `locator.press(key)` and `page.keyboard.press(key)` already worked. Covered by
+  `press-list.test.mjs`.
+
+- [x] **4b. `page.list()` returning 0 on x.com/search** — fixed by this PR (heuristic; live
+  x.com was not reproduced). The row guess required ≥3 rows with client rects, and row text
+  came only from `innerText`; with `<main>` inert/hidden behind a dialog the rows are
+  rectless and `innerText`-empty, so the guess missed or every row collapsed to one empty
+  key. `__listStep` now falls back to present (DOM) rows when no guess has 3 visible ones,
+  and to `textContent` when `innerText` is empty (`code-api-list.ts`). Covered by
+  `press-list.test.mjs` against a stand-in DOM.
+
+- [x] **5. `graft read --static` with no daemon running** — fixed by this PR.
+  `runRead` always sent a browser cell, so `--static` failed when no daemon was up. It now
+  falls back, only for `--static` and only on a daemon-unavailable failure
+  (`Graft is not running` / connection refusal, `DAEMON_UNAVAILABLE` in `read-cmd.ts`), to a
+  standalone HTTP fetch → Markdown (`read-static.ts`, browser-crawl's static `scrape`, lazily
+  imported; no tab, no JavaScript, no Chrome cookies — said in `notes`). Covered by
+  `read-cmd.test.mjs` (stubbed fallback, no-fallback cases, and a real local-HTTP read).
+
+- [x] **6a. Password-manager `chrome-extension://` frame detach vs “another debugger”** —
+  fixed by this PR. Attach blocks are now classified (`attachBlockKind` in
+  `native-browser-attach-block.ts`): a `chrome-extension://` frame block names the manager
+  menu and the fix (close it, or `graft settings set passwordManagerAutofill=true`), a
+  debugger block names DevTools. The inner attach retry in `native-browser-session.ts` no
+  longer relabels a frame cause as “Another debugger is already attached”. Covered by
+  `debugger-renew.test.mjs`.
+
+- [x] **6b. `passwordManagerAutofill` in `graft settings set`** — already shipped on main,
+  untouched. `apps/cli/src/settings.ts:11` lists it among the settable settings (help at
+  `apps/cli/src/commands.ts:601`), with tests in `apps/cli/test/settings-human.test.mjs:18`.
+
+- [x] **6c. Chrome-native autofill suppression, zero OS HID** — already shipped on main,
+  untouched. `CHROME_AUTOFILL_SUPPRESSION_SCRIPT`
+  (`browser/packages/engine/src/native-browser-autofill.ts:121`) rewrites visible login
+  fields to `autocomplete="one-time-code"` before focus (original kept under
+  `data-signin-autofill`, `:138`), explicitly with no OS-level keystrokes (`:114-120`); it
+  runs from the sign-in paths (`native-browser-signin-page.ts:178`,
+  `native-browser-autofill-runtime.ts:34`) only when the user opted in. The `new-password`
+  variant is deliberately not used: the sign-in scan treats a marked field as the username
+  field, never as a one-time-code field (`native-browser-autofill.ts:117-118`).
+
+- [x] **7. Undefined `clientInstanceId` surfacing as “Invalid UUID” on a fresh install** —
+  fixed by this PR (pre-existing startup race, not caused by PR A or this PR: a just-loaded
+  extension can report a browser before its identity is minted). `__profiles()` now filters
+  entries with no usable id (`__usableProfiles`, `code-api-profiles.ts`), so an undefined id
+  can never reach `openTab`'s schema; `__pickClient` (and `__poolAcross`) settle briefly
+  (~1.5 s) for the identity to arrive via `__profilesSettled`, and if none does they throw a
+  clear `BROWSER_STARTING` instead of the misleading UUID message (a truly absent browser
+  still says `BROWSER_OFFLINE`). Covered by `tab-factory-role-diff.test.mjs` (empty-id,
+  blank-id, mixed and late-arriving-id cases).

@@ -15,6 +15,11 @@ function __listStep(selector, options) {
   var guesses = ['[data-index]', '[data-key]', '[role=row]', '[role=listitem]', '[role=article]', 'article', 'li'];
   var rowsOf = (css) => { var found = [...document.querySelectorAll(css)]; return found.filter((row) => !found.some((other) => other !== row && other.contains(row))); };
   var chosen = selector || guesses.find((css) => [...document.querySelectorAll(css)].filter(visible).length >= 3);
+  // Behind an open dialog the page's <main> is inert, aria-hidden or not rendered at all, so
+  // its rows have no client rects and the visible-row guess finds nothing (x.com/search under
+  // a dialog returned 0). The rows are still in the DOM and still readable: fall back to
+  // present rows, which is only reached when no guess has 3 visible ones.
+  if (!chosen) chosen = guesses.find((css) => document.querySelectorAll(css).length >= 3);
   if (!chosen) return {missing: true};
   var first = rowsOf(chosen)[0];
   var scroller = (() => {
@@ -31,7 +36,9 @@ function __listStep(selector, options) {
     var link = row.querySelector('a[rel="bookmark"], a[href*="/status/"], a[href*="/p/"], a[href*="/post/"], a[href*="/item/"]') || row.querySelector('a[href]');
     var href = link ? link.href : null;
     var key = href || row.getAttribute('data-id') || row.getAttribute('data-key') || row.getAttribute('data-index') || row.id || null;
-    return {key, text: clean(row.innerText).slice(0, options.maxText || 500), ...(href ? {href} : {})};
+    // innerText is empty for rows a dialog hides (visibility/rendering), which would collapse
+    // every row onto one empty key; textContent still reads them.
+    return {key, text: clean(row.innerText || row.textContent).slice(0, options.maxText || 500), ...(href ? {href} : {})};
   });
   var idOf = (item) => item.key ?? item.text + '|' + (item.href || '');
   var seen = new Set(options.known || []), items = [], ended = false, screens = 0;

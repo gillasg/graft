@@ -101,6 +101,34 @@ test("an ambiguous alias and no focused profile are clear errors", async () => {
   await assert.rejects(r.__pickClient({}), /pass \{browser: name\}/);
 });
 
+test("a browserInfo entry with no id is filtered, and a still-starting browser says so", async () => {
+  // A just-loaded extension before its identity is minted: neither clientInstanceId nor id.
+  const r = realm([{ tabs: 0 }]);
+  assert.deepEqual(await r.__profiles(), [], "an entry with no usable id never propagates");
+  await assert.rejects(r.__pickClient({}), (error) => {
+    assert.match(error.message, /^BROWSER_STARTING/);
+    assert.doesNotMatch(error.message, /Invalid UUID|clientInstanceId/);
+    return true;
+  });
+  await assert.rejects(r.__pickClient({ browser: "anything" }), /BROWSER_STARTING/);
+});
+
+test("a blank id is no id; a usable profile beside a starting one is picked at once", async () => {
+  const r = realm([{ clientInstanceId: "   " }, { id: VIEWER, name: "viewer" }]);
+  assert.deepEqual(
+    (await r.__profiles()).map((p) => p.id),
+    [VIEWER],
+  );
+  assert.equal(await r.__pickClient({}), VIEWER);
+});
+
+test("an identity that arrives during the settle is picked, not an error", async () => {
+  const browsers = [{ tabs: 0 }];
+  const r = realm(browsers);
+  setTimeout(() => browsers.push({ clientInstanceId: ADMIN, name: "Admin" }), 300);
+  assert.equal(await r.__pickClient({}), ADMIN);
+});
+
 test("pool across runs one lane per profile and closes tabs on error", async () => {
   const opened = [];
   const closed = [];
