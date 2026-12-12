@@ -3,7 +3,12 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ProfileManager, preferredPort, validateProfileName } from "../dist/profile-manager.js";
+import {
+  ProfileManager,
+  killChromePid,
+  preferredPort,
+  validateProfileName,
+} from "../dist/profile-manager.js";
 import { browserHint, profileNotRunningHint, withBrowserHint } from "../dist/hints.js";
 import { cellErrorMessage } from "../dist/cell-run.js";
 import { formatProfile } from "../dist/browsers.js";
@@ -158,6 +163,17 @@ test("a profile whose Chrome died is listed stopped with its pid cleared", async
     assert.equal(listed.pid, undefined);
     assert.match(formatProfile(listed), /^eval\s+stopped pid - {2}port \d+/);
   });
+});
+
+test("stop signals the main pid gracefully and only escalates to the group on SIGKILL", () => {
+  const sent = [];
+  const kill = (pid, signal) => sent.push([pid, signal]);
+  killChromePid(4242, "SIGTERM", kill, "linux");
+  assert.deepEqual(sent, [[4242, "SIGTERM"]]);
+  killChromePid(4242, "SIGKILL", kill, "linux");
+  assert.deepEqual(sent.at(-1), [-4242, "SIGKILL"]);
+  killChromePid(4242, "SIGKILL", kill, "win32");
+  assert.deepEqual(sent.at(-1), [4242, "SIGKILL"]);
 });
 
 test("hint text is exact and one line per known edge", () => {

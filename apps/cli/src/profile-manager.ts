@@ -188,7 +188,7 @@ export class ProfileManager {
     return this.withStatus(entry);
   }
 
-  /** Stops only this profile's Chrome: SIGTERM to its pid (and group on POSIX), then SIGKILL. */
+  /** Stops only this profile's Chrome: graceful SIGTERM to its main pid, then SIGKILL. */
   async stop(name: string, graceMs = STOP_GRACE_MS): Promise<StopResult> {
     const checked = validateProfileName(name);
     const state = await this.readState();
@@ -370,17 +370,35 @@ function defaultIsAlive(pid: number): boolean {
   }
 }
 
-function defaultKillPid(pid: number, signal: NodeJS.Signals): void {
+type KillFn = (pid: number, signal: NodeJS.Signals) => void;
+
+/**
+ * Signals a managed Chrome. SIGTERM goes to the main process alone, so Chrome shuts its
+ * storage/network children down in order and flushes its profile; SIGKILL (the escalation
+ * after a graceful stop timed out) goes to the whole group so no strays survive.
+ */
+export function killChromePid(
+  pid: number,
+  signal: NodeJS.Signals,
+  kill: KillFn = (target, sig) => process.kill(target, sig),
+  platform: NodeJS.Platform = process.platform,
+): void {
   try {
-    if (process.platform !== "win32") process.kill(-pid, signal);
-    else process.kill(pid, signal);
-  } catch {
-    try {
-      process.kill(pid, signal);
-    } catch {
-      // Already gone: stopping is done.
+    if (signal === "SIGTERM" || platform === "win32") kill(pid, signal);
+    else {
+      try {
+        kill(-pid, signal);
+      } catch {
+        kill(pid, signal);
+      }
     }
+  } catch {
+    // Already gone: stopping is done.
   }
+}
+
+function defaultKillPid(pid: number, signal: NodeJS.Signals): void {
+  killChromePid(pid, signal);
 }
 
 /** True when nobody is listening on the port right now (a launch-time probe, not a reservation). */
