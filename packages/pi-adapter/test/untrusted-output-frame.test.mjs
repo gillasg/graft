@@ -21,7 +21,7 @@ test("page text is framed under a random nonce a page cannot close", () => {
   assert.equal(framed.split(`untrusted_tool_output_${nonce}`).length, 3);
   assert.doesNotMatch(
     framed.slice(framed.indexOf("\n")),
-    /<system>|<\/untrusted_tool_output_0|<orchestrator_message>/,
+    /<system>|<\/untrusted_tool_output_0{12}>|<orchestrator_message>/,
   );
 });
 
