@@ -143,8 +143,18 @@ const PAGE_BODY = `
         make("div", { class: "p" }, [
           make("span", { class: "sp" }),
           make("span", { class: "tx" }),
-          make("button", { class: "ic tr", title: "Open the transcript in the side panel", "aria-label": "Open the transcript" }, ["☰"]),
-          make("button", { class: "ic stop", title: "Stop", "aria-label": "Stop" }, ["■"])
+          // The same ↗ and stop-square the summon box's working bar uses (orb-bars GLYPHS): one
+          // expand glyph in every state, never a hamburger that swaps meaning by surface.
+          make("button", { class: "ic tr", title: "Open the transcript in the side panel", "aria-label": "Open the transcript" }, [
+            svg("svg", { viewBox: "0 0 16 16", width: "14", height: "14", "aria-hidden": "true" }, [
+              svg("path", { d: "M6 4.5h5.5V10M11.5 4.5 4.5 11.5", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", "stroke-linejoin": "round" })
+            ])
+          ]),
+          make("button", { class: "ic stop", title: "Stop", "aria-label": "Stop" }, [
+            svg("svg", { viewBox: "0 0 16 16", width: "14", height: "14", "aria-hidden": "true" }, [
+              svg("path", { d: "M5 5h6v6H5z", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", "stroke-linejoin": "round" })
+            ])
+          ])
         ])
       ])
     ]));

@@ -25,10 +25,15 @@ export interface OrbSessionListener {
 type CommandRequest = Extract<DaemonUiRequest, { kind: "command" }>;
 type CompletedResult = Extract<DaemonUiResponse, { kind: "command.completed" }>["result"];
 
+/** One catalog model, as the picker shows it (the catalog entry itself). */
+export type OrbCatalogModel = PiModelCatalogDto["models"][number];
+
 export class OrbSession {
   private catalog: UiClient | undefined;
   private chat: UiClient | undefined;
   private modelChoice: ReturnType<OrbSession["model"]> | undefined;
+  /** The model and effort chosen in this box's picker; the next new chat starts with them. */
+  private picked: { model: OrbCatalogModel; thinkingLevel: string } | undefined;
   chatId: string | undefined;
 
   constructor(
@@ -77,7 +82,8 @@ export class OrbSession {
       : [];
   }
 
-  async model(): Promise<{ model: { provider: string; id: string }; thinkingLevel: string }> {
+  /** The full model catalog, for the box's model and effort pickers. */
+  async modelCatalog(): Promise<PiModelCatalogDto> {
     // Bounded: a daemon that keeps answering pings but never this (its model list stuck on a
     // provider call) held the box on "Thinking" for minutes with no chat and no error.
     const result = await command(
@@ -86,7 +92,49 @@ export class OrbSession {
       MODEL_WAIT_MS,
     );
     if (result.kind !== "chat.model-catalog") throw new Error("Pi did not return its models.");
-    return pickModel(result.catalog);
+    return result.catalog;
+  }
+
+  async model(): Promise<{ model: { provider: string; id: string }; thinkingLevel: string }> {
+    const catalog = await this.modelCatalog();
+    return effectiveChoice(catalog, this.picked);
+  }
+
+  /** The picker chose: remembered here, so the next chat this box starts uses it at once. */
+  selectModel(model: OrbCatalogModel, thinkingLevel?: string): void {
+    this.picked = {
+      model,
+      thinkingLevel: thinkingLevel ?? model.defaultThinkingLevel,
+    };
+    this.modelChoice = Promise.resolve({
+      model: { provider: model.provider, id: model.id },
+      thinkingLevel: this.picked.thinkingLevel,
+    });
+  }
+
+  /** The catalog with the choice a send would use now, in one fetch: for the box's pickers. */
+  async catalogChoice(): Promise<{
+    catalog: PiModelCatalogDto;
+    model: OrbCatalogModel;
+    thinkingLevel: string;
+  }> {
+    const catalog = await this.modelCatalog();
+    const choice = effectiveChoice(catalog, this.picked);
+    const entry = catalog.models.find(
+      (item) => item.provider === choice.model.provider && item.id === choice.model.id,
+    );
+    if (!entry) throw new Error("Sign in to a model in Graft first.");
+    return { catalog, model: entry, thinkingLevel: choice.thinkingLevel };
+  }
+
+  /** The picker chose an effort for the current model. */
+  selectThinking(thinkingLevel: string): void {
+    if (!this.picked) return;
+    this.picked = { ...this.picked, thinkingLevel };
+    this.modelChoice = Promise.resolve({
+      model: { provider: this.picked.model.provider, id: this.picked.model.id },
+      thinkingLevel,
+    });
   }
 
   /**
@@ -332,4 +380,26 @@ export function pickModel(catalog: PiModelCatalogDto): {
     model: { provider: chosen.provider, id: chosen.id },
     thinkingLevel: chosen.defaultThinkingLevel,
   };
+}
+
+/** The choice a send uses: the picker's pick when it still exists in the catalog, else the default. */
+export function effectiveChoice(
+  catalog: PiModelCatalogDto,
+  picked?: { model: OrbCatalogModel; thinkingLevel: string },
+): { model: { provider: string; id: string }; thinkingLevel: string } {
+  if (picked) {
+    const stillThere = catalog.models.find(
+      (model) => model.provider === picked.model.provider && model.id === picked.model.id,
+    );
+    if (stillThere) {
+      const levels = stillThere.thinkingLevels;
+      return {
+        model: { provider: stillThere.provider, id: stillThere.id },
+        thinkingLevel: levels.includes(picked.thinkingLevel)
+          ? picked.thinkingLevel
+          : stillThere.defaultThinkingLevel,
+      };
+    }
+  }
+  return pickModel(catalog);
 }

@@ -110,16 +110,42 @@ export function missingChromeFlags(
   return flags.filter((flag) => !commandLines.some((command) => hasFlag(command, flag)));
 }
 
+export interface ChromeLaunchArgv {
+  command: string;
+  args: string[];
+}
+
+/**
+ * The launch itself, as an argv pair a caller can spawn without a shell: macOS opens the app by
+ * name with `--args`, Windows and Linux run the Chrome binary directly. Flags are merged through
+ * mergeChromeFlags first, so a caller passing its own args never duplicates one (and the
+ * `--disable-features=` list folds into one). This is the logic behind the copyable command:
+ * quit Chrome first, then launch it this way and every flag, the silent debugger flag included,
+ * is on the new process's command line.
+ */
+export function chromeLaunchArgv(
+  platform: string,
+  flags: readonly string[] = chromeFlagsFor(platform),
+): ChromeLaunchArgv {
+  const merged = mergeChromeFlags([], flags);
+  const os = chromePlatform(platform);
+  if (os === "darwin")
+    return { command: "open", args: ["-na", "Google Chrome", "--args", ...merged] };
+  if (os === "win32") return { command: "chrome.exe", args: merged };
+  return { command: "google-chrome", args: merged };
+}
+
 /** The copy-pasteable command that relaunches Chrome with this platform's flags. Quit Chrome first. */
 export function chromeRelaunchCommand(
   platform: string,
   flags: readonly string[] = chromeFlagsFor(platform),
 ): string {
   const os = chromePlatform(platform);
-  if (os === "darwin") return `open -na "Google Chrome" --args ${flags.join(" ")}`;
+  const { command, args } = chromeLaunchArgv(platform, flags);
+  if (os === "darwin") return `open -na "Google Chrome" --args ${args.slice(3).join(" ")}`;
   if (os === "win32")
-    return `Start-Process chrome.exe -ArgumentList ${flags.map((flag) => `'${flag}'`).join(",")}`;
-  return `google-chrome ${flags.join(" ")}`;
+    return `Start-Process ${command} -ArgumentList ${args.map((flag) => `'${flag}'`).join(",")}`;
+  return `${command} ${args.join(" ")}`;
 }
 
 export function chromeFlagPurpose(flag: string): string {

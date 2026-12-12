@@ -107,10 +107,10 @@ export const ORB_DISMISS = "graft.orb.dismiss";
 export const ORB_RESTORE = "graft.orb.restore";
 /** orb.html → service worker: turn the orb off everywhere. */
 export const ORB_OFF = "graft.orb.off";
-/** Content script → service worker: open this tab's transcript in the side panel (the cursor's ☰). */
+/** Content script → service worker: open this tab's transcript in the side panel (the cursor's ↗). */
 export const CURSOR_TRANSCRIPT = "graft.cursor.transcript";
 /** orb.html → service worker: open the side panel on this chat (⌘↵, Open in panel). The worker
- * opens it, the same path the cursor's ☰ takes, so the click's gesture reaches sidePanel.open. */
+ * opens it, the same path the cursor's ↗ takes, so the click's gesture reaches sidePanel.open. */
 /** Page → worker: the tabs a chat's run left open, other than the asking tab. */
 export const ORB_RUN_TABS = "graft.orb.run-tabs";
 /** Page → worker: switch to one of those tabs (and focus its window). */
@@ -120,7 +120,7 @@ export const ORB_TO_PANEL = "graft.orb.to-panel";
 export const ORB_BUBBLE_STATE = "graft.orb.bubble-state";
 /** Content script → service worker: install the shared page cursor in this tab. */
 export const CURSOR_INSTALL = "graft.cursor.install";
-/** Content script → this tab's orb.html: stop its chat (the cursor's ■). */
+/** Content script → this tab's orb.html and the worker: stop its chat and abort its cell (the cursor's ■). */
 export const CURSOR_STOP = "graft.cursor.stop";
 /** Session storage: the orb was summoned and follows the user across tabs until dismissed. */
 export const ORB_ON_KEY = "graft-orb-on";

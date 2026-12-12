@@ -202,7 +202,7 @@ function watchUserInput(): void {
         (node) =>
           node &&
           typeof (node as unknown as { hasAttribute?: unknown }).hasAttribute === "function" &&
-          // Graft's own layers: the control banner, and the cursor's pill (☰, ■, an ask's field).
+          // Graft's own layers: the control banner, and the cursor's pill (↗, ■, an ask's field).
           ["data-v-7f3a2c1e", "data-v-7f3a2c1e"].some((name) =>
             (node as unknown as { hasAttribute(name: string): boolean }).hasAttribute(name),
           ),

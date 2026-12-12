@@ -1,4 +1,5 @@
 import { boostsCall, isBoostsRequest } from "./native-browser-boosts.js";
+import { removeAgentCursor } from "./native-browser-cursor.js";
 import { forgetAgentTab } from "./native-browser-tab-cleanup.js";
 import { disableQuietTab } from "./native-browser-quiet.js";
 import { historyCall } from "./native-browser-history.js";
@@ -45,6 +46,9 @@ async function keepTabs(value: Request): Promise<unknown> {
     : [];
   if (!ids.length) throw new Error("INVALID_TARGET: pass one or more tab ids");
   for (const id of ids as number[]) forgetAgentTab(id);
+  // Handed to the user for good: the agent's synthetic cursor and working pill leave with the
+  // keep, so nothing of the run lingers on a tab that is now theirs.
+  for (const id of ids as number[]) void removeAgentCursor(id);
   for (const id of ids as number[]) await disableQuietTab(id);
   await chrome.tabs.ungroup(ids as [number, ...number[]]).catch(() => undefined);
   return { kept: ids };

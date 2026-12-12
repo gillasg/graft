@@ -837,3 +837,34 @@ button.icon:hover,
     transition: none;
   }
 }
+
+/* The model row under the field: the framed chat's composer-meta line the orb carried before
+   the cursor box (model and effort as one small line under the composer). The pickers are the
+   side panel composer's own components and styles (chat.css, layered above); here the menu
+   opens in flow instead of floating, so the box grows to fit it and the frame follows. */
+.island .composer-meta.orb-model-meta {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 0;
+  padding: 4px 6px 0;
+  font-size: var(--graft-fs-xs);
+}
+.island .orb-model-meta .pi-picker-menu {
+  position: static;
+  width: 100%;
+  max-width: 100%;
+  max-height: none;
+  margin-top: var(--graft-s-1);
+  border: 1px solid var(--graft-island-line-strong);
+  border-radius: var(--graft-r-md);
+  background: var(--graft-island-surface);
+  box-shadow: none;
+}
+.island .orb-model-meta .pi-picker-options {
+  max-height: min(200px, calc(100dvh - 160px));
+}
+.island .orb-model-meta .pi-picker-hover-card {
+  border-color: var(--graft-island-line-strong);
+  background: var(--graft-island-surface);
+  color: var(--graft-island-text);
+}

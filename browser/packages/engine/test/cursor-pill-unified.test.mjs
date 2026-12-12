@@ -148,6 +148,16 @@ test("the pill sits down-right of the tip and flips inside the viewport at the e
   assert.ok(1270 + parseFloat(s.pill.style.left) >= 8, "still inside the viewport");
 });
 
+test("the pill's expand and stop glyphs are the summon bar's: ↗ and the stop square, never ☰/■", () => {
+  const source = cursorFunctionSource();
+  assert.doesNotMatch(source, /☰/);
+  assert.doesNotMatch(source, /\["■"\]/);
+  assert.match(source, /M6 4\.5h5\.5V10M11\.5 4\.5 4\.5 11\.5/, "the ↗ expand glyph");
+  assert.match(source, /M5 5h6v6H5z/, "the stop-square glyph");
+  assert.match(source, /class: "ic tr"/);
+  assert.match(source, /class: "ic stop"/);
+});
+
 test("the pill hugs its words and never docks away from the cursor", () => {
   const source = cursorFunctionSource();
   assert.match(source, /\.p\{position:absolute;[^}]*width:max-content;min-width:0;max-width:360px/);

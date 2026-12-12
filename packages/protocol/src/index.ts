@@ -110,10 +110,12 @@ export {
   chromeFlagPurpose,
   chromeFlagSummary,
   chromeFlagsFor,
+  chromeLaunchArgv,
   chromePlatform,
   chromeRelaunchCommand,
   mergeChromeFlags,
   missingChromeFlags,
+  type ChromeLaunchArgv,
   type ChromeLaunchFlag,
   type ChromePlatform,
 } from "./chrome-launch-flags.js";
