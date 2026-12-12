@@ -9,6 +9,7 @@ import { graftCommands } from "./commands.js";
 import { DaemonHost, installGraftCliHost } from "./host.js";
 import { unknownCommandLine } from "./suggest.js";
 import { exitCodeFor } from "./exit-codes.js";
+import { runBlack } from "./black.js";
 
 // The full command line: the chat commands, and everything browserkit's command line can do, through Graft's daemon
 // and the user's own Chrome. Exit codes match browserkit's: 2 needs input, 3 signed out, 4 no
@@ -30,6 +31,9 @@ function printVersion(): number {
 const host = new DaemonHost();
 
 async function main(argv: string[]): Promise<number> {
+  // `black` forwards its raw argv to graft-black: intercept before parsing, help handling and
+  // host install, so flags like `--json` and everything after `--` reach it verbatim.
+  if (argv[0] === "black") return runBlack(argv.slice(1));
   await installGraftCliHost(host);
   const commands = graftCommands(host);
   if (VERSION.has(argv[0] ?? "")) return printVersion();
