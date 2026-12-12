@@ -128,6 +128,7 @@ export class ActionRunner {
   private done = new WeakMap<Action, WeakSet<Element>>();
   private counts = new Map<Action, number>();
   private loaded = new Set<Action>();
+  private removed: { node: Element; parent: Node; next: Node | null }[] = [];
   ran = 0;
   errors: string[] = [];
 
@@ -145,6 +146,23 @@ export class ActionRunner {
           );
       }
     }
+  }
+
+  /** Puts elements a remove action took out back between the same neighbours, so
+   * switching a boost off returns the page to how it was. Elements the page has
+   * since taken elsewhere are left alone. */
+  restoreRemoved(): void {
+    for (const { node, parent, next } of [...this.removed].reverse()) {
+      if (node.parentNode) continue;
+      if (next?.parentNode === parent) parent.insertBefore(node, next);
+      else parent.appendChild(node);
+    }
+    this.removed.length = 0;
+  }
+
+  private recordRemoval(action: Action, el: Element): void {
+    if (action.do === "remove" && el.parentNode)
+      this.removed.push({ node: el, parent: el.parentNode, next: el.nextSibling });
   }
 
   private budget(action: Action): boolean {
@@ -184,6 +202,7 @@ export class ActionRunner {
     for (const el of findTargets(action as Target)) {
       if (seen.has(el) || !this.budget(action)) continue;
       seen.add(el);
+      this.recordRemoval(action, el);
       if (actOn(action, el)) this.count(action);
       if (action.when === "load") {
         this.loaded.add(action);

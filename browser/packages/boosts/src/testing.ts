@@ -10,6 +10,7 @@ export * from "./shared/ai.js";
 export * from "./shared/health.js";
 export { mayConnect } from "./background/xhr.js";
 export { Widgets, WIDGET_ATTRIBUTE } from "./content/widgets.js";
+export { Applier } from "./content/apply.js";
 export {
   MAX_SOCKETS,
   MAX_TOTAL_SOCKETS,
