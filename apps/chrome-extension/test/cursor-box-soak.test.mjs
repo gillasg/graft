@@ -49,9 +49,11 @@ test("same-site follow-ups and a run still going keep their chat", () => {
     rules.chatOnOpen({ site: "screener.in", running: false, own: "c1", ownSite: "screener.in" }),
     { chatId: "c1", borrowed: false },
   );
+  // A tab that never had a chat starts fresh: another tab's same-site chat is never pulled
+  // across, so a first message here cannot land in that tab's work.
   assert.deepEqual(
     rules.chatOnOpen({ site: "screener.in", running: false, last: "c2", lastSite: "screener.in" }),
-    { chatId: "c2", borrowed: true },
+    { borrowed: false },
   );
   assert.deepEqual(
     rules.chatOnOpen({ site: "airbnb.co.in", running: true, own: "c3", ownSite: "github.com" }),

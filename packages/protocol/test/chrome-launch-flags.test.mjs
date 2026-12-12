@@ -5,6 +5,7 @@ import {
   CHROME_LAUNCH_FLAGS,
   chromeFlagSummary,
   chromeFlagsFor,
+  chromeLaunchArgv,
   chromeRelaunchCommand,
   mergeChromeFlags,
   missingChromeFlags,
@@ -59,6 +60,43 @@ test("the relaunch command is copy-pasteable on each OS, without another OS's fl
     `Start-Process chrome.exe -ArgumentList ${CHROME_FLAGS.map((f) => `'${f}'`).join(",")}`,
   );
   assert.equal(chromeRelaunchCommand("Windows"), chromeRelaunchCommand("win32"));
+});
+
+test("the launch argv spawns Chrome with the silent debugger flag on every OS, no shell needed", () => {
+  const mac = chromeLaunchArgv("darwin");
+  assert.equal(mac.command, "open");
+  assert.deepEqual(mac.args.slice(0, 3), ["-na", "Google Chrome", "--args"]);
+  assert.ok(mac.args.includes("--silent-debugger-extension-api"));
+  assert.ok(!mac.args.some((arg) => arg === WINDOWS_FLAG), "no Windows flag on macOS");
+
+  const linux = chromeLaunchArgv("linux");
+  assert.deepEqual(linux, {
+    command: "google-chrome",
+    args: CHROME_FLAGS.filter((flag) => flag !== WINDOWS_FLAG),
+  });
+
+  const win = chromeLaunchArgv("win32");
+  assert.equal(win.command, "chrome.exe");
+  assert.deepEqual(win.args, [...CHROME_FLAGS]);
+
+  // Caller flags merge instead of duplicating: a repeated silent flag appears exactly once,
+  // and two --disable-features lists fold into one.
+  const merged = chromeLaunchArgv("linux", [
+    "--profile-directory=A",
+    "--silent-debugger-extension-api",
+    "--disable-features=Foo",
+    WINDOWS_FLAG,
+  ]);
+  assert.equal(merged.args[0], "--profile-directory=A");
+  assert.deepEqual(
+    merged.args.filter((arg) => arg.startsWith("--disable-features=")),
+    ["--disable-features=Foo,CalculateNativeWinOcclusion"],
+  );
+  assert.equal(
+    merged.args.filter((arg) => arg === "--silent-debugger-extension-api").length,
+    1,
+    "the silent debugger flag appears exactly once",
+  );
 });
 
 test("only Windows gets the occlusion flag; the notice's words are plain", () => {

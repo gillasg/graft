@@ -37,6 +37,7 @@ import {
   type OrbRun,
 } from "./orb-run.js";
 import { OrbSession } from "./orb-session.js";
+import { loadOrbModels, selectOrbModel, selectOrbThinking } from "./orb-models.js";
 import { SEND_HOLD_MS, escapeAction, sameBoxLine, sameFooter } from "./orb-box-rules.js";
 import { loadDraft, rememberChat, rememberedChat, saveDraft, watchPanel } from "./orb-box-sync.js";
 import { playSound } from "./orb-sounds.js";
@@ -65,9 +66,9 @@ import {
 // next message in it), folds to the working bar beside the cursor, and keeps following the chat's
 // events to drive it; the bar opens the live transcript in place, and ↗ moves it to the side
 // panel. Each tab's
-// cursor keeps its own chat. A tab that never had one shows the chat last used
-// in the orb, but only until the orb is closed there: opened again, it starts fresh, so a message
-// never lands in work running in another tab. The switcher shows another chat; + starts a new one.
+// cursor keeps its own chat, scoped to that tab: a tab that never had one starts fresh (another
+// tab's chat is never pulled across), so a message never lands in work running in another tab.
+// The switcher shows another chat; + starts a new one.
 
 const params = new URLSearchParams(location.search);
 const tabId = Number(params.get("tabId"));
@@ -165,6 +166,7 @@ async function boot(): Promise<void> {
   });
   watchFilm();
   await connectSession();
+  void loadOrbModels(session, model, render);
   void loadChats();
   void loadXray(ux);
   chrome.storage.session.onChanged.addListener((changes) => {
@@ -576,7 +578,7 @@ async function keptRun(): Promise<boolean> {
 
 /**
  * Hand-off is manual: the chat moves to the side panel beside this page, and the box collapses.
- * The worker opens the panel (as for the cursor's ☰): sidePanel.open called from this framed
+ * The worker opens the panel (as for the cursor's ↗): sidePanel.open called from this framed
  * page does not reliably carry the click's gesture. Without the panel, the chat opens in a tab.
  */
 function openPanel(chatId: string | undefined): Promise<boolean> {
@@ -725,6 +727,9 @@ function view(): ReactNode {
       removeContext,
       jumpToTab: (tabId) =>
         void chrome.runtime.sendMessage({ kind: ORB_JUMP_TAB, tabId }).catch(() => undefined),
+      selectModel: (chosen) => selectOrbModel(session, model, render, chosen),
+      selectThinking: (level) => selectOrbThinking(session, model, render, level),
+      openModels: () => void openManage("#models").catch(() => undefined),
     },
   });
 }

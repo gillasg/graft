@@ -1,10 +1,14 @@
 import { useEffect, useState, type KeyboardEvent, type ReactElement } from "react";
 import {
+  PiModelPicker,
+  PiThinkingPicker,
   piSlashCommandsKey,
   useAgentFlag,
   type AnswerFooter,
   type AnswerOffer,
   type BoxLine,
+  type ComposerModel,
+  type EffectiveComposerModel,
   type SiteCounts,
   type TranscriptRow,
 } from "@graft/ui";
@@ -97,6 +101,13 @@ export interface OrbViewModel {
   caption?: string;
   /** The chat, as the side panel renders it. */
   rows?: readonly TranscriptRow[];
+  /** The model catalog for the pickers under the field; absent until read. */
+  models?: readonly ComposerModel[];
+  /** The model the next message starts with (the picker's choice, else the catalog default). */
+  model?: EffectiveComposerModel | null;
+  /** Thinking levels the current model supports. */
+  thinkingLevels?: readonly string[];
+  thinkingLevel?: string;
 }
 
 export interface OrbTab {
@@ -144,6 +155,11 @@ export interface OrbViewActions {
   hoverTarget(on: boolean): void;
   /** Switches to a tab the run opened in the background. */
   jumpToTab(tabId: number): void;
+  /** The model picker under the field chose a model for this box's next chat. */
+  selectModel(model: ComposerModel): void;
+  selectThinking(level: string): void;
+  /** "Add or manage models…": the Manage tab's Models page. */
+  openModels(): void;
 }
 
 export function OrbBox({
@@ -388,6 +404,7 @@ function Compose({
         />
       </div>
       <Notice text={model.notice} />
+      <ModelMeta model={model} actions={actions} />
       {keys.matches.length > 0 && (
         <Palette draft={keys.draft} selected={keys.selected} onPick={keys.pick} />
       )}
@@ -450,6 +467,48 @@ function Trail({ model, actions }: { model: OrbViewModel; actions: OrbViewAction
       {islandState(model) === "compose" ? <PopOut onClick={() => actions.promote()} /> : null}
       {model.tabChoices && <TabChoices model={model} actions={actions} />}
     </>
+  );
+}
+
+/**
+ * The restored model row: the side panel composer's own PiModelPicker and PiThinkingPicker, as
+ * one small line under the field (the framed chat's composer-meta the orb carried before the
+ * cursor box replaced it). Absent until the catalog has loaded; the box never waits on it.
+ */
+function ModelMeta({
+  model,
+  actions,
+}: {
+  model: OrbViewModel;
+  actions: OrbViewActions;
+}): ReactElement | null {
+  if (!model.models) return null;
+  const current =
+    model.models.find(
+      (item) => item.provider === model.model?.provider && item.id === model.model?.id,
+    ) ?? null;
+  return (
+    <div className="composer-meta orb-model-meta">
+      <div className="pi-control" aria-label="Pi model">
+        <PiModelPicker
+          id="orb-model-picker"
+          models={model.models}
+          selected={model.model ?? null}
+          disabled={!model.models.length}
+          onSelect={actions.selectModel}
+          onManageModels={actions.openModels}
+        />
+      </div>
+      <div className="pi-control" aria-label="Thinking effort">
+        <PiThinkingPicker
+          id="orb-thinking-picker"
+          levels={current?.thinkingLevels ?? model.thinkingLevels ?? []}
+          selected={model.thinkingLevel ?? ""}
+          disabled={!current?.thinkingLevels.length}
+          onSelect={actions.selectThinking}
+        />
+      </div>
+    </div>
   );
 }
 

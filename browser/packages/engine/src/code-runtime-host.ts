@@ -2,11 +2,21 @@ import { stepTrace, takeActionTiming } from "./native-browser-action-timing.js";
 import { settleWithin } from "./settle-within.js";
 import { recordStep } from "./evidence/step-record.js";
 import { enrichTimeoutResult, progressSteps, retrySafetyFields } from "./code-runtime-progress.js";
-import { cellPayload, interruptCell, takeInternal, type CellOutcome } from "./code-runtime-cell.js";
+import {
+  addNote,
+  cancelForTab,
+  cellPayload,
+  describeCellError,
+  interruptCell,
+  isSubmitLike,
+  restedTabIds,
+  takeInternal,
+  type CellOutcome,
+} from "./code-runtime-cell.js";
+import { removeAgentCursor } from "./native-browser-cursor.js";
 import type { StepEvent } from "@browserkit/protocol";
 import { runEffect, type KernelChecks } from "./kernel.js";
 import { cellEffects } from "./code-runtime-effects.js";
-import { describeKernelError } from "./kernel-errors.js";
 import {
   BrowserCodeCancelSchema,
   BrowserCodeReplySchema,
@@ -20,12 +30,7 @@ import {
   type BrowserTargetKey,
   type HandoffMeta,
 } from "@browserkit/protocol";
-import {
-  browserErrorContext,
-  browserErrorDetail,
-  errorCode,
-  targetIdentity,
-} from "./native-browser-common.js";
+import { errorCode, targetIdentity } from "./native-browser-common.js";
 import { bindRealmSocket, handleRealmFrame, realmLinked, toRealm } from "./code-realm-link.js";
 import { parseInOffscreen } from "./native-browser-google.js";
 import { stepFailure } from "./code-step-errors.js";
@@ -151,6 +156,11 @@ export function handleBrowserCodeMessage(
   return false;
 }
 
+/** The pill's ■ on a tab: abort the cell driving it (see cancelForTab). */
+export function cancelCellForTab(tabId: number): boolean {
+  return cancelForTab(cells.values(), jobs.values(), tabId, interruptCell, cancelJobs);
+}
+
 /** A dropped link reconnected: running cells and jobs answer on the new socket. */
 export function rebindBrowserCodeSocket(socket: WebSocket): void {
   bindRealmSocket(socket);
@@ -261,6 +271,13 @@ function finalize(cell: Cell, result: CellOutcome): void {
     const target = (entry.action as { target?: { tabId?: unknown } } | undefined)?.target;
     if (typeof target?.tabId === "number") used.add(target.tabId);
   }
+  // The cell is over: its synthetic cursor and working pill leave its tabs now, not at some
+  // later turn-end or detach pass. A tab another live cell still drives keeps its own.
+  const others = [
+    ...cells.values(),
+    ...[...jobs.values()].filter((job) => job.status === "running"),
+  ];
+  for (const tabId of restedTabIds(cell, others)) void removeAgentCursor(tabId);
   const tabs = currentInventoryTabs();
   const live = new Set(tabs.map((tab) => tab.target.tabId));
   const unused = [...cell.opened.values()].filter(
@@ -315,7 +332,7 @@ async function realmEvent(message: Record<string, unknown>): Promise<unknown> {
   if (!cell) return { error: "RUN_RESET: browser cell is no longer active" };
   return serve(cell, message.request).then(
     (value) => ({ value }),
-    (error: unknown) => ({ error: describe(error) }),
+    (error: unknown) => ({ error: describeCellError(error) }),
   );
 }
 
@@ -421,7 +438,7 @@ async function serve(cell: Cell, request: unknown): Promise<unknown> {
       : undefined;
     Object.assign(entry, {
       disposition: "failed",
-      code: describe(error),
+      code: describeCellError(error),
       ...(effect ? { effect: effect.effect, evidence: effect.evidence } : {}),
     });
     throw await scrubError(await stepFailure(step, error));
@@ -503,11 +520,6 @@ async function vaultAfterSubmit(
 }
 const SAVE_PROMPT_WAIT_MS = 20_000;
 
-function addNote(result: unknown, note: string): void {
-  const action = result as { kind?: string; note?: string };
-  if (action.kind === "action") action.note = action.note ? `${action.note}; ${note}` : note;
-}
-
 /**
  * The password manager is set up but could not save (locked, or its CLI did not answer). Chrome's
  * prompt is off while a manager is set up, so the login would be lost: the kernel asks the user to
@@ -535,22 +547,6 @@ async function saveUserLogin(cell: Cell, target: { tabId: number }): Promise<voi
     callCore(cell, request),
   ).catch(() => undefined);
   if (outcome === "failed") await askToUnlock(cell, target);
-}
-
-/**
- * A step that may submit a password form. Clicks by id, Playwright-style clicks (pointer steps at
- * the element's point) and Enter all count: naming only buttons called "Continue" missed the
- * clicks agents mostly make, and their logins were never saved. A click on a page with no
- * password form costs one quick probe and saves nothing.
- */
-function isSubmitLike(step: BrowserStep): boolean {
-  if (step.op === "press") return /^(Enter|NumpadEnter)$/i.test(step.key);
-  if (step.op === "keys") return /\n|\r|\{?Enter\}?/i.test(step.keys);
-  if (step.op === "pointer") return step.action === "click" || step.action === "doubleClick";
-  if (step.op !== "click" && step.op !== "hold") return false;
-  const element = step.element;
-  if (element?.kind === "locator" && element.role !== "button") return element.role === "link";
-  return true;
 }
 
 // Steps whose trace entries carry input timing, pixel ratio included.
@@ -636,7 +632,8 @@ async function handoff(cell: Cell, request: object): Promise<unknown> {
     void run.then(
       (outcome) =>
         Object.assign(entry, { disposition: outcome === "done" ? "completed" : "failed" }),
-      (error: unknown) => Object.assign(entry, { disposition: "failed", code: describe(error) }),
+      (error: unknown) =>
+        Object.assign(entry, { disposition: "failed", code: describeCellError(error) }),
     );
     return { started: true };
   }
@@ -648,7 +645,7 @@ async function handoff(cell: Cell, request: object): Promise<unknown> {
     if (outcome === "done") await saveUserLogin(cell, target).catch(() => undefined);
     return await answeredHandoff(target.tabId, outcome, protect);
   } catch (error) {
-    Object.assign(entry, { disposition: "failed", code: describe(error) });
+    Object.assign(entry, { disposition: "failed", code: describeCellError(error) });
     throw error;
   } finally {
     setWaiting(cell, false);
@@ -785,14 +782,4 @@ function progress(cell: Cell): void {
       steps: progressSteps(cell.steps, MAX_TRACE),
     });
   }, 150);
-}
-
-function describe(error: unknown): string {
-  const code = errorCode(error);
-  const detail = browserErrorDetail(error);
-  const message = error instanceof Error ? error.message : String(error);
-  const text =
-    detail ??
-    (message.startsWith(code) ? message.slice(code.length).replace(/^:\s*/, "") : message);
-  return describeKernelError(code, text, browserErrorContext(error));
 }

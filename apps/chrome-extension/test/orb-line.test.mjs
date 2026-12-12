@@ -28,6 +28,14 @@ async function view() {
       '  const text = props.footer.lines.map((line) => line.text || line.label).join(" ");',
       '  return createElement("div", { className: "answer-lines" }, text);',
       "}",
+      "export function PiModelPicker(props) {",
+      '  return createElement("details", { className: "pi-picker" },',
+      '    createElement("summary", { id: props.id }, props.selected ? props.selected.name : "Loading model…"));',
+      "}",
+      "export function PiThinkingPicker(props) {",
+      '  return createElement("details", { className: "pi-picker pi-picker-effort" },',
+      '    createElement("summary", { id: props.id }, props.selected ? props.selected[0].toUpperCase() + props.selected.slice(1) : "Not supported"));',
+      "}",
       "",
     ].join("\n"),
   );
@@ -84,6 +92,47 @@ const actions = {
   pickTabs() {},
   addContext() {},
 };
+
+test("the compose box carries the restored model row: the pickers, under the field", async () => {
+  const orb = await view();
+  const models = [
+    {
+      provider: "google",
+      id: "gemini-test",
+      name: "Gemini Test",
+      thinkingLevels: ["low", "high"],
+      defaultThinkingLevel: "low",
+    },
+  ];
+  const html = renderToStaticMarkup(
+    createElement(orb.OrbBox, {
+      model: {
+        ...model,
+        models,
+        model: { provider: "google", id: "gemini-test", name: "Gemini Test" },
+        thinkingLevels: ["low", "high"],
+        thinkingLevel: "low",
+      },
+      actions: { ...actions, selectModel() {}, selectThinking() {}, openModels() {} },
+    }),
+  );
+  assert.match(html, /orb-model-meta/, "one small line under the composer");
+  assert.match(html, /id="orb-model-picker"/);
+  assert.match(html, /Gemini Test/, "the current model shows as the badge");
+  assert.match(html, /id="orb-thinking-picker"/);
+  assert.match(html, />Low</);
+});
+
+test("without a catalog the model row is absent and the box is unchanged", async () => {
+  const orb = await view();
+  const html = renderToStaticMarkup(
+    createElement(orb.OrbBox, {
+      model: { ...model },
+      actions: { ...actions, selectModel() {}, selectThinking() {}, openModels() {} },
+    }),
+  );
+  assert.doesNotMatch(html, /orb-model-meta|orb-model-picker/);
+});
 
 test("a running step is the one-line working bar: dots, the step, Stop and one ↗", async () => {
   const orb = await view();

@@ -26,9 +26,10 @@ export interface RememberedChoice {
 }
 
 /**
- * The chat a box opens on. Same-site follow-ups keep their chat; a different site starts fresh, so
- * an old answer from another site never comes back over a new one and new work never piles into it.
- * A run still going in this tab always keeps its chat.
+ * The chat a box opens on, scoped to its own tab. This tab's chat on this site (or its run still
+ * going) is kept; a different site starts fresh, so an old answer from another site never comes
+ * back over a new one. A tab that never had a chat starts fresh too — the chat last used in
+ * another tab is never pulled across, so a first message here can never land in that tab's work.
  */
 export function chatOnOpen(choice: RememberedChoice): { chatId?: string; borrowed: boolean } {
   if (choice.own !== undefined) {
@@ -37,8 +38,6 @@ export function chatOnOpen(choice: RememberedChoice): { chatId?: string; borrowe
       return { chatId: choice.own, borrowed: false };
     return { borrowed: false };
   }
-  if (choice.last && sameSite(choice.lastSite, choice.site))
-    return { chatId: choice.last, borrowed: true };
   return { borrowed: false };
 }
 

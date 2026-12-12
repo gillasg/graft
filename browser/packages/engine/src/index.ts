@@ -33,6 +33,7 @@ export {
 } from "./portal-hooks.js";
 export { authenticate } from "./native-authenticate.js";
 export {
+  cancelCellForTab,
   handleBrowserCodeMessage,
   rebindBrowserCodeSocket,
   resetRealm,

@@ -49,6 +49,7 @@ export {
   type ComposerAttachment,
   type ComposerControls,
   type ComposerModel,
+  type EffectiveComposerModel,
 } from "./chat-composer.js";
 export { PiModelPicker, PiThinkingPicker, modelKey } from "./pi-model-picker.js";
 export { ConnectModelCard, type ModelLoginState } from "./connect-model-card.js";

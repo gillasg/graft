@@ -120,6 +120,9 @@ onEngineInstall(() => {
   chrome.debugger.onDetach.addListener((source, reason) => {
     if (source.tabId === undefined) return;
     forget(source.tabId);
+    // Chrome (or its debugging bar) took the tab: the synthetic cursor and pill go with the
+    // attachment, every time, instead of lingering unwatched on the page.
+    void removeAgentCursor(source.tabId);
     if (reason === "canceled_by_user") cancelled.set(source.tabId, owners.get(source.tabId));
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
@@ -360,7 +363,8 @@ function detach(tabId: number): Promise<void> {
         ).catch(() => undefined);
         await chrome.debugger.detach({ tabId }).catch(() => undefined);
       },
-      () => undefined,
+      // A failed attach still leaves nothing of ours on screen: the cursor goes too.
+      () => void removeAgentCursor(tabId),
     )
     .finally(() => {
       if (closing.get(tabId) === work) closing.delete(tabId);

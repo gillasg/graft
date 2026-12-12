@@ -30,7 +30,9 @@ test("an untrusted cursor click is ignored and a huge hit box is rejected", asyn
   assert.equal(controls.acceptCursorClick({ isTrusted: true }), true);
   assert.equal(controls.controlKind("transcript", true), "graft.cursor.transcript");
   assert.equal(controls.controlKind("stop", true), "graft.cursor.stop");
-  assert.equal(controls.controlKind("stop", false), "graft.cursor.transcript");
+  // ■ stops even with no orb box mounted: the worker aborts the cell on this tab. It never
+  // opens the side panel (that is ↗'s job alone).
+  assert.equal(controls.controlKind("stop", false), "graft.cursor.stop");
   const raw = JSON.stringify({
     tr: { x: 1, y: 2, w: 24, h: 24 },
     stop: { x: 0, y: 0, w: 400, h: 400 },

@@ -206,10 +206,10 @@ function followPageChat(tabId: number): void {
 }
 
 /**
- * The cursor's ☰ and ■. The engine draws the glyphs in the page; the buttons that act are created
+ * The cursor's ↗ and ■. The engine draws the glyphs in the page; the buttons that act are created
  * here, so a page that dispatches graft-cursor-stop or graft-cursor-transcript cannot forge them.
- * ☰ opens the transcript. ■ stops the chat this tab's cursor started, and with no cursor summoned
- * here it opens the transcript, where Stop is.
+ * ↗ opens the transcript. ■ stops the chat this tab's cursor started — and, with no cursor
+ * summoned here, aborts the running cell on this tab in the worker. ■ never opens the panel.
  */
 function listenToCursorButtons(summoned: () => boolean): void {
   const send = (kind: string) => {

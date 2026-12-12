@@ -1,5 +1,6 @@
-// The engine cursor's ☰ and ■. The page draws the glyphs; these buttons, created here in the
-// isolated world, are the ones that act. A page-dispatched event is not trusted and does nothing.
+// The engine cursor's ↗ and ■: the same glyphs as the summon box's working bar. The page draws
+// them; these buttons, created here in the isolated world, are the ones that act. A
+// page-dispatched event is not trusted and does nothing.
 
 import { CURSOR_STOP, CURSOR_TRANSCRIPT } from "./orb-messages.js";
 import { CURSOR_STATE_EVENT, cursorBus } from "@browserkit/engine/cursor-bus";
@@ -28,9 +29,15 @@ export function acceptCursorClick(event: { isTrusted: boolean }): boolean {
   return event.isTrusted === true;
 }
 
+/**
+ * ■ always stops, whoever owns the pill: with the orb mounted the box's page stops its chat, and
+ * without it the worker aborts the running cell on this tab. It never opens the side panel —
+ * that is ↗'s job alone. (The `summoned` argument stays for callers; the pill must not branch
+ * on it, because an engine-only pill is exactly the one whose Stop used to open the panel.)
+ */
 export function controlKind(action: Action, summoned: boolean): string {
-  if (action === "transcript") return CURSOR_TRANSCRIPT;
-  return summoned ? CURSOR_STOP : CURSOR_TRANSCRIPT;
+  void summoned;
+  return action === "transcript" ? CURSOR_TRANSCRIPT : CURSOR_STOP;
 }
 
 export function parseControls(raw: string | undefined): CursorControls | null {

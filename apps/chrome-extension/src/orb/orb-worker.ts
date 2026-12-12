@@ -5,9 +5,11 @@ import { isNeedsKey } from "./orb-control.js";
 import { jumpToRunTab, runTabs } from "./orb-run-tabs.js";
 import { CURSOR_LOCAL, isGraftTabPage, isCursorPage, summonUpdate } from "./orb-graft-pages.js";
 import { CURSOR_MARK, CURSOR_TOKEN_CSS } from "@browserkit/engine/cursor-mark";
+import { cancelCellForTab } from "@browserkit/engine/code-runtime-host";
 import { paintCursor } from "graft:cursor-paint";
 import {
   CURSOR_INSTALL,
+  CURSOR_STOP,
   CURSOR_TRANSCRIPT,
   ORB_BUBBLE_STATE,
   ORB_COMMAND,
@@ -62,11 +64,11 @@ function onOrbMessage(
   const kind = (request as { kind?: unknown } | null)?.kind;
   if (kind === ORB_RESTORE) return replyRestore(sender.tab?.id, sendResponse);
   if (kind === ORB_OFF) return stopOrb();
-  if (kind === CURSOR_TRANSCRIPT) return openTabTranscript(sender.tab);
+  const scoped = scopedKindRequest(kind, request, sender, sendResponse);
+  if (scoped) return scoped.value;
   if (kind === ORB_TO_PANEL) return toPanel(sender.tab, request, sendResponse);
   if (kind === CURSOR_INSTALL) return installFrom(sender.tab, request);
   if (kind === TEACH_SITE) return teachFromManage(request, sendResponse);
-  if (RUN_TAB_KINDS.has(kind)) return runTabRequest(String(kind), request, sender, sendResponse);
   if (kind !== "graft.orb.verify") return undefined;
   void verify(request as Partial<OrbVerify>, sender).then(sendResponse, () =>
     sendResponse({ ok: false }),
@@ -75,6 +77,32 @@ function onOrbMessage(
 }
 
 const RUN_TAB_KINDS: ReadonlySet<unknown> = new Set([ORB_RUN_TABS, ORB_JUMP_TAB]);
+
+type ScopedReply = { handled: true; value: boolean | undefined } | undefined;
+
+/**
+ * The tab-scoped kinds: ↗ opens this tab's transcript; ■ aborts the running cell on this tab
+ * (the box's own page stops its chat when one is mounted, the worker owns the abort when none
+ * is) and never opens the panel; the run-tab kinds read and jump this chat's tabs.
+ */
+function scopedKindRequest(
+  kind: unknown,
+  request: unknown,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (response?: unknown) => void,
+): ScopedReply {
+  if (kind === CURSOR_TRANSCRIPT) {
+    openTabTranscript(sender.tab);
+    return { handled: true, value: undefined };
+  }
+  if (kind === CURSOR_STOP && sender.tab?.id !== undefined) {
+    cancelCellForTab(sender.tab.id);
+    return { handled: true, value: undefined };
+  }
+  if (RUN_TAB_KINDS.has(kind))
+    return { handled: true, value: runTabRequest(String(kind), request, sender, sendResponse) };
+  return undefined;
+}
 
 function runTabRequest(
   kind: string,
@@ -236,7 +264,7 @@ async function setOn(on: boolean): Promise<void> {
 }
 
 /**
- * The cursor's ☰: this tab's chat in the side panel beside it (the cursor never shows the
+ * The cursor's ↗: this tab's chat in the side panel beside it (the cursor never shows the
  * transcript itself), showing the chat this tab's cursor started; for a run started elsewhere the
  * side panel opens on the chat it already shows. Without the side panel (Chrome refused it), the
  * chat opens in a tab.
