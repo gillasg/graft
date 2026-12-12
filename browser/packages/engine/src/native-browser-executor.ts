@@ -52,8 +52,14 @@ import { ownerTitle } from "./native-browser-owner.js";
 import { enableQuietTab } from "./native-browser-quiet.js";
 import { showAgentCaption } from "./native-browser-cursor.js";
 import { openTab } from "./native-browser-open-tab.js";
-import { attachTab, hostOf, isLivePage, listTabs } from "./native-browser-tabs.js";
-import { tabOwnerChat } from "./native-browser-tab-ownership.js";
+import { drainEvents, isEventDrain } from "./native-browser-event-drain.js";
+import {
+  attachTab,
+  assertNotForeignTab,
+  hostOf,
+  isLivePage,
+  listTabs,
+} from "./native-browser-tabs.js";
 import { handleCdpMessage, noteCdpSocket } from "./native-browser-cdp.js";
 import { handleBrowserDnsMessage, installBrowserDns } from "./native-browser-dns.js";
 import { guardPrivateTab } from "./native-browser-private-rules.js";
@@ -529,25 +535,7 @@ export function handleBrowserExecutorMessage(
   );
   return true;
 }
-// Polling/disposing an event subscription only reads its buffer, so it skips the tab queue/claim.
-function isEventDrain(step: BrowserStep): boolean {
-  return step.op === "event" && step.action !== "subscribe";
-}
-async function drainEvents(request: BrowserExecutorRequest): Promise<BrowserExecutorResult> {
-  const step = request.step as Extract<BrowserStep, { op: "event" }>;
-  const data = await executeBrowserEvent({ ...request, step }, { tabId: step.target.tabId });
-  const tab = await refreshInventoryTab(step.target.tabId);
-  if (!tab) throw new Error("TARGET_LOST");
-  return {
-    kind: "page",
-    source: "website",
-    trust: "untrusted",
-    target: tab.target,
-    documentEpoch: tab.documentEpoch,
-    url: tab.url,
-    data,
-  };
-}
+
 function needsClaim(step: BrowserStep): boolean {
   return isWriteStep(step);
 }
@@ -578,17 +566,8 @@ async function executeStep(
   if (step.op === "attachTab") return attachTab(step.target, request.chatId);
   // Another chat's tab gets a short wait: fail with TAB_BUSY, never hold this cell to deadline.
   const holder = browserSessionHolder(step.target.tabId);
-  // A write into another active session's agent-opened tab is a take-over: refuse it crisply
-  // (reads of borrowed/user tabs keep the existing parallel behaviour below).
-  if (
-    holder &&
-    holder !== request.chatId &&
-    isWriteStep(step) &&
-    tabOwnerChat(step.target.tabId) === holder
-  )
-    throw new Error(
-      "CLAIM_CONFLICT: that tab belongs to another active session; open your own instead: browser.openTab(url, {newTab: true}). For a different account: graft browsers launch <name>, then --browser <name>.",
-    );
+  // A write into another active session's tab is a take-over: refuse it (reads keep parallel).
+  if (isWriteStep(step)) assertNotForeignTab(step.target.tabId, request.chatId);
   const budgetMs = holder && holder !== request.chatId ? 5000 : undefined;
   if (controlOf(step.target.tabId) === "user" && step.op !== "control" && step.op !== "session")
     throw new Error(controlError(step.target.tabId));
