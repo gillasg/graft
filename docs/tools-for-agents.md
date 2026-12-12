@@ -41,6 +41,11 @@ A write runs in the site's visible page tab, not a hidden API: the tool says why
 
 The webhook fires when the check passes. A routine with no check runs the agent on its schedule and does not POST. The same fields exist on `create_routine` and `update_routine`.
 
+Every check, pass or fail, also records its values in a SQLite time series (`watcher_history` in the daemon's `graft.sqlite`, indexed by watcher and time). Each scalar field of a check value is a point under its field name, so `{price: 2499}` answers `field: "price"` long after the pin on home moved on.
+
+- `watcher_history {routineId, field?, since?, until?, lastN?, bucketMs?}` (the chat's own routines only): raw points oldest first by default (100 points, the store caps any reply at 1000), the newest N with `lastN`, or `count`/`min`/`max`/`mean` per `bucketMs` bucket. `since` is inclusive and `until` exclusive, both ISO times.
+- Retention: points are kept until pruned explicitly; deleting a routine (soft delete) retains its history, like its runs. There is no automatic background prune.
+
 ## MCP Events
 
 `graft mcp` advertises the `io.modelcontextprotocol/events` extension. Every routine whose check passes is written to a durable event log (`mcp-events.jsonl` in the data directory) and served as events.
@@ -67,7 +72,7 @@ Each event's `data` is `{routineId, site, title, value, firedAt, cursor}`. Paylo
 - `name: "graft_watch"` with `{name?, filter?, cursor?}` completes on the next matching event.
 - `tasks/get {taskId}`, `tasks/list`, `tasks/cancel {taskId}`. `tasks/result {taskId}` waits for the end and returns the tool result, or an error if it failed or was cancelled.
 - Status is `working`, `input_required`, `completed`, `failed` or `cancelled`. Every change is pushed as `notifications/tasks/status`.
-- `input_required` carries `inputRequest {kind, message, requestedSchema?}`. `kind: "confirm"` is the cliff edge before an irreversible call: answer `tasks/input {taskId, response: {confirm: true}}` to run it; anything else fails the task without running it. `kind: "sign_in"` means the call came back unauthorised: sign in, then answer to retry once.
+- `input_required` carries `inputRequest {kind, message, requestedSchema?}`. `kind: "confirm"` is the cliff edge before an irreversible call, shown as a confirmation card: the action, its site, and a masked payload summary (token shapes and secret-named values redacted; the raw arguments are not echoed). Answer `tasks/input {taskId, response: {confirm: true}}` to run it once; anything else — cancel, a failed ask channel, or no answer within the card timeout (5 minutes, `GRAFT_CONFIRM_TIMEOUT_MS` overrides) — fails the task with a `USER_CANCELLED` error and does not run it. The timeout defaults to Cancel: no confirm, no execution. Reversible (`read`/`write`) calls never get a card. A payload carrying a sealed-secret handle or a raw credential stays prohibited outright — the card is not a way to confirm it away — and the other standing gates (blocked sites, restrictions) are unchanged: the card only ever adds this question. `kind: "sign_in"` means the call came back unauthorised: sign in, then answer to retry once.
 - Tasks are saved in `mcp-tasks.json`. A task that was running when the server stopped reads as `failed` afterwards. Results are scrubbed like events.
 
 ## Tool discovery

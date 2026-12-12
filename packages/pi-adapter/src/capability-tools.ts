@@ -101,6 +101,19 @@ const routineDelete = Type.Object(
   },
   { additionalProperties: false },
 );
+// Lean on purpose: the always-on footprint ceilings leave little room, and the daemon
+// validates every argument's bounds itself.
+const watcherHistory = Type.Object(
+  {
+    routineId: Type.String({ minLength: 1, maxLength: 64 }),
+    field: Type.Optional(Type.String()),
+    since: Type.Optional(Type.String()),
+    until: Type.Optional(Type.String()),
+    lastN: Type.Optional(Type.Integer()),
+    bucketMs: Type.Optional(Type.Integer()),
+  },
+  { additionalProperties: false },
+);
 export function createCapabilityTools(
   chatId: string,
   host?: CapabilityToolHost,
@@ -162,40 +175,39 @@ function createRoutineTools(
       "create_routine",
       "Create a routine. Optional requiredBrowserInstanceId: a clientInstanceId from browser.tabs(). " +
         "Pick the cheapest form yourself, never ask the user to choose: a check whenever a site's learned API or a " +
-        "page read can tell whether there is something to report (no model call until it passes), " +
-        "otherwise just the instruction, which runs the agent on schedule. " +
+        "page read can tell whether there is something to report, " +
+        "otherwise just the instruction (runs the agent on schedule). " +
         "Watcher shape: {title, instruction, schedule: {kind: 'interval', everyMinutes: 5}, check: \"...\"}. " +
-        "The check is browser_code that runs on each slot with no model call; its last expression decides: " +
-        "truthy wakes you with the instruction and that value, false does nothing and costs nothing " +
-        "(e.g. const p = await browser.openTab(url); const price = await p.evaluate(() => ...); " +
-        "await p.close(); price < 400 ? {price} : false). The schedule is the polling: never loop, sleep or wait inside a check, " +
-        "and never wait for the condition yourself; 'tell me when' is this watcher, created now, then end the turn. " +
+        "The check is browser_code run each slot, no model call; its last expression decides: truthy wakes you with the instruction and that value, false costs nothing " +
+        "(e.g. const p=await browser.openTab(url); const price=await p.evaluate(()=>...); " +
+        "await p.close(); price<400?{price}:false). The schedule is the polling: never loop, sleep or wait inside a check, " +
+        "never wait for the condition yourself; 'tell me when' is this watcher, created now, then end the turn. " +
         "Set everyMinutes from how fast the watched condition changes, not from how far off it is: " +
-        "a condition that can flip in minutes needs a minute-level poll, not 10-30 minutes; keep long intervals for steady things and one-time moments. " +
+        "a condition that can flip in minutes needs a minute-level poll, not 10-30 minutes; long intervals for steady/one-time ones. " +
         "Event triggers: new items from a mapped API " +
         "(const r = await siteMapper.watch('shop.com', 'searchListings', {q: 'lamp'}); r.new.length ? r.new : false), " +
         "a new message or email (siteMapper.watch on the inbox's API, or count unread on the page), " +
         "new rows on a page (const r = browser.changes('lamps', (await p.list()).items); r.new.length ? r.new : false; " +
         "browser.changes returns {new, changed, gone} against its last run, keyed by id, url or href). " +
-        "Check variables persist between runs (declare them: let seen = false). " +
-        "A tell-me-when-it-opens check tests that today's text ('opens at', 'sold out', the old price) is gone, not for wording you guess. " +
-        "For a tell-me-when on a site the user keeps open, set listen: {url: '<part of the response URL>', type?: 'json'} beside the schedule: the check gets `response` (its `body` is that response, parsed when JSON) on each matching load, with no extra requests; the timer runs when no such tab is open. " +
-        "On a web notification (mail, chat): listen: {url: '<site or *>', type: 'notification'}, no check. " +
+        "Check variables persist between runs (declare: let seen=false). " +
+        "A tell-me-when-it-opens check tests that today's text ('opens at', 'sold out', old price) is gone, not guessed wording. " +
+        "For a tell-me-when on a site the user keeps open, set listen: {url: '<part of the response URL>', type?: 'json'} beside the schedule: the check gets `response` (body parsed when JSON) on each matching load, no extra requests; the timer runs with no tab open. " +
+        "Web notifications: listen {url:'<site or *>',type:'notification'}, no check. " +
         "To keep its runs to particular sites ('only example.com'), pass sites: ['example.com']. " +
-        'For instant triggers, start the check with "use listen"; and make it wait: it then runs continuously ' +
-        "(each run up to a minute) and wakes you the moment it returns something truthy, e.g. " +
+        'For instant triggers start with "use listen" and make it wait: it runs continuously ' +
+        "(up to a minute each) and wakes you on the first truthy return, e.g. " +
         "\"use listen\"; const p = await browser.openTab(url); await p.waitForChange('.inbox', {timeoutMs: 55000}) " +
         "(also p.waitForResponse('/api/messages'), p.waitForMessage(/new_message/) for WebSockets). " +
-        "Schedules: {kind: 'interval', everyMinutes}, {kind: 'calendar', daysOfWeek, localTime} or {kind: 'once', atUtc} for one run at an exact time. " +
-        "A once schedule runs its check one time: a page a second early returns false and nothing fires, so a 'tell me when it opens' watcher polls every minute (or listens) from now instead. " +
-        "The instruction is what you are woken with when the check passes, so write it as that moment's job ('The lamp is now under 2000: tell the user the price from the check value and the link'), not as the user's original request. " +
+        "Schedules: {kind:'interval',everyMinutes}, {kind:'calendar',daysOfWeek,localTime}, {kind:'once',atUtc}. " +
+        "A once check runs one time: a second early returns false, nothing fires — 'tell me when it opens' polls every minute (or listens) from now. " +
+        "The instruction wakes you when the check passes: write that moment's job ('Lamp now under 2000: tell the user the price from the check value and link'), not the original request. " +
         "Acting at an exact moment (buying at a drop, booking at a release) under 55 minutes away: call browser.snipe in browser_code now, without wait (it runs in the background). Only telling the user when it comes is a watcher like the one above. " +
         "Later: a watcher with schedule {kind: 'once', atUtc: '<3 minutes before>'} whose check is exactly " +
-        "return await browser.snipe({at: '2026-12-01T09:00:00Z', url: 'https://shop.example/drop', prepare: async (page) => { await page.getByLabel('Seats').fill('2'); }, " +
-        "fire: async (page) => { await page.getByRole('button', {name: 'Book'}).click(); return 'clicked'; }, " +
-        "done: async (page, result) => result === 'clicked', wait: true}). " +
+        "return await browser.snipe({at:'2026-12-01T09:00:00Z',url:'https://shop.example/drop',prepare:async p=>{await p.getByLabel('Seats').fill('2')}, " +
+        "fire:async p=>{await p.getByRole('button',{name:'Book'}).click();return 'clicked'}, " +
+        "done:async (p,r)=>r==='clicked',wait:true}). " +
         "It fires with no model call and its result wakes you; the options are exactly at, url, prepare, fire, done, wait (help('snipe')). " +
-        "webhook {url, secret?} POSTs {id, routineId, title, value, firedAt} when the check passes, with X-Graft-Delivery: <id>; a secret adds X-Graft-Signature: t=<unix>,v1=<hex HMAC-SHA256 of t.body>. webhookOnly delivers that and does not wake you. effect is read, write or irreversible (inferred when omitted). slot: true replaces the same-title routine, never duplicates it.",
+        "webhook {url, secret?} POSTs {id, routineId, title, value, firedAt} on a pass (X-Graft-Delivery: <id>; a secret adds X-Graft-Signature). webhookOnly delivers without waking you. effect read|write|irreversible (inferred). slot: true replaces same-title, never duplicates.",
       routineCreate,
     ),
     tool(
@@ -226,6 +238,14 @@ function createRoutineTools(
       "delete_routine",
       "Delete one of this Chat's routines while retaining its run history.",
       routineDelete,
+    ),
+    tool(
+      chatId,
+      host,
+      "watcher_history",
+      "One routine's check values over time: bounded raw points, lastN, or " +
+        "count/min/max/mean per bucketMs. Filters: field, since, until (ISO; since inclusive, until exclusive).",
+      watcherHistory,
     ),
   ];
 }

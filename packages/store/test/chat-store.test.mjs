@@ -43,6 +43,7 @@ test("draft metadata is durable without a transcript or Pi reference table", asy
     "thread_creations",
     "thread_deliveries",
     "thread_forks",
+    "watcher_history",
   ]);
   reader.close();
 
@@ -98,6 +99,7 @@ test("Chat title, pin, and archive metadata persist without adding transcript ta
     "thread_creations",
     "thread_deliveries",
     "thread_forks",
+    "watcher_history",
   ]);
   reader.close();
 });

@@ -25,17 +25,22 @@ import { migrate } from "./migrations.js";
 import { SqliteThreadStore } from "./sqlite-thread-store.js";
 import { SqliteThreadForkStore } from "./sqlite-thread-fork-store.js";
 import { SqliteProductStore } from "./sqlite-product-store.js";
+import { SqliteWatcherHistoryStore } from "./sqlite-watcher-history-store.js";
 
 export function openChatStore(
   dataDirectory: string,
-): ChatStore & ThreadCoordinationStore & GraftProductStore {
+): ChatStore &
+  ThreadCoordinationStore &
+  GraftProductStore & { watcherHistory: SqliteWatcherHistoryStore } {
   const appData = resolve(dataDirectory);
   mkdirSync(appData, { recursive: true });
   const database = new Database(join(appData, "graft.sqlite"));
   tuneDatabase(database);
   database.pragma("foreign_keys = ON");
   migrate(database);
-  return Object.assign(new SqliteChatStore(database), new SqliteProductStore(database));
+  return Object.assign(new SqliteChatStore(database), new SqliteProductStore(database), {
+    watcherHistory: new SqliteWatcherHistoryStore(database),
+  });
 }
 
 class SqliteChatStore implements ChatStore, ThreadCoordinationStore {

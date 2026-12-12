@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 
-export const STORE_SCHEMA_VERSION = 14;
+export const STORE_SCHEMA_VERSION = 15;
 
 export function migrate(database: Database.Database): void {
   database.exec(`
@@ -35,7 +35,35 @@ const MIGRATIONS: readonly [number, (database: Database.Database) => void][] = [
   [12, migrateRoutineShellCheck],
   [13, migrateRoutineListen],
   [14, migrateRoutineWebhook],
+  [15, migrateWatcherHistory],
 ];
+
+/**
+ * Watcher check time series. A new table only: no existing table or row is touched, so a
+ * database at any earlier version migrates with its data intact. `ts` is epoch milliseconds.
+ */
+function migrateWatcherHistory(database: Database.Database): void {
+  database.transaction(() => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS watcher_history (
+        id INTEGER PRIMARY KEY,
+        watcher_id TEXT NOT NULL REFERENCES routines(routine_id),
+        site TEXT,
+        field TEXT NOT NULL,
+        ts INTEGER NOT NULL,
+        value_num REAL,
+        value_text TEXT,
+        met INTEGER NOT NULL DEFAULT 0 CHECK (met IN (0, 1)),
+        error TEXT
+      );
+      CREATE INDEX IF NOT EXISTS watcher_history_watcher_ts
+        ON watcher_history(watcher_id, ts);
+      CREATE INDEX IF NOT EXISTS watcher_history_watcher_field_ts
+        ON watcher_history(watcher_id, field, ts);
+    `);
+    markVersion(database, 15);
+  })();
+}
 
 function migrateRoutineWebhook(database: Database.Database): void {
   database.transaction(() => {
