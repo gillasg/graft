@@ -29,12 +29,14 @@
     "start": "node apps/daemon/dist/main.js --core",
     "graft": "node apps/cli/dist/cli.js",
     "test:browser": "node scripts/run-tests.mjs --browser \"apps/*/test/*.test.mjs\" \"packages/*/test/*.test.mjs\" \"scripts/**/*.test.mjs\" \"benchmarks/*.test.mjs\"",
+    "test:tear": "tear test apps/daemon/test/tab-inventory.tear.ts apps/cli/test/mcp-sessions.tear.ts apps/daemon/test/routine-claims.tear.ts --runs 200",
     "test:conformance": "pnpm --dir browser run test:conformance",
     "test:stealth-probe": "pnpm --dir browser run test:stealth-probe",
     "check:browser": "pnpm build && pnpm --dir browser run test:browser && pnpm test:browser && pnpm test:conformance && pnpm test:stealth-probe",
     "build:browser": "pnpm --dir browser run build"
   },
   "devDependencies": {
+    "@anomaly/tear": "^0.3.1",
     "@eslint/js": "10.0.1",
     "eslint": "10.11.0",
     "prettier": "3.9.9",
