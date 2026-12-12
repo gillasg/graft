@@ -38,6 +38,7 @@ import { probeDaemonActivity, runUpdateWhenIdle } from "./update-idle.js";
 import { recordCommand } from "./record-cmd.js";
 import { pdfCommand } from "./pdf-cmd.js";
 import { otpCommand } from "./otp-cmd.js";
+import { blackCommand } from "./black.js";
 
 // Every command Graft has: its own chat commands, then browserkit's commands in the same groups.
 // Help and the README list only CORE: real Chrome control, the site-to-API compiler, Remix,
@@ -710,6 +711,7 @@ browserkit, rebuilds Graft, updates the native host and waits for the extension 
     pdfCommand(),
     remixCommand(),
     otpCommand(host),
+    blackCommand(),
   ];
   // A command Graft defines itself replaces browserkit's; help lists each name once.
   const taken = new Set(own.map((command) => command.name));
@@ -744,6 +746,7 @@ export const CORE: ReadonlySet<string> = new Set([
   "automation",
   "otp",
   "mcp",
+  "black",
 ]);
 
 const SCOPED = new Set(["boosts", "map", "cookies"]);
