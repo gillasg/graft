@@ -16,6 +16,7 @@ import {
   MAX_JOB_ITEM_CHARS,
   type Job,
 } from "./code-runtime-jobs.js";
+import { maskTokenPatterns, maskTokenPatternsInValue } from "./token-patterns.js";
 import { DROPPED_JOB_REASON, jobIdOf, missingJob } from "./code-job-record.js";
 import { agentTabSummary, reapChatPopups } from "./native-browser-tab-cleanup.js";
 
@@ -103,7 +104,7 @@ function storeJobItem(job: Job, request: Record<string, unknown>): void {
   const index = Number(request.index);
   if (!Number.isSafeInteger(index) || index < 0 || index >= job.total) return;
   const results = job.results ?? [];
-  results[index] = request.result;
+  results[index] = maskTokenPatternsInValue(request.result);
   job.results = results;
   const done = doneCount(job);
   job.progress = { ...(job.progress ?? { total: job.total }), done, total: job.total };
@@ -308,9 +309,10 @@ export function finishJob(message: Record<string, unknown>): void {
   job.finishedAt = Date.now();
   clearJobTimer(job);
   const value = message.value as { results?: unknown[] } | undefined;
-  if (Array.isArray(value?.results)) job.results = value.results;
+  if (Array.isArray(value?.results))
+    job.results = maskTokenPatternsInValue(value.results) as unknown[];
   else delete job.results;
-  const error = typeof message.error === "string" ? message.error : undefined;
+  const error = typeof message.error === "string" ? maskTokenPatterns(message.error) : undefined;
   job.status = error ? "failed" : "complete";
   if (error) job.error = error;
   else delete job.error;

@@ -1,4 +1,5 @@
 import type { BrowserStep } from "@browserkit/protocol";
+import { maskTokenPatterns, maskTokenPatternsInValue } from "./token-patterns.js";
 import { toRealm } from "./code-realm-link.js";
 import { browserErrorContext, browserErrorDetail, errorCode } from "./native-browser-common.js";
 import { describeKernelError } from "./kernel-errors.js";
@@ -139,13 +140,25 @@ export function isSubmitLike(step: BrowserStep): boolean {
   return true;
 }
 
-/** Value and screenshot paths the result message may carry. */
-export function cellPayload(result: CellOutcome): {
+/**
+ * What the result message carries: the transcript (the cell's own output plus the host's trailing
+ * notes), the return value and the error, with every listed token shape masked on this output
+ * path — a token pasted into a plain field and echoed back by the cell's own code (a log line or
+ * a returned field value) is redacted here, never silently dropped. Screenshot paths pass.
+ */
+export function cellResultFields(
+  result: CellOutcome,
+  trailing = "",
+): {
+  output: string;
   value?: unknown;
   screenshots?: string[];
+  error?: string;
 } {
   return {
-    ...(result.value !== undefined ? { value: result.value } : {}),
+    output: maskTokenPatterns((result.output ?? "") + trailing).slice(0, 1_000_000),
+    ...(result.value !== undefined ? { value: maskTokenPatternsInValue(result.value) } : {}),
     ...(result.screenshots?.length ? { screenshots: result.screenshots.slice(0, 32) } : {}),
+    ...(result.error ? { error: maskTokenPatterns(result.error).slice(0, 20_000) } : {}),
   };
 }
