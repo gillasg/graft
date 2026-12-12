@@ -42,6 +42,7 @@ import {
   siteRuleProblem,
   siteRuleWarnings,
   matchPatternProblem,
+  Applier,
 } from "../build-test/lib.mjs";
 import { startSite } from "./fixture-site.mjs";
 
@@ -489,6 +490,113 @@ test("widgets mount in a closed shadow root, follow re-renders and unmount witho
   assert.equal(widgets.count(), 0);
   h1.remove();
   assert.equal(document.body.innerHTML, before, "unmount leaves zero DOM residue");
+});
+
+/** A linkedom page wired up as the globals the content script reads, so Applier can run
+ * in Node: observer callbacks are captured and fired by hand, one delivery at a time. */
+async function fakeBoostPage(html) {
+  const { parseHTML } = await import("linkedom");
+  const { document } = parseHTML(html);
+  const keys = ["document", "location", "MutationObserver", "requestAnimationFrame", "CSS"];
+  const previous = Object.fromEntries(
+    keys.map((key) => [
+      key,
+      Object.prototype.hasOwnProperty.call(globalThis, key) ? globalThis[key] : undefined,
+    ]),
+  );
+  const observers = [];
+  globalThis.document = document;
+  globalThis.location = { href: "http://localhost/" };
+  globalThis.CSS = { escape: (value) => value };
+  globalThis.requestAnimationFrame = (callback) => callback();
+  globalThis.MutationObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe() {}
+    disconnect() {}
+  };
+  const restore = () => {
+    for (const key of keys) {
+      if (previous[key] === undefined) delete globalThis[key];
+      else globalThis[key] = previous[key];
+    }
+  };
+  return { document, observers, restore };
+}
+
+function countHeadAppends(head) {
+  const counter = { count: 0 };
+  for (const method of ["append", "appendChild", "insertBefore", "prepend"]) {
+    const original = head[method].bind(head);
+    head[method] = (...args) => {
+      counter.count++;
+      return original(...args);
+    };
+  }
+  return counter;
+}
+
+const fakeBoost = (id, extra = {}) => ({
+  id,
+  name: id,
+  kind: "boost",
+  enabled: true,
+  sites: [{ type: "all" }],
+  order: 0,
+  tags: [],
+  created: 0,
+  updated: 0,
+  ...extra,
+});
+
+test("two css boosts keep one style order and repeat passes mutate nothing", async () => {
+  const { document, observers, restore } = await fakeBoostPage(
+    "<html><head><title>t</title></head><body><h1>x</h1></body></html>",
+  );
+  try {
+    const applier = new Applier(async () => undefined);
+    const a = fakeBoost("css-a", {
+      css: "body { outline: 6px solid rgb(255, 0, 0) !important; }",
+    });
+    const b = fakeBoost("css-b", {
+      css: "body { outline: 6px solid rgb(0, 0, 255) !important; }",
+    });
+    const styles = () => [...document.head.querySelectorAll("style[data-site-boosts]")];
+    const order = () => styles().map((style) => style.getAttribute("data-site-boosts"));
+    applier.set([a, b]);
+    assert.deepEqual(order(), ["css-a", "css-b"], "the later boost's style comes last");
+    assert.match(styles()[0].textContent, /rgb\(255, 0, 0\)/);
+    assert.match(styles()[1].textContent, /rgb\(0, 0, 255\)/);
+
+    const counter = countHeadAppends(document.head);
+    applier.set([a, b]);
+    assert.equal(counter.count, 0, "applying the same set again appends nothing");
+    assert.equal(observers.length, 1);
+    for (let round = 0; round < 5; round++) observers[0].callback([]);
+    assert.equal(counter.count, 0, "observer rounds append no styles, so they settle");
+    assert.deepEqual(order(), ["css-a", "css-b"]);
+  } finally {
+    restore();
+  }
+});
+
+test("switching a boost off puts elements its remove action took out back", async () => {
+  const { document, restore } = await fakeBoostPage(
+    "<html><head><title>t</title></head><body><h1>x</h1><p id=spacer>s</p><p>after</p></body></html>",
+  );
+  try {
+    const applier = new Applier(async () => undefined);
+    applier.set([fakeBoost("rm", { actions: [{ do: "remove", selector: "#spacer" }] })]);
+    assert.equal(document.querySelector("#spacer"), null, "the remove action took it out");
+    applier.set([]);
+    const restored = document.querySelector("#spacer");
+    assert.ok(restored, "switching the boost off restored it");
+    assert.equal(restored.nextElementSibling?.textContent, "after", "back between its neighbours");
+  } finally {
+    restore();
+  }
 });
 
 test("save-time checks: site rules that can never match and selectors that do not parse", () => {

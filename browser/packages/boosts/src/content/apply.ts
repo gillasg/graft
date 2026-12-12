@@ -61,6 +61,11 @@ class Applied {
     private send: Send,
   ) {}
 
+  /** This boost's style element, for the central ordering pass in Applier.set(). */
+  get styleElement(): HTMLStyleElement | undefined {
+    return this.style;
+  }
+
   start(): void {
     const css = boostCss(this.boost, location.href);
     if (css) {
@@ -87,11 +92,10 @@ class Applied {
     }
   }
 
-  /** Re-runs what depends on the DOM: text zaps, HTML parts, actions. Keeps the style last. */
+  /** Re-runs what depends on the DOM: text zaps, HTML parts, actions. Style order is
+   * not touched here: Applier.set() settles it centrally, so a DOM mutation cannot
+   * bounce boost styles past each other forever. */
   update(): void {
-    const head = document.head;
-    if (head && this.style?.parentNode && this.style !== head.lastElementChild)
-      head.append(this.style);
     for (const zap of this.boost.zaps ?? [])
       if (zap.contains) this.hideContaining(zap.selector, zap.contains.toLowerCase());
     for (const part of this.boost.html ?? []) this.insertHtml(part);
@@ -130,6 +134,7 @@ class Applied {
     if (this.insertedCss)
       void this.send("css.remove", { css: this.insertedCss }).catch(() => undefined);
     for (const el of this.hidden) el.style.removeProperty("display");
+    this.runner?.restoreRemoved();
     for (const el of this.added) el.remove();
     for (const el of safeQueryAll(`[${ATTRIBUTE}-html-${CSS.escape(this.boost.id)}]`)) {
       el.removeAttribute(`${ATTRIBUTE}-html-${this.boost.id}`);
@@ -183,7 +188,22 @@ export class Applier {
       this.applied.set(boost.id, applied);
       applied.start();
     }
+    this.orderStyles(boosts);
     this.observe();
+  }
+
+  /** Every boost style at the end of head, in boost order, in a single pass. A pass
+   * that finds the styles already in place touches nothing, so repeating set() and
+   * reacting to the pass's own mutations cannot start an endless re-append cycle. */
+  private orderStyles(boosts: Boost[]): void {
+    const head = document.head ?? document.documentElement;
+    const wanted = boosts
+      .map((boost) => this.applied.get(boost.id)?.styleElement)
+      .filter((style): style is HTMLStyleElement => Boolean(style?.parentNode));
+    if (!wanted.length) return;
+    const tail = [...head.children].slice(-wanted.length);
+    if (tail.length === wanted.length && tail.every((el, i) => el === wanted[i])) return;
+    for (const style of wanted) head.append(style);
   }
 
   ids(): string[] {

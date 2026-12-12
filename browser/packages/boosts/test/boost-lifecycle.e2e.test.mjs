@@ -71,6 +71,10 @@ test(
       await t.test("a path-scoped boost starts and stops as a single-page app routes", () =>
         singlePage(rig, A, B),
       );
+      await t.test("two css boosts share one page without hanging it", () =>
+        twoCssBoosts(rig, A, B),
+      );
+      await t.test("a css boost and an html boost share one page", () => cssAndHtml(rig, A, B));
       await t.test(
         "disabling a boost takes its widgets off an open page; enabling puts them back",
         () => liveStop(rig, A, B),
@@ -224,4 +228,85 @@ async function visibleErrors(rig, A, B) {
   assert.match(out.got.lastRun.url, /\/plain$/);
   assert.equal(out.got.tabs.length, 1, "running in the one open tab");
   await removeAll(rig);
+}
+
+async function twoCssBoosts(rig, A, B) {
+  const first = await save(rig, {
+    name: "css-a",
+    sites: ["localhost"],
+    css: "body { outline: 6px solid rgb(255, 0, 0) !important; } h1 { color: rgb(255, 0, 0) !important; }",
+  });
+  try {
+    const out =
+      await rig.cell(`const page = await browser.openTab(${J(B + "/plain")}, {newTab: true});
+          await new Promise((r) => setTimeout(r, 1500));
+          const probe = () => page.evaluate(() => ({
+            outline: getComputedStyle(document.body).outlineColor,
+            heading: getComputedStyle(document.querySelector("h1")).color,
+            styles: [...document.querySelectorAll("style[data-site-boosts]")].map((s) =>
+              s.getAttribute("data-site-boosts")),
+          }));
+          const one = await probe();
+          await page.evaluate(() => {
+            window.__boostStyleMutations = 0;
+            new MutationObserver((records) => {
+              for (const record of records)
+                for (const node of [...record.addedNodes, ...record.removedNodes])
+                  if (node.nodeType === 1 && node.hasAttribute?.("data-site-boosts"))
+                    window.__boostStyleMutations += 1;
+            }).observe(document.head, { childList: true });
+          });
+          const saved = await browser.boosts.save({name: "css-b", sites: ["localhost"], css: "body { outline: 6px solid rgb(0, 0, 255) !important; }"});
+          await new Promise((r) => setTimeout(r, 1500));
+          const both = await probe();
+          await page.evaluate(() => { window.__boostStyleMutations = 0; });
+          const mutations = await page.evaluate(async () => {
+            await new Promise((r) => setTimeout(r, 1500));
+            return window.__boostStyleMutations;
+          });
+          await browser.closeTab(page);
+          console.log("R " + JSON.stringify({one, both, mutations, secondId: saved.id}));`);
+    assert.deepEqual(out.one.styles, [first.id]);
+    assert.equal(out.one.outline, "rgb(255, 0, 0)");
+    assert.deepEqual(out.both.styles, [first.id, out.secondId], "boost styles in save order");
+    assert.equal(out.both.outline, "rgb(0, 0, 255)", "the later boost wins the cascade");
+    assert.equal(out.both.heading, "rgb(255, 0, 0)", "the first boost still applies");
+    assert.equal(out.mutations, 0, "no boost style keeps moving once the set has settled");
+  } finally {
+    await removeAll(rig);
+  }
+}
+
+async function cssAndHtml(rig, A, B) {
+  const first = await save(rig, {
+    name: "css-html-a",
+    sites: ["localhost"],
+    css: "body { outline: 6px solid rgb(255, 0, 0) !important; }",
+  });
+  try {
+    const out =
+      await rig.cell(`const page = await browser.openTab(${J(B + "/plain")}, {newTab: true});
+          await new Promise((r) => setTimeout(r, 1500));
+          const saved = await browser.boosts.save({name: "css-html-b", sites: ["localhost"],
+            css: "body { outline: 6px solid rgb(0, 0, 255) !important; }",
+            html: [{selector: "body", position: "append", html: "<div id=csspair-html>x</div>"}]});
+          await new Promise((r) => setTimeout(r, 1500));
+          const probe = () => page.evaluate(() => ({
+            outline: getComputedStyle(document.body).outlineColor,
+            styles: [...document.querySelectorAll("style[data-site-boosts]")].map((s) =>
+              s.getAttribute("data-site-boosts")),
+            htmlParts: document.querySelectorAll("#csspair-html").length,
+          }));
+          const both = await probe();
+          await new Promise((r) => setTimeout(r, 1200));
+          const settled = await probe();
+          await browser.closeTab(page);
+          console.log("R " + JSON.stringify({both, settled, secondId: saved.id}));`);
+    assert.deepEqual(out.both.styles, [first.id, out.secondId], "boost styles in save order");
+    assert.equal(out.both.outline, "rgb(0, 0, 255)", "the later boost wins the cascade");
+    assert.equal(out.both.htmlParts, 1, "the html part landed");
+    assert.deepEqual(out.settled, out.both, "the page still answers promptly once settled");
+  } finally {
+    await removeAll(rig);
+  }
 }
