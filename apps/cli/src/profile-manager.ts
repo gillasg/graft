@@ -54,6 +54,8 @@ export interface ProfileDeps {
   fetchJson?: (url: string, init?: { method?: string }) => Promise<unknown>;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Asks Chrome to close itself over CDP (flushes storage like a user quitting). */
+  gracefulClose?: (port: number) => Promise<boolean>;
 }
 
 const STATE_FILE = "profiles.json";
@@ -188,7 +190,11 @@ export class ProfileManager {
     return this.withStatus(entry);
   }
 
-  /** Stops only this profile's Chrome: graceful SIGTERM to its main pid, then SIGKILL. */
+  /**
+   * Stops only this profile's Chrome. First asks Chrome to close itself over CDP, which
+   * flushes storage the way a user quitting does; a signal alone can lose unflushed writes.
+   * Falls back to SIGTERM to the main pid, then SIGKILL to the group.
+   */
   async stop(name: string, graceMs = STOP_GRACE_MS): Promise<StopResult> {
     const checked = validateProfileName(name);
     const state = await this.readState();
@@ -202,7 +208,9 @@ export class ProfileManager {
     await rm(join(entry.userDataDir, PID_FILE), { force: true }).catch(() => undefined);
     if (pid === undefined || !this.deps.isAlive(pid))
       return { name: checked, wasRunning: false, stopped: false };
-    this.deps.killPid(pid, "SIGTERM");
+    const graceful = this.deps.gracefulClose ?? gracefulCloseChrome;
+    const closed = await graceful(entry.port).catch(() => false);
+    if (!closed) this.deps.killPid(pid, "SIGTERM");
     const deadline = this.deps.now() + graceMs;
     while (this.deps.isAlive(pid) && this.deps.now() < deadline) await this.deps.sleep(100);
     if (this.deps.isAlive(pid)) this.deps.killPid(pid, "SIGKILL");
@@ -476,6 +484,34 @@ export async function defaultExtensionDir(): Promise<string | undefined> {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Asks Chrome to close itself (Browser.close over CDP): the clean shutdown a user gets from
+ * quitting, flushing storage and cookies. False when the endpoint does not answer.
+ */
+export async function gracefulCloseChrome(port: number): Promise<boolean> {
+  const version = (await defaultFetchJson(`http://127.0.0.1:${port}/json/version`)) as
+    { webSocketDebuggerUrl?: string } | undefined;
+  if (!version?.webSocketDebuggerUrl) return false;
+  return new Promise((done) => {
+    const socket = new WebSocket(version.webSocketDebuggerUrl as string);
+    const timer = setTimeout(() => {
+      socket.terminate();
+      done(false);
+    }, 3_000);
+    socket.once("open", () => {
+      socket.send(JSON.stringify({ id: 1, method: "Browser.close" }), () => {
+        clearTimeout(timer);
+        socket.close();
+        done(true);
+      });
+    });
+    socket.once("error", () => {
+      clearTimeout(timer);
+      done(false);
+    });
+  });
 }
 
 /**

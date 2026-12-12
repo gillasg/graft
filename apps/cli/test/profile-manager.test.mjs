@@ -39,6 +39,7 @@ function fakeChrome() {
     extensionDir: async () => "/fake/extension",
     readInstanceId: async () => INSTANCE_ID,
     fetchJson: async () => ({ webSocketDebuggerUrl: "ws://127.0.0.1/x" }),
+    gracefulClose: async () => false,
     sleep: async (ms) => {
       clock += ms;
     },
@@ -151,6 +152,26 @@ test("stop kills only that profile's Chrome and is safe to repeat", async () => 
       wasRunning: false,
       stopped: false,
     });
+  });
+});
+
+test("stop asks Chrome to close itself first and signals only when that fails", async () => {
+  await withManager(async ({ dir, manager, alive, killed }) => {
+    const entry = await manager.launch("eval");
+    const graceful = new ProfileManager({
+      ...manager.deps,
+      dataDir: dir,
+      gracefulClose: async () => {
+        alive.delete(entry.pid);
+        return true;
+      },
+    });
+    assert.deepEqual(await graceful.stop("eval"), {
+      name: "eval",
+      wasRunning: true,
+      stopped: true,
+    });
+    assert.deepEqual(killed, []);
   });
 });
 
