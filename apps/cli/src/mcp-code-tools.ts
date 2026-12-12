@@ -54,6 +54,7 @@ export async function codeSurfaceCall(
 ): Promise<unknown> {
   try {
     if (name === "browser_code") return await browserCode(args, deps);
+    if (name === "catalog_search") return await catalogSearch(args, deps);
     if (name === "graft_find") return text(await find(args, deps));
     if (name === "graft_call") return await call(args, deps);
     if (name === "graft_resume") return await resume(args, deps);
@@ -146,6 +147,12 @@ async function find(args: Json, deps: CodeToolDeps): Promise<unknown> {
   return searchCatalog([...tools], query)
     .slice(0, 8)
     .map((tool) => `${tool.site}/${tool.id} · ${tool.effect} · ${tool.description.split("\n")[0]}`);
+}
+
+async function catalogSearch(args: Json, deps: CodeToolDeps): Promise<unknown> {
+  await deps.catalogReady?.();
+  // The same result as the full surface's catalog_search branch.
+  return callCatalogResult("catalog_search", args, deps.catalog());
 }
 
 async function call(args: Json, deps: CodeToolDeps): Promise<unknown> {
