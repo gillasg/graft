@@ -33,3 +33,14 @@ test("setup copies the new build before it checks whether Chrome is connected", 
   const connected = setup.indexOf("if ((await extensionConnected()) &&");
   assert.ok(copy > 0 && connected > copy);
 });
+
+test("the native-host installer also copies the new build into the stable folder", () => {
+  // install.mjs is runnable on its own (node apps/native-host/scripts/install.mjs): writing
+  // only native-dist left the Chrome-loaded stable folder on the old build, and the
+  // extension's build-mismatch self-reload fired for a build it could never reach.
+  const install = readFileSync(new URL("../scripts/install.mjs", import.meta.url), "utf8");
+  const copy = install.indexOf("copyToStableFolder(nativeDist, extension)");
+  const service = install.indexOf("await installService()");
+  assert.ok(copy > 0 && service > copy, "the stable copy lands before the service (re)starts");
+  assert.match(install, /copiedExtension \? extension : dirname\(extensionManifest\)/);
+});

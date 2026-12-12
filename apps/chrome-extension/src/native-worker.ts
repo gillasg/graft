@@ -467,8 +467,8 @@ const reloadStorage: ReloadStorage = {
 };
 void noteWorkerStart(reloadStorage);
 
-async function reloadForNewBuild(): Promise<void> {
-  if (!(await mayReloadForBuild(reloadStorage))) return;
+async function reloadForNewBuild(build?: string): Promise<void> {
+  if (!(await mayReloadForBuild(reloadStorage, Date.now(), build))) return;
   reportLink("reconnecting", "extension build changed; reloading");
   chrome.runtime.reload();
 }
@@ -480,7 +480,7 @@ function handleHeartbeatMessage(connection: ExecutorConnection, candidate: unkno
     heartbeat.data.reload === true ||
     (heartbeat.data.build && extensionBuild() && heartbeat.data.build !== extensionBuild())
   ) {
-    void reloadForNewBuild();
+    void reloadForNewBuild(heartbeat.data.build);
     return true;
   }
   if (

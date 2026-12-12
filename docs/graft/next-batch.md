@@ -138,6 +138,27 @@ landed with PR #144. Status per item, with one line of proof each.
   variant is deliberately not used: the sign-in scan treats a marked field as the username
   field, never as a one-time-code field (`native-browser-autofill.ts:117-118`).
 
+- [x] **8. Endless extension self-reload when `native-dist` and the stable folder disagree** —
+  fixed by this PR. `apps/native-host/scripts/install.mjs` now copies the new build into the
+  stable folder (`copyToStableFolder(nativeDist, extension)`, the same helper `scripts/setup.mjs`
+  uses) and names that folder as the browser extension, instead of writing only `native-dist`.
+  Defence in depth in the extension: `mayReloadForBuild` takes the daemon build it is reloading
+  for and reloads at most once per mismatched build (`self-reload.ts` `RELOAD_FOR_KEY`,
+  `native-worker.ts`), so a folder mismatch logs on instead of reloading every ten minutes
+  forever; a later, different build may still reload. Covered by `extension-folder.test.mjs`
+  and `self-reload.test.mjs`.
+
+- [x] **9. `launchctl bootstrap` failing with a bare “5: Input/output error”** — fixed by this
+  PR (logging + settle; ordering unchanged). `installLaunchAgent` still writes the plist
+  before bootout/bootstrap, but now waits (bounded, 5 s) for the old job to actually unload —
+  bootstrapping against a still-unloading job is what produced error 5 and the `load -w`
+  fallback that restarted the supervisor twice — and logs the failure decoded
+  (`describeBootstrapFailure` in `apps/native-host/scripts/launch-agent.mjs`: error 5 means
+  the previous job may still be unloading or already loaded) before any fallback, which now
+  only runs when the label is not loaded. Covered by `launch-agent.test.mjs`. Not exercised
+  on a real Mac here (Linux container); the decode and wait are unit-tested, the launchctl
+  interaction is not.
+
 - [x] **7. Undefined `clientInstanceId` surfacing as “Invalid UUID” on a fresh install** —
   fixed by this PR (pre-existing startup race, not caused by PR A or this PR: a just-loaded
   extension can report a browser before its identity is minted). `__profiles()` now filters
