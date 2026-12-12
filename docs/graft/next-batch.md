@@ -168,3 +168,32 @@ landed with PR #144. Status per item, with one line of proof each.
   clear `BROWSER_STARTING` instead of the misleading UUID message (a truly absent browser
   still says `BROWSER_OFFLINE`). Covered by `tab-factory-role-diff.test.mjs` (empty-id,
   blank-id, mixed and late-arriving-id cases).
+# Next batch — Category 3: security and idle CPU
+
+Audit against `main` at `eb0af12f` (#144). Status per item, with one line of proof each.
+
+- [x] **Token shapes masked in glance output, even in plain fields** — already on main, extended.
+  #132 shipped `maskTokenPatterns` (`browser/packages/engine/src/token-patterns.ts:7`):
+  `hf_[A-Za-z0-9]{15,}`, `sk-[A-Za-z0-9_-]{15,}`, `ghp_[A-Za-z0-9]{20,}`,
+  `github_pat_[A-Za-z0-9_]{20,}`, `xai-[A-Za-z0-9]{15,} → [redacted]`, applied page-side and
+  realm-side in glance (`code-api-glance.ts`) and at the step/call seal
+  (`native-browser-secrets.ts` `hideSecrets`, via `code-runtime-seal.ts`). This PR closes the
+  one output path that bypassed it: the finished cell a REPL prints. `cellResultFields`
+  (`code-runtime-cell.ts:149`, used at `code-runtime-host.ts:300`) now masks the transcript,
+  the return value (deep, via `maskTokenPatternsInValue` at `token-patterns.ts:21`) and the
+  error; job results and items are masked where they land
+  (`code-runtime-job-control.ts:107,313`). Tests in `browser/packages/engine/test/token-masking.test.mjs`:
+  every shape in free text, textarea, a plain `type=text` input and page text; precision —
+  `sk-learn`, `hf_dataset`, `skidoo`, `gh-pages` pass through unmangled.
+- [x] **`graft mcp --tools code` idle CPU** — fixed by this PR.
+  With no daemon running the server itself made no connection attempts at idle; the burn was
+  the catalog and skills watchers re-reading and re-hashing every learned site every 5 s
+  (~1.9 s CPU per cycle with this machine's 140-site registry). The catalog now lives in
+  `apps/cli/src/mcp-catalog.ts`: background poll 5 s → 60 s (`watchCatalog`, line 48; env
+  `GRAFT_CATALOG_POLL_MS` still tunes it) and on-demand refresh when the catalog is stale
+  (`refreshCatalogIfStale`, line 73) from the calls that read it; the skills poll matches at
+  60 s (`apps/cli/src/mcp-resources.ts:197`). Reads were always fresh on demand, so behaviour
+  with a daemon present is unchanged apart from slower unsolicited change notifications.
+  Regression test `apps/cli/test/mcp-idle-cpu.test.mjs` spawns the real server over a
+  60-site fake registry, settles, and asserts under 0.3 s of utime+stime over a 10 s idle
+  window (measured ~1.2 s before, ~0.19 s after on this machine).

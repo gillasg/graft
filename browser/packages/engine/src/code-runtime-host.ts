@@ -5,7 +5,7 @@ import { enrichTimeoutResult, progressSteps, retrySafetyFields } from "./code-ru
 import {
   addNote,
   cancelForTab,
-  cellPayload,
+  cellResultFields,
   describeCellError,
   interruptCell,
   isSubmitLike,
@@ -296,10 +296,8 @@ function finalize(cell: Cell, result: CellOutcome): void {
   send(cell.socket, {
     kind: "browser.code.result",
     cellId: cell.run.cellId,
-    output: ((result.output ?? "") + note + closedNote + writesOf(cell, used)).slice(0, 1_000_000),
     ...retrySafetyFields(cell.steps, Boolean(result.error)),
-    ...cellPayload(result),
-    ...(result.error ? { error: result.error.slice(0, 20000) } : {}),
+    ...cellResultFields(result, note + closedNote + writesOf(cell, used)),
     ...(result.reset ? { reset: true } : {}),
     steps: cell.steps.slice(-MAX_TRACE),
     ms: Math.max(0, Date.now() - (cell.startedAt ?? Date.now())),

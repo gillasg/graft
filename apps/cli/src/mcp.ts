@@ -22,14 +22,15 @@ import {
 } from "@graft/protocol";
 import { modelAuthPath, modelSignedIn } from "./doctor-io.js";
 import { SamplingBridge, readUseClientModel, setSamplingBridge } from "./mcp-sampling.js";
+import { CATALOG_SEARCH_TOOL, callCatalogResult, catalogMcpTool } from "./catalog.js";
 import {
-  CATALOG_SEARCH_TOOL,
-  catalogFingerprint,
-  callCatalogResult,
-  catalogMcpTool,
-  loadCatalog,
-  type CatalogTool,
-} from "./catalog.js";
+  bindCatalog,
+  catalogReady,
+  catalogTools,
+  refreshCatalog,
+  refreshCatalogIfStale,
+  watchCatalog,
+} from "./mcp-catalog.js";
 import {
   createExtensions,
   extensionCapabilities,
@@ -434,7 +435,10 @@ export async function startMcpServer(options: McpServerOptions, notify: Send): P
   notifySend = notify;
   parking = new ParkingLot();
   let client: GraftClient | undefined;
-  catalogState = { tools: [], fingerprint: "", primed: false };
+  bindCatalog(
+    () => surface,
+    (message) => notifySend(message),
+  );
   const stopCatalog = watchCatalog();
   void catalogReady();
   const stopSkills = watchSkills((message) => notifySend(message));
@@ -455,7 +459,7 @@ export async function startMcpServer(options: McpServerOptions, notify: Send): P
     (method, params) => notifySend({ jsonrpc: "2.0", method, params }),
     (name, args, signal, context) =>
       callToolResult({ name, arguments: args }, deps.graft, deps.runs, undefined, signal, context),
-    () => catalogState.tools,
+    catalogTools,
     deps.graft,
   );
   return {
@@ -518,7 +522,7 @@ function codeCall(
   return codeSurfaceCall(params.name, params.arguments ?? {}, {
     graft,
     parking,
-    catalog: () => catalogState.tools,
+    catalog: catalogTools,
     catalogReady,
     session: session ?? "mcp",
     startRun: async (args) => startRun(await graft(), args, runs),
@@ -547,8 +551,10 @@ async function callToolResult(
   if (surface === "five" && LEGACY_SURFACE_NAMES.has(params.name))
     return codeCall(params, graft, runs, session, signal, context);
   const args = params.arguments ?? {};
-  if (params.name === "catalog_search" || params.name.startsWith("site__"))
-    return runToolSafely(() => callCatalogResult(params.name, args, catalogState.tools), text);
+  if (params.name === "catalog_search" || params.name.startsWith("site__")) {
+    await refreshCatalogIfStale();
+    return runToolSafely(() => callCatalogResult(params.name, args, catalogTools()), text);
+  }
   if (CHAT_TOOLS.has(params.name))
     return callChatTool(await graft(), params.name, params.arguments, session, signal);
   return runToolSafely(
@@ -747,49 +753,4 @@ export function startRun(
   return { runId };
 }
 
-interface CatalogState {
-  tools: CatalogTool[];
-  fingerprint: string;
-  primed: boolean;
-}
-
 let extensions: McpExtensions | undefined;
-let catalogState: CatalogState = { tools: [], fingerprint: "", primed: false };
-
-function watchCatalog(): () => void {
-  const ms = Number(process.env.GRAFT_CATALOG_POLL_MS ?? 5000);
-  const interval = Number.isFinite(ms) && ms >= 50 ? ms : 5000;
-  const timer = setInterval(() => void refreshCatalog(true).catch(() => undefined), interval);
-  timer.unref();
-  return () => clearInterval(timer);
-}
-
-const CATALOG_READY_MS = 10_000;
-let catalogPriming: Promise<unknown> | undefined;
-
-/** Waits (bounded) for the first catalog load, so a call right after initialize finds its tool. */
-async function catalogReady(): Promise<void> {
-  if (catalogState.primed) return;
-  catalogPriming ??= refreshCatalog(false).finally(() => (catalogPriming = undefined));
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([
-    catalogPriming.catch(() => undefined),
-    new Promise((resolve) => (timer = setTimeout(resolve, CATALOG_READY_MS))),
-  ]);
-  clearTimeout(timer);
-}
-
-async function refreshCatalog(notify: boolean): Promise<CatalogTool[]> {
-  const next = await loadCatalog();
-  const fingerprint = catalogFingerprint(next);
-  // The code surfaces are fixed: a new mapped site is found through catalog_search, not a new tool.
-  if (
-    surface === "full" &&
-    notify &&
-    catalogState.primed &&
-    fingerprint !== catalogState.fingerprint
-  )
-    notifySend({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
-  catalogState = { tools: next, fingerprint, primed: true };
-  return next;
-}

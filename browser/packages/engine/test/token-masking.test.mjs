@@ -4,7 +4,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { browserGlanceApi, readGlance } from "../dist/code-api-glance.js";
+import { cellResultFields } from "../dist/code-runtime-cell.js";
 import { CURSOR_TOKEN_CSS, CURSOR_VARS } from "../dist/cursor-mark.js";
+import { maskTokenPatternsInValue } from "../dist/token-patterns.js";
 import { hideSecrets, maskTokenPatterns, scrubSecrets } from "../dist/native-browser-secrets.js";
 
 const HF = "hf_" + "aB3".repeat(10); // 30 chars after the prefix
@@ -84,6 +86,108 @@ test("step output scrubbing masks tokens nested anywhere", async () => {
   assert.equal(result.glance.controls[0].value, "[redacted]");
   assert.equal(result.note, "[redacted]");
   assert.equal(result.kept, 7);
+});
+
+test("benign strings that merely start like a token are never mangled", () => {
+  for (const benign of ["sk-learn", "hf_dataset", "skidoo", "gh-pages", "sk-", "hf_", "xai-"])
+    assert.equal(maskTokenPatterns(benign), benign, benign);
+  const sentence =
+    "the sk-learn docs, an hf_dataset mirror and the gh-pages site; skidoo, sk-learn!";
+  assert.equal(maskTokenPatterns(sentence), sentence);
+  assert.equal(hideSecrets(sentence), sentence);
+  assert.deepEqual(maskTokenPatternsInValue({ note: sentence, kept: 7 }), {
+    note: sentence,
+    kept: 7,
+  });
+  assert.deepEqual(cellResultFields({ output: sentence, value: sentence }), {
+    output: sentence,
+    value: sentence,
+  });
+});
+
+test("a token in a plain text input and in page text never reaches glance output", () => {
+  class FakeInput {}
+  class FakeTextArea {}
+  const g = globalThis;
+  const saved = {
+    document: g.document,
+    getComputedStyle: g.getComputedStyle,
+    location: g.location,
+    scrollY: g.scrollY,
+    innerHeight: g.innerHeight,
+    innerWidth: g.innerWidth,
+    HTMLTextAreaElement: g.HTMLTextAreaElement,
+    HTMLInputElement: g.HTMLInputElement,
+    HTMLAnchorElement: g.HTMLAnchorElement,
+  };
+  const box = { width: 120, height: 24, bottom: 24, top: 0, right: 120, left: 0 };
+  const base = {
+    innerText: "",
+    parentElement: null,
+    closest: () => null,
+    getBoundingClientRect: () => box,
+    getAttribute: () => null,
+    querySelector: () => null,
+  };
+  const input = Object.assign(new FakeInput(), {
+    ...base,
+    tagName: "INPUT",
+    type: "text",
+    value: PAT,
+  });
+  const textarea = Object.assign(new FakeTextArea(), { ...base, tagName: "TEXTAREA", value: GHP });
+  const para = Object.assign({}, base, {
+    tagName: "P",
+    innerText: `created ${SK} then ${XAI} ok`,
+  });
+  g.HTMLTextAreaElement = FakeTextArea;
+  g.HTMLInputElement = FakeInput;
+  g.HTMLAnchorElement = class {};
+  g.innerHeight = 800;
+  g.innerWidth = 1200;
+  g.scrollY = 0;
+  g.location = { href: "https://example.test/settings" };
+  g.getComputedStyle = () => ({ visibility: "visible", display: "block", opacity: "1" });
+  g.document = {
+    title: "Settings",
+    documentElement: { scrollHeight: 800 },
+    querySelectorAll: (selector) => (selector.includes("h1") ? [para] : [input, textarea]),
+  };
+  try {
+    const glance = readGlance({});
+    assert.equal(glance.text, "created [redacted] then [redacted] ok");
+    assert.deepEqual(
+      glance.controls.map((control) => [control.role, control.value]),
+      [
+        ["input", "[redacted]"],
+        ["textarea", "[redacted]"],
+      ],
+    );
+    const whole = JSON.stringify(glance);
+    for (const token of [SK, XAI, PAT, GHP])
+      assert.ok(!whole.includes(token), `raw token in glance: ${token.slice(0, 6)}…`);
+  } finally {
+    Object.assign(g, saved);
+  }
+});
+
+test("the cell result a REPL prints masks tokens in its log, value and error", () => {
+  const fields = cellResultFields(
+    {
+      output: `log ${HF}`,
+      value: { note: XAI, list: [SK, { deep: PAT }], kept: 7 },
+      error: `boom ${GHP}`,
+    },
+    ` tail ${PAT}`,
+  );
+  assert.equal(fields.output, "log [redacted] tail [redacted]");
+  assert.deepEqual(fields.value, {
+    note: "[redacted]",
+    list: ["[redacted]", { deep: "[redacted]" }],
+    kept: 7,
+  });
+  assert.equal(fields.error, "boom [redacted]");
+  assert.deepEqual(maskTokenPatternsInValue({ [SK]: "x" }), { "[redacted]": "x" });
 });
 
 test("the controlled-tab glow is a subtle purple accent, not harsh white", () => {

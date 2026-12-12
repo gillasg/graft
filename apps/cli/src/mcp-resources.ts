@@ -195,6 +195,8 @@ export function watchSkills(notify: Notify, intervalMs = pollInterval()): () => 
 }
 
 function pollInterval(): number {
-  const ms = Number(process.env.GRAFT_CATALOG_POLL_MS ?? 5000);
-  return Number.isFinite(ms) && ms >= 50 ? ms : 5000;
+  // A minute, not seconds: each check re-reads and re-hashes every learned site's files, which
+  // at idle was a measurable, pointless burn. Reads themselves are always fresh on demand.
+  const ms = Number(process.env.GRAFT_CATALOG_POLL_MS ?? 60_000);
+  return Number.isFinite(ms) && ms >= 50 ? ms : 60_000;
 }
