@@ -68,11 +68,15 @@ export class BrowserInventoryRegistry {
     };
   }
 
-  /** Drops a tab known to be gone. A later upsert from the browser brings it back if it lives. */
+  /**
+   * Drops a tab known to be gone: only the exact target (same incarnation). A tab id the
+   * browser has already replaced under a new incarnation is live and stays. A later upsert
+   * from the browser brings an evicted tab back if it lives.
+   */
   evict(target: BrowserTargetKey): boolean {
     const tabs = this.clients.get(target.clientInstanceId)?.tabs;
     const tab = tabs?.get(target.tabId);
-    if (!tabs || !tab || tab.target.browserRunId !== target.browserRunId) return false;
+    if (!tabs || !tab || !sameKey(tab.target, target)) return false;
     return tabs.delete(target.tabId);
   }
 
