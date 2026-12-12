@@ -28,7 +28,7 @@ const __origin = ${JSON.stringify(origin)};
 const __onOrigin = async (t) => { try { return new URL(String(await t.url())).origin === __origin; } catch { return false; } };
 const __store = (globalThis.__abilityTabs ??= {});
 let __tab;
-${callerTab === undefined ? "" : `try { const __caller = await browser.tab(${JSON.stringify(callerTab)}); if (await __onOrigin(__caller)) __tab = __caller; } catch { __tab = undefined; }`}
+${callerTab === undefined ? "" : `try { const __caller = await browser.attachTab(${JSON.stringify(callerTab)}); if (await __onOrigin(__caller)) __tab = __caller; } catch { __tab = undefined; }`}
 if (!__tab && __store[__origin] && await __onOrigin(__store[__origin])) __tab = __store[__origin];
 if (!__tab) {
   try {

@@ -606,8 +606,8 @@ export class BrowserControlService {
     const tab = this.inventories?.findTarget(step.target);
     if (!this.connected(step.target.clientInstanceId)) return { code: "BROWSER_OFFLINE" };
     if (!tab || !drivableTab(tab)) return { code: "TARGET_LOST" };
-    if (this.foreignOwner(step.target, chatId))
-      return { code: "CLAIM_CONFLICT", detail: CROSS_SESSION_HINT };
+    // Explicit attach is the opt-in share: same tab, ownership stays with its opener, this
+    // chat borrows it (ambient first-step borrowing below still refuses foreign tabs).
     this.setAssociation(chatId, step.target, "borrowed", "user-picker");
     return { result: { kind: "tab", tab } };
   }

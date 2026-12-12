@@ -141,7 +141,7 @@ async function observeResponding(harness, chatId, target) {
   return JSON.parse(await pending);
 }
 
-test("another active session's agent-opened tab is refused, never silently taken", async () => {
+test("ambient steps into another session's tab are refused; explicit attach shares it", async () => {
   const harness = await createHarness();
   try {
     const opened = await respondToOpenTab(
@@ -152,21 +152,27 @@ test("another active session's agent-opened tab is refused, never silently taken
     );
     assert.equal(opened.steps[0].disposition, "completed");
 
+    // Ambient first step with no attach: refused crisply, never silently taken.
+    const ambient = JSON.parse(
+      await harness.service.execute(chatB, "observe", {
+        steps: [{ op: "observe", target: target1, kind: "semantic" }],
+      }),
+    );
+    assert.equal(ambient.steps[0].code, "CLAIM_CONFLICT");
+    assert.equal(ambient.steps[0].detail, CROSS_SESSION_HINT);
+    assert.match(ambient.steps[0].detail, /graft browsers launch <name>, then --browser <name>/);
+
+    // Explicit attachTab is the opt-in share: same tab, and B's steps now run on it.
     const attached = JSON.parse(
       await harness.service.execute(chatB, "attach", {
         steps: [{ op: "attachTab", target: target1 }],
       }),
     );
-    assert.equal(attached.steps[0].code, "CLAIM_CONFLICT");
-    assert.equal(attached.steps[0].detail, CROSS_SESSION_HINT);
-    assert.match(attached.steps[0].detail, /graft browsers launch <name>, then --browser <name>/);
-
-    const observed = JSON.parse(
-      await harness.service.execute(chatB, "observe", {
-        steps: [{ op: "observe", target: target1, kind: "semantic" }],
-      }),
+    assert.equal(attached.steps[0].disposition, "completed");
+    assert.equal(
+      (await observeResponding(harness, chatB, target1)).steps[0].disposition,
+      "completed",
     );
-    assert.equal(observed.steps[0].code, "CLAIM_CONFLICT");
 
     // The owner still drives its own tab, and a user tab is still borrowable by anyone.
     assert.equal(
@@ -232,8 +238,8 @@ test("rapid open/close across a profile switch stays TARGET_LOST-safe and bounde
     );
     assert.equal(JSON.parse(await opening).steps[0].disposition, "completed");
     const stolen = JSON.parse(
-      await harness.service.execute(chatB, "attach-2", {
-        steps: [{ op: "attachTab", target: target2 }],
+      await harness.service.execute(chatB, "observe-2", {
+        steps: [{ op: "observe", target: target2, kind: "semantic" }],
       }),
     );
     assert.equal(stolen.steps[0].code, "CLAIM_CONFLICT");
@@ -294,7 +300,8 @@ test("twenty concurrent sessions each open their own tab on one domain", async (
       assert.equal(parsed.steps[0].result.tab.target.tabId, opened[i].tabId);
     }
     assert.equal(new Set(opened.map((target) => target.tabId)).size, 20);
-    // Each opened tab is its own session's: once inventoried, another chat cannot take it.
+    // Each opened tab is its own session's: once inventoried, another chat's ambient
+    // step into it is refused (its explicit attach is covered above).
     harness.inventory.applyFull(
       inventoryOf(
         INSTANCE_1,
@@ -305,7 +312,7 @@ test("twenty concurrent sessions each open their own tab on one domain", async (
     );
     const stolen = JSON.parse(
       await harness.service.execute(chats[1], "steal", {
-        steps: [{ op: "attachTab", target: opened[0] }],
+        steps: [{ op: "observe", target: opened[0], kind: "semantic" }],
       }),
     );
     assert.equal(stolen.steps[0].code, "CLAIM_CONFLICT");
